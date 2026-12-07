@@ -1,0 +1,15 @@
+{
+  "name": "gallery",
+  "title": "FluidGallery, the full app mockup",
+  "artifact": "https://claude.ai/artifact/Vx9kuZeN5PtyVgZAYVv32u",
+  "status": "draft",
+  "approved": "",
+  "version": "0.0.0",
+  "commit": "",
+  "sources": [],
+  "covers": "Library with time scales (decades to days) and range select, viewer with full metadata, photo editor, frame-accurate video player, video editor (cut parts out, split into parts), live photos, GIFs, albums (combine, separate, share), people, things, places, similar photos, metadata explorer and auto-organize rules, hidden, recently deleted, backup and auto-delete after N confirmed copies, devices and linking (QR, nearby, typed), converter, privacy (strip metadata, auto-hide, decoy and panic PIN, offline kill switch), lock screen, settings with updates and release verification, command palette, empty/loading/error states, phone and desktop layouts, light and dark.",
+  "notes": [
+    "v1 draft, 2026-12-07. Made-up people, places and photos only.",
+    "Real screens: Svelte web UI (Linux and Windows via Tauri, the PWA and the server-hosted web app) and Jetpack Compose on Android. List their files under sources once built."
+  ]
+}

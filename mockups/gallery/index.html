@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FluidGallery mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="lgBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#eef1f6"/></linearGradient>
+    <linearGradient id="lgDrop" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#5ee3e0"/><stop offset=".5" stop-color="#2a8cff"/><stop offset="1" stop-color="#1b3fd6"/></linearGradient>
+    <linearGradient id="lgSun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe29a"/><stop offset="1" stop-color="#ff9f6b"/></linearGradient>
+    <clipPath id="cpDrop"><path d="M50 13C50 13 23 43 23 62a27 27 0 0 0 54 0C77 43 50 13 50 13Z"/></clipPath>
+  </defs>
+  <symbol id="logo" viewBox="0 0 100 100">
+    <rect x="2" y="2" width="96" height="96" rx="23" fill="url(#lgBg)"/>
+    <rect x="2.5" y="2.5" width="95" height="95" rx="22.5" fill="none" stroke="#000" stroke-opacity=".06"/>
+    <path d="M50 13C50 13 23 43 23 62a27 27 0 0 0 54 0C77 43 50 13 50 13Z" fill="url(#lgDrop)"/>
+    <g clip-path="url(#cpDrop)">
+      <circle cx="58" cy="52" r="8" fill="url(#lgSun)"/>
+      <path d="M18 70c10-8 20-8 30-2s21 7 34-3v30H18Z" fill="#fff" fill-opacity=".9"/>
+      <path d="M18 78c11-6 22-6 32 0s20 6 32-1v20H18Z" fill="#cfe9ff" fill-opacity=".8"/>
+    </g>
+    <path d="M40 34c-5 7-8 13-8 18" stroke="#fff" stroke-opacity=".55" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+  </symbol>
+</svg>
+
+<div id="stage"><div id="app" aria-live="polite"></div></div>
+
+<details id="mk">
+  <summary>Mockup controls and demo PINs</summary>
+  <div class="g" id="mkPlat"></div>
+  <div class="g" id="mkView"></div>
+  <div class="g" id="mkTheme"></div>
+  <div class="g" id="mkState"></div>
+  <div class="g"><button id="mkReset">Reset demo</button><button id="mkHelp">Shortcuts</button></div>
+  <p>Demo lock codes: PIN <b>2580</b> or password <b>correct horse battery</b>. Decoy PIN <b>1111</b>. Panic PIN <b>9999</b> (wipes the demo, Reset brings it back). All people, places and photos are made up.</p>
+</details>
+
+<script src="app.js"></script>
+</body>
+</html>
