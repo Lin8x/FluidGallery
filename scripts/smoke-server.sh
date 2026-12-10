@@ -59,6 +59,9 @@ for _ in $(seq 1 50); do curl -sf "$U2/api/status" | grep -q '"scanning":false' 
 sleep 1
 # IMG_1 and IMG_3 arrive (the copy of IMG_1 once); same.jpg is IMG_2, which is hidden on the first.
 check link-files '"items":2' "$(curl -s "$U2/api/status" | grep -o '"items":[0-9]*')"
+# The hidden flag is applied when the copied file is matched after its scan; give a slow
+# machine a moment.
+for _ in $(seq 1 50); do curl -s "$U2/api/items?view=hidden" | grep -q '"total":1' && break; sleep 0.2; done
 check link-hidden '"total":1' "$(curl -s "$U2/api/items?view=hidden")"
 check link-fav '"total":1' "$(curl -s "$U2/api/items?view=favorites")"
 check link-forged 403 "$(curl -s -o /dev/null -w '%{http_code}' $J -d "{\"id\":\"$PEER\",\"box\":\"00\"}" "$U/api/link/sync")"
