@@ -38,4 +38,4 @@ that as a warning, and `./scripts/status.sh` shows the summary.
 
 | Mockup | Status | What it covers |
 | --- | --- | --- |
-| [gallery](gallery/) | draft | The whole app: library, viewer, editors, player, albums, privacy, backup, devices, settings |
+| [gallery](gallery/) | approved | The whole app: library, viewer, editors, player, albums, privacy, backup, devices, settings |

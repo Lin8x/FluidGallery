@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "FluidGallery",
+  "identifier": "io.github.lin8x.fluidgallery",
+  "build": {
+    "frontendDist": "boot"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage", "nsis"],
+    "category": "Photography",
+    "shortDescription": "A private photo and video library",
+    "longDescription": "FluidGallery keeps your photos and videos on your own devices: a fast library, viewer, albums, places, clean up, hidden items with a PIN, and sharing without location or camera details.",
+    "publisher": "Lin8x",
+    "license": "Apache-2.0",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico", "icons/icon.png"],
+    "linux": {
+      "deb": { "depends": [] },
+      "appimage": { "bundleMediaFramework": false }
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": { "installMode": "currentUser" }
+    }
+  }
+}

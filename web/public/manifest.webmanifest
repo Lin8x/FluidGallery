@@ -1,0 +1,11 @@
+{
+  "name": "FluidGallery",
+  "short_name": "Gallery",
+  "description": "A private photo and video library that stays on your devices.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b0c0e",
+  "theme_color": "#0b62f5",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

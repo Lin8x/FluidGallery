@@ -1,0 +1,121 @@
+// Things you can do to one or more items, shared by the grid and the viewer.
+import { api } from './api.js';
+import { app, ask, confirm, errToast, prompt, refresh, toast } from './store.svelte.js';
+import { plural } from './fmt.js';
+
+const n = (ids) => plural(ids.length, 'item');
+
+export async function favorite(ids, on = true) {
+  try {
+    await api.patch(ids, { fav: on });
+    toast(on ? `Added ${n(ids)} to Favorites` : `Removed ${n(ids)} from Favorites`);
+    refresh();
+  } catch (e) { errToast(e); }
+}
+
+export async function hide(ids, on = true) {
+  try {
+    await api.patch(ids, { hidden: on });
+    toast(on ? `Hid ${n(ids)}. Find them in Hidden.` : `${n(ids)} back in the library`, on ? { action: 'Undo', onAction: () => hide(ids, false) } : {});
+    refresh();
+  } catch (e) { errToast(e); }
+}
+
+export async function trash(ids) {
+  try {
+    await api.trash(ids);
+    const days = Number(app.settings.trash_days || 30);
+    toast(`Moved ${n(ids)} to Recently deleted. ${days ? `Deleted for good after ${days} days.` : ''}`, { action: 'Undo', onAction: () => restore(ids), ms: 7000 });
+    refresh();
+  } catch (e) { errToast(e); }
+}
+
+export async function restore(ids) {
+  try {
+    await api.restore(ids);
+    toast(`Restored ${n(ids)}`);
+    refresh();
+  } catch (e) { errToast(e); }
+}
+
+export async function purge(ids) {
+  if (!(await confirm(`Delete ${n(ids)} for good?`, 'The files are removed from this device. This can’t be undone.', 'Delete for good', true))) return false;
+  try {
+    const r = await api.purge(ids);
+    toast(`Deleted ${plural(r.deleted, 'item')} for good`);
+    refresh();
+    return true;
+  } catch (e) { errToast(e); return false; }
+}
+
+export async function addToAlbum(ids) {
+  let albums = [];
+  try { albums = await api.albums(); } catch (e) { return errToast(e); }
+  const v = await ask({
+    title: `Add ${n(ids)} to an album`,
+    choices: [
+      { label: 'New album…', value: 'new' },
+      ...albums.map((a) => ({ label: a.name, sub: plural(a.count, 'item'), value: a.id, thumb: a.cover ? api.thumbUrl(a.cover) : null })),
+    ],
+    buttons: [{ label: 'Cancel', value: null }],
+  });
+  if (v == null) return;
+  try {
+    if (v === 'new') {
+      const name = await prompt('New album', '', 'Create', 'Album name');
+      if (!name) return;
+      await api.createAlbum(name, ids);
+      toast(`Made “${name}” with ${n(ids)}`);
+    } else {
+      const r = await api.addToAlbum(v, ids);
+      const a = albums.find((x) => x.id === v);
+      toast(r.added ? `Added ${plural(r.added, 'item')} to “${a.name}”` : `Already in “${a.name}”`);
+    }
+    refresh();
+  } catch (e) { errToast(e); }
+}
+
+export async function removeFromAlbum(album, ids) {
+  try {
+    await api.removeFromAlbum(album, ids);
+    toast(`Removed ${n(ids)} from the album. They’re still in your library.`, { action: 'Undo', onAction: async () => { await api.addToAlbum(album, ids); refresh(); } });
+    refresh();
+  } catch (e) { errToast(e); }
+}
+
+function fire(url) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '';
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
+/** Downloads originals. `clean` removes location, camera and dates first. */
+export function download(items, clean = app.settings.strip_on_share !== false) {
+  items.forEach((it, i) => setTimeout(() => fire(api.fileUrl(it.id, clean ? { strip: 1 } : { download: 1 })), i * 350));
+  toast(clean ? `Downloading ${n(items)} without location, camera or date details` : `Downloading ${n(items)}`);
+}
+
+/** Shares through the system share sheet when the browser has one, else downloads. */
+export async function share(items) {
+  const clean = app.settings.strip_on_share !== false;
+  if (navigator.canShare && items.length <= 10) {
+    try {
+      const files = await Promise.all(items.map(async (it) => {
+        const r = await fetch(api.fileUrl(it.id, clean ? { strip: 1 } : {}));
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'could not prepare the file');
+        return new File([await r.blob()], it.name, { type: it.mime });
+      }));
+      if (navigator.canShare({ files })) {
+        await navigator.share({ files });
+        return;
+      }
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      if (e.message) return errToast(e);
+    }
+  }
+  download(items, clean);
+}

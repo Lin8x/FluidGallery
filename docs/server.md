@@ -1,0 +1,37 @@
+# Running the server
+
+`fluidgallery-server` serves the web app, the API and the thumbnail cache from one process.
+
+| Option | Environment | Default | What it does |
+| --- | --- | --- | --- |
+| `--data DIR` | `FG_DATA` | `~/.local/share/fluidgallery` (`/data` in Docker) | Catalog (`catalog.db`) and thumbnails (`thumbs/`) |
+| `--library DIR` (repeatable) | `FG_LIBRARY` (`:`-separated) | none | Photo folders to include. More can be added in Settings. |
+| `--bind ADDR` | `FG_BIND` | `127.0.0.1:8787` | Where to listen |
+| `--password-file FILE` | `FG_PASSWORD_FILE` | none | Password for signing in (8+ characters). Required unless bound to loopback. |
+| `--scan-minutes N` | `FG_SCAN_MINUTES` | `60` | Rescan every N minutes; `0` = only on request |
+| `--read-only` | `FG_READ_ONLY=1` | off | Never change or delete files on disk |
+| `--healthcheck` | | | Exit 0 if a server on `--bind` answers |
+
+## Security
+
+- Sign-in sessions are random 256-bit tokens in an `HttpOnly`, `SameSite=Strict` cookie, kept in
+  memory only; restarting the server signs everyone out. Wrong passwords trigger a growing wait.
+- Put the server behind a reverse proxy with HTTPS for access over the internet. When the proxy
+  sends `X-Forwarded-Proto: https`, cookies are marked `Secure`.
+- Hidden items, including their thumbnails and files, are refused until the PIN is entered. The
+  PIN is stored as a keyed BLAKE3 hash with a per-install salt. Because PINs are short, the main
+  protection is the wait after wrong tries, which the server enforces.
+- Every response carries a strict Content-Security-Policy, `nosniff`, `no-referrer` and
+  `frame-ancestors 'none'`.
+- The catalog isn't encrypted at rest yet. Encryption of backups and sync arrives with phase 4.
+
+## Video
+
+With FFmpeg on the `PATH` (or set `FG_FFMPEG`), the server makes video thumbnails and can
+share videos without their details. Without it, the web app makes video thumbnails in your
+browser and sends them back. The Docker image ships without FFmpeg to stay small.
+
+## Backups of the server itself
+
+Back up the data folder. `catalog.db` holds albums, favorites, hidden flags and settings; the
+thumbnails can be rebuilt (except the saved previews of originals that are gone).

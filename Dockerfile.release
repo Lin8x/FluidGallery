@@ -1,0 +1,13 @@
+# The published image: the release's own static Linux binaries on an empty base.
+# Used by .github/workflows/docker.yml (which unpacks them into dist/<arch>/); for a local
+# build from source use the plain Dockerfile.
+FROM scratch
+ARG TARGETARCH
+COPY dist/${TARGETARCH}/fluidgallery-server dist/${TARGETARCH}/fluidgallery-ai /
+COPY --chown=65532:65532 dist/data /data
+USER 65532:65532
+ENV FG_DATA=/data FG_BIND=0.0.0.0:8787 FG_LIBRARY=/photos
+EXPOSE 8787
+VOLUME ["/data"]
+HEALTHCHECK --interval=60s --timeout=5s --start-period=10s CMD ["/fluidgallery-server", "--healthcheck"]
+ENTRYPOINT ["/fluidgallery-server"]

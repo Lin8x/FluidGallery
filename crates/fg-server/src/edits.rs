@@ -1,0 +1,120 @@
+//! Saving and reverting edits made in the web editor.
+//!
+//! The browser renders the edited image and sends it with the recipe that made it:
+//! `[4-byte big-endian recipe length][recipe JSON][image bytes]`.
+
+use crate::api::{bad, visible, ApiError, R};
+use crate::App;
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::post;
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+pub fn router() -> Router<App> {
+    Router::new()
+        .route("/api/items/{id}/edit", post(save))
+        .route("/api/items/{id}/revert", post(revert))
+        .route("/api/items/{id}/cut", post(cut))
+        .layer(DefaultBodyLimit::max(512 * 1024 * 1024))
+}
+
+#[derive(Deserialize)]
+struct SaveQ {
+    /// "save" replaces the file (the original is kept); "copy" adds a new file.
+    mode: String,
+    /// image/jpeg, image/png or image/webp.
+    #[serde(rename = "type")]
+    mime: String,
+    /// Keep camera, date and location details (JPEG).
+    #[serde(default)]
+    details: u8,
+}
+
+async fn save(
+    State(st): State<App>,
+    h: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<SaveQ>,
+    body: Bytes,
+) -> R<Json<Value>> {
+    visible(&st, &h, id).await?;
+    let n = body
+        .get(..4)
+        .map(|b| u32::from_be_bytes(b.try_into().unwrap()) as usize)
+        .ok_or_else(|| bad("empty"))?;
+    if n > 16 * 1024 * 1024 || body.len() < 4 + n {
+        return Err(bad("bad request"));
+    }
+    let recipe: Value = serde_json::from_slice(&body[4..4 + n]).map_err(|_| bad("bad recipe"))?;
+    let data = body.slice(4 + n..);
+    let copy = match q.mode.as_str() {
+        "copy" => true,
+        "save" if st.cfg.read_only => {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "this server is read-only: save a copy instead".into(),
+            ))
+        }
+        "save" => false,
+        _ => return Err(bad("mode is save or copy")),
+    };
+    let st2 = st.clone();
+    let nid = tokio::task::spawn_blocking(move || {
+        let keep = q.details == 1;
+        if copy {
+            let dir = st2.cfg.read_only.then(|| st2.lib.data_dir().join("edited"));
+            st2.lib.save_copy(id, &data, &q.mime, keep, dir.as_deref())
+        } else {
+            st2.lib.save_edit(id, &data, &q.mime, &recipe, keep)
+        }
+    })
+    .await
+    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    Ok(Json(json!({ "id": nid })))
+}
+
+async fn revert(State(st): State<App>, h: HeaderMap, Path(id): Path<i64>) -> R<Json<Value>> {
+    visible(&st, &h, id).await?;
+    if st.cfg.read_only {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "this server is read-only".into(),
+        ));
+    }
+    let st2 = st.clone();
+    let nid = tokio::task::spawn_blocking(move || st2.lib.revert_edit(id))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    Ok(Json(json!({ "id": nid })))
+}
+
+#[derive(Deserialize)]
+struct CutBody {
+    parts: Vec<fg_core::video::Part>,
+    #[serde(default)]
+    split: bool,
+    #[serde(default)]
+    exact: bool,
+}
+
+/// Keeps parts of a video as a new video (or one per part).
+async fn cut(
+    State(st): State<App>,
+    h: HeaderMap,
+    Path(id): Path<i64>,
+    Json(b): Json<CutBody>,
+) -> R<Json<Value>> {
+    visible(&st, &h, id).await?;
+    let st2 = st.clone();
+    let ids = tokio::task::spawn_blocking(move || {
+        let dir = st2.cfg.read_only.then(|| st2.lib.data_dir().join("edited"));
+        st2.lib
+            .cut_video(id, &b.parts, b.split, b.exact, dir.as_deref())
+    })
+    .await
+    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    Ok(Json(json!({ "ids": ids })))
+}

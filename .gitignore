@@ -1,0 +1,9 @@
+/target
+/web/node_modules
+/web/dist
+/data
+fg-password.txt
+*.db
+*.db-wal
+*.db-shm
+/crates/fg-desktop/binaries

@@ -1,0 +1,37 @@
+# FluidGallery server with Docker Compose.
+#
+# 1. Put a password (8+ characters) in ./fg-password.txt; keep that file out of git.
+# 2. Point the photos volume at your photo folder.
+# 3. docker compose up -d, then open http://<this machine>:8787
+#
+# Your photos are mounted read-only by default: the server can't change or delete them,
+# and "Delete for good" is turned off. Remove ":ro" and FG_READ_ONLY to allow it.
+services:
+  fluidgallery:
+    image: ghcr.io/lin8x/fluidgallery:latest
+    # To build from this checkout instead: comment out the line above and uncomment this one.
+    # build: .
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      FG_PASSWORD_FILE: /run/secrets/fg_password
+      FG_READ_ONLY: "1"
+      FG_SCAN_MINUTES: "60"
+    volumes:
+      - fg-data:/data
+      - /path/to/your/photos:/photos:ro
+      # Optional: a drive or folder for encrypted backups (choose /backups on the Backups page).
+      # - /path/to/backup/drive:/backups
+    secrets:
+      - fg_password
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  fg-data:
+
+secrets:
+  fg_password:
+    file: ./fg-password.txt

@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["crates/fg-core", "crates/fg-server", "crates/fg-ai", "crates/fg-desktop"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/Lin8x/FluidGallery"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

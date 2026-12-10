@@ -1,0 +1,1027 @@
+//! The JSON API under /api.
+
+use crate::{auth, web, App};
+use axum::body::{Body, Bytes};
+use axum::extract::{Path, Query, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use fg_core::{Filter, ItemPatch, View};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::sync::atomic::Ordering;
+use tower::ServiceExt;
+
+pub struct ApiError(pub StatusCode, pub String);
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.0, Json(json!({ "error": self.1 }))).into_response()
+    }
+}
+
+impl From<fg_core::Error> for ApiError {
+    fn from(e: fg_core::Error) -> Self {
+        match e {
+            fg_core::Error::NotFound => ApiError(StatusCode::NOT_FOUND, "not found".into()),
+            fg_core::Error::Invalid(m) => ApiError(StatusCode::BAD_REQUEST, m),
+            fg_core::Error::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                ApiError(StatusCode::NOT_FOUND, "file not found".into())
+            }
+            e => ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        }
+    }
+}
+
+pub(crate) fn bad(m: &str) -> ApiError {
+    ApiError(StatusCode::BAD_REQUEST, m.into())
+}
+
+pub(crate) type R<T> = Result<T, ApiError>;
+
+/// Runs catalog work off the async threads.
+async fn blocking<T: Send + 'static>(
+    st: &App,
+    f: impl FnOnce(&fg_core::Library) -> fg_core::Result<T> + Send + 'static,
+) -> R<T> {
+    let st = st.clone();
+    tokio::task::spawn_blocking(move || f(&st.lib))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(Into::into)
+}
+
+pub fn router(st: App) -> Router {
+    let api = Router::new()
+        .route("/api/status", get(status))
+        .route("/api/login", post(login))
+        .route("/api/logout", post(logout))
+        .route("/api/key", get(key_login))
+        .route("/api/items", get(list).patch(patch))
+        .route("/api/items/trash", post(trash))
+        .route("/api/items/restore", post(restore))
+        .route("/api/items/purge", post(purge))
+        .route("/api/items/{id}", get(item))
+        .route("/api/items/{id}/thumb", get(thumb).post(put_thumb))
+        .route("/api/items/{id}/file", get(file))
+        .route("/api/timeline", get(timeline))
+        .route("/api/places", get(places))
+        .route("/api/cameras", get(cameras))
+        .route("/api/cleanup", get(cleanup))
+        .route("/api/cleanup/{kind}", get(cleanup_list))
+        .route("/api/albums", get(albums).post(create_album))
+        .route("/api/albums/merge", post(merge_albums))
+        .route(
+            "/api/albums/{id}",
+            get(album).patch(update_album).delete(delete_album),
+        )
+        .route(
+            "/api/albums/{id}/items",
+            post(album_add).delete(album_remove),
+        )
+        .route(
+            "/api/folders",
+            get(folders).post(add_folder).delete(remove_folder),
+        )
+        .route("/api/scan", post(scan))
+        .route("/api/settings", get(settings).put(put_settings))
+        .route("/api/lock", get(lock_state).put(lock_set))
+        .route("/api/lock/unlock", post(lock_unlock))
+        .route("/api/lock/lock", post(lock_lock))
+        .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024));
+    #[cfg(feature = "ai")]
+    let api = api.merge(crate::ai::router());
+    api.merge(crate::backups::router())
+        .merge(crate::edits::router())
+        .merge(crate::links::router())
+        .layer(middleware::from_fn_with_state(st.clone(), guard))
+        .with_state(st)
+}
+
+fn cookie<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    h.get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .map(str::trim)
+        .find_map(|c| c.strip_prefix(name).and_then(|r| r.strip_prefix('=')))
+}
+
+fn session_ok(st: &App, h: &HeaderMap) -> bool {
+    if st.cfg.password.is_none() {
+        return true;
+    }
+    let bearer = h
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "));
+    bearer
+        .or_else(|| cookie(h, "fg_s"))
+        .map(|t| st.sessions.valid(t))
+        .unwrap_or(false)
+}
+
+pub(crate) async fn visible(st: &App, h: &HeaderMap, id: i64) -> R<fg_core::Item> {
+    visible_item(st, h, id).await
+}
+
+pub(crate) fn unlocked(st: &App, h: &HeaderMap) -> bool {
+    if st.lib.setting("lock_hash").ok().flatten().is_none() {
+        return true; // no lock set: hidden is just out of the way, not locked
+    }
+    h.get("x-fg-unlock")
+        .and_then(|v| v.to_str().ok())
+        .or_else(|| cookie(h, "fg_u"))
+        .map(|t| st.unlocks.valid(t))
+        .unwrap_or(false)
+}
+
+/// Sign-in check for every API call, plus security headers on every API answer.
+async fn guard(State(st): State<App>, req: Request, next: Next) -> Response {
+    let p = req.uri().path();
+    let open = p == "/api/login"
+        || p == "/api/status"
+        || p == "/api/key"
+        || crate::links::is_device_route(p);
+    let mut r = if open || session_ok(&st, req.headers()) {
+        next.run(req).await
+    } else {
+        ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()).into_response()
+    };
+    web::security_headers(r.headers_mut());
+    r.headers_mut()
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
+    r
+}
+
+fn secure_cookie(h: &HeaderMap) -> &'static str {
+    let https = h.get("x-forwarded-proto").and_then(|v| v.to_str().ok()) == Some("https");
+    if https {
+        "; Secure"
+    } else {
+        ""
+    }
+}
+
+// ---------- status and sign-in ----------
+
+async fn status(State(st): State<App>, h: HeaderMap) -> R<Json<Value>> {
+    let signed_in = session_ok(&st, &h);
+    let mut v = json!({
+        "app": "FluidGallery",
+        "version": env!("CARGO_PKG_VERSION"),
+        "auth": st.cfg.password.is_some(),
+        "signedIn": signed_in,
+    });
+    if signed_in {
+        let stats = blocking(&st, |l| l.stats()).await?;
+        let folders = blocking(&st, |l| l.folders()).await?;
+        v["stats"] = json!(stats);
+        v["folders"] = json!(folders);
+        v["scanning"] = json!(st.scanning.load(Ordering::Relaxed));
+        v["lastScan"] = json!(*st.last_scan.lock().unwrap());
+        v["ffmpeg"] = json!(fg_core::thumb::ffmpeg_available());
+        v["readOnly"] = json!(st.cfg.read_only);
+        v["ai"] = json!(false);
+        #[cfg(feature = "ai")]
+        {
+            v["ai"] = json!(crate::ai::helper().is_some());
+            v["aiOn"] = json!(crate::ai::on(&st));
+        }
+        v["lockSet"] = json!(st.lib.setting("lock_hash")?.is_some());
+        v["unlocked"] = json!(unlocked(&st, &h));
+    }
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+struct Login {
+    password: String,
+}
+
+async fn login(State(st): State<App>, h: HeaderMap, Json(b): Json<Login>) -> R<Response> {
+    let Some(pw) = &st.cfg.password else {
+        return Ok(Json(json!({ "ok": true })).into_response());
+    };
+    let wait = st.throttle.wait_left("login");
+    if wait > 0 {
+        return Err(ApiError(
+            StatusCode::TOO_MANY_REQUESTS,
+            format!("wait {wait} seconds"),
+        ));
+    }
+    if !auth::eq(
+        &auth::hash_secret(&st.salt, &b.password),
+        &auth::hash_secret(&st.salt, pw),
+    ) {
+        let (n, w) = st.throttle.fail(
+            "login",
+            &auth::Policy {
+                free: 5,
+                base: 5,
+                mult: 2,
+                max: 900,
+            },
+        );
+        return Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            if w > 0 {
+                format!("wrong password ({n} tries), wait {w} seconds")
+            } else {
+                "wrong password".into()
+            },
+        ));
+    }
+    st.throttle.ok("login");
+    let t = st.sessions.create();
+    let mut r = Json(json!({ "ok": true, "token": t })).into_response();
+    let c = format!(
+        "fg_s={t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000{}",
+        secure_cookie(&h)
+    );
+    r.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&c).map_err(|_| bad("cookie"))?,
+    );
+    Ok(r)
+}
+
+#[derive(Deserialize)]
+struct KeyQ {
+    k: String,
+}
+
+/// The desktop app opens /api/key?k=<per-launch key> once; this signs the window in and
+/// sends it to the app. Off unless the embedding app turns it on.
+async fn key_login(State(st): State<App>, Query(q): Query<KeyQ>) -> R<Response> {
+    let ok = st.cfg.key_login
+        && st
+            .cfg
+            .password
+            .as_deref()
+            .map(|p| {
+                auth::eq(
+                    &auth::hash_secret(&st.salt, &q.k),
+                    &auth::hash_secret(&st.salt, p),
+                )
+            })
+            .unwrap_or(false);
+    if !ok {
+        return Err(ApiError(StatusCode::UNAUTHORIZED, "invalid key".into()));
+    }
+    let t = st.sessions.create();
+    let mut r = (StatusCode::SEE_OTHER, [(header::LOCATION, "/")]).into_response();
+    let c = format!("fg_s={t}; Path=/; HttpOnly; SameSite=Strict");
+    r.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&c).map_err(|_| bad("cookie"))?,
+    );
+    Ok(r)
+}
+
+async fn logout(State(st): State<App>, h: HeaderMap) -> Response {
+    if let Some(t) = cookie(&h, "fg_s") {
+        st.sessions.remove(t);
+    }
+    let mut r = Json(json!({ "ok": true })).into_response();
+    r.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_static("fg_s=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"),
+    );
+    r
+}
+
+// ---------- items ----------
+
+#[derive(Deserialize, Default)]
+struct ListQ {
+    view: Option<View>,
+    album: Option<i64>,
+    person: Option<i64>,
+    q: Option<String>,
+    from: Option<i64>,
+    to: Option<i64>,
+    camera: Option<String>,
+    bbox: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+    sort: Option<String>,
+    scale: Option<String>,
+    cell: Option<f64>,
+}
+
+impl ListQ {
+    fn filter(&self) -> R<Filter> {
+        let bbox = match &self.bbox {
+            Some(b) => {
+                let v: Vec<f64> = b.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                if v.len() != 4 {
+                    return Err(bad("bbox is south,west,north,east"));
+                }
+                Some([v[0], v[1], v[2], v[3]])
+            }
+            None => None,
+        };
+        Ok(Filter {
+            view: self.view.unwrap_or_default(),
+            album: self.album,
+            person: self.person,
+            q: self.q.clone(),
+            from: self.from,
+            to: self.to,
+            camera: self.camera.clone(),
+            bbox,
+            limit: self.limit,
+            offset: self.offset,
+            sort: self.sort.clone(),
+        })
+    }
+}
+
+fn need_unlock(st: &App, h: &HeaderMap, view: View) -> R<()> {
+    if view == View::Hidden && !unlocked(st, h) {
+        return Err(ApiError(StatusCode::FORBIDDEN, "locked".into()));
+    }
+    Ok(())
+}
+
+async fn list(State(st): State<App>, h: HeaderMap, Query(q): Query<ListQ>) -> R<Json<Value>> {
+    let f = q.filter()?;
+    need_unlock(&st, &h, f.view)?;
+    let f2 = f.clone();
+    let total = blocking(&st, move |l| l.count(&f2)).await?;
+    let items = blocking(&st, move |l| l.list(&f)).await?;
+    Ok(Json(json!({ "total": total, "items": items })))
+}
+
+async fn timeline(State(st): State<App>, h: HeaderMap, Query(q): Query<ListQ>) -> R<Json<Value>> {
+    let f = q.filter()?;
+    need_unlock(&st, &h, f.view)?;
+    let scale = q.scale.clone().unwrap_or_else(|| "month".into());
+    Ok(Json(json!(
+        blocking(&st, move |l| l.timeline(&f, &scale, 0)).await?
+    )))
+}
+
+async fn places(State(st): State<App>, Query(q): Query<ListQ>) -> R<Json<Value>> {
+    let cell = q.cell.unwrap_or(0.05);
+    Ok(Json(json!(blocking(&st, move |l| l.places(cell)).await?)))
+}
+
+async fn cameras(State(st): State<App>) -> R<Json<Value>> {
+    let v = blocking(&st, |l| l.cameras()).await?;
+    Ok(Json(json!(v
+        .into_iter()
+        .map(|(name, count)| json!({ "name": name, "count": count }))
+        .collect::<Vec<_>>())))
+}
+
+/// Loads an item and refuses hidden ones unless unlocked.
+async fn visible_item(st: &App, h: &HeaderMap, id: i64) -> R<fg_core::Item> {
+    let it = blocking(st, move |l| l.item(id)).await?;
+    if it.hidden && !unlocked(st, h) {
+        return Err(ApiError(StatusCode::FORBIDDEN, "locked".into()));
+    }
+    Ok(it)
+}
+
+async fn item(State(st): State<App>, h: HeaderMap, Path(id): Path<i64>) -> R<Json<Value>> {
+    let it = visible_item(&st, &h, id).await?;
+    let p = it.path.clone();
+    let tags = if it.missing {
+        vec![]
+    } else {
+        tokio::task::spawn_blocking(move || fg_core::meta::all_tags(std::path::Path::new(&p)))
+            .await
+            .unwrap_or_default()
+    };
+    let albums = blocking(&st, move |l| l.albums_of(id)).await?;
+    let edit = blocking(&st, move |l| l.edit_info(id)).await?;
+    Ok(Json(
+        json!({ "item": it, "tags": tags, "albums": albums, "edit": edit }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct ThumbQ {
+    s: Option<u32>,
+}
+
+async fn thumb(
+    State(st): State<App>,
+    h: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<ThumbQ>,
+) -> R<Response> {
+    let it = visible_item(&st, &h, id).await?;
+    let size = q.s.unwrap_or(fg_core::thumb::SMALL);
+    let st2 = st.clone();
+    let res = tokio::task::spawn_blocking(move || fg_core::thumb::get(&st2.lib, &it, size))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    match res {
+        Ok(p) => {
+            let data = tokio::fs::read(&p)
+                .await
+                .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            Ok((
+                [
+                    (header::CONTENT_TYPE, "image/jpeg"),
+                    (header::CACHE_CONTROL, "private, max-age=86400"),
+                ],
+                data,
+            )
+                .into_response())
+        }
+        // The browser can make this one (a video frame or a format only it can decode).
+        Err(fg_core::Error::Invalid(m)) if m == "needs-client" => {
+            Err(ApiError(StatusCode::NOT_FOUND, "needs-client".into()))
+        }
+        Err(e) => Err(ApiError(StatusCode::NOT_FOUND, format!("no preview: {e}"))),
+    }
+}
+
+async fn put_thumb(
+    State(st): State<App>,
+    h: HeaderMap,
+    Path(id): Path<i64>,
+    body: Bytes,
+) -> R<Json<Value>> {
+    let ct = h
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !ct.starts_with("image/") {
+        return Err(bad("send an image"));
+    }
+    visible_item(&st, &h, id).await?;
+    if body.len() > 5 * 1024 * 1024 {
+        return Err(bad("too large"));
+    }
+    blocking(&st, move |l| fg_core::thumb::put(l, id, &body)).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct FileQ {
+    download: Option<u8>,
+    strip: Option<u8>,
+    original: Option<u8>,
+}
+
+fn disposition(name: &str) -> String {
+    let ascii: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || ".-_ ".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let enc: String = name
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b".-_".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{enc}")
+}
+
+async fn file(
+    State(st): State<App>,
+    h: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<FileQ>,
+    req: Request,
+) -> R<Response> {
+    let it = visible_item(&st, &h, id).await?;
+    if it.missing {
+        return Err(ApiError(
+            StatusCode::GONE,
+            "the original isn't on this device any more".into(),
+        ));
+    }
+    if q.strip == Some(1) {
+        let mime = it.mime.clone();
+        let path = it.path.clone();
+        let data = tokio::fs::read(&path)
+            .await
+            .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?;
+        let out = if it.kind == "video" {
+            strip_video(&st, &path).await?
+        } else {
+            tokio::task::spawn_blocking(move || {
+                fg_core::meta::strip(&data, &mime, fg_core::meta::StripOptions::SAFE)
+            })
+            .await
+            .ok()
+            .flatten()
+            .ok_or_else(|| {
+                bad("this format can't be shared without its details yet; convert it to JPEG first")
+            })?
+        };
+        let mut r = (StatusCode::OK, out).into_response();
+        r.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_str(&it.mime)
+                .unwrap_or(HeaderValue::from_static("application/octet-stream")),
+        );
+        r.headers_mut().insert(
+            header::CONTENT_DISPOSITION,
+            HeaderValue::from_str(&disposition(&it.name)).map_err(|_| bad("name"))?,
+        );
+        return Ok(r);
+    }
+    let path = if q.original == Some(1) {
+        blocking(&st, move |l| l.original_path(id))
+            .await?
+            .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "not edited".into()))?
+            .to_string_lossy()
+            .to_string()
+    } else {
+        it.path.clone()
+    };
+    let mut r = tower_http::services::ServeFile::new_with_mime(
+        &path,
+        &it.mime
+            .parse()
+            .unwrap_or(mime_guess::mime::APPLICATION_OCTET_STREAM),
+    )
+    .oneshot(req)
+    .await
+    .unwrap_or_else(|never| match never {})
+    .map(Body::new);
+    if q.download == Some(1) {
+        r.headers_mut().insert(
+            header::CONTENT_DISPOSITION,
+            HeaderValue::from_str(&disposition(&it.name)).map_err(|_| bad("name"))?,
+        );
+    }
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=3600"),
+    );
+    Ok(r)
+}
+
+async fn strip_video(st: &App, path: &str) -> R<Vec<u8>> {
+    if !fg_core::thumb::ffmpeg_available() {
+        return Err(bad(
+            "sharing a video without its details needs FFmpeg on the server",
+        ));
+    }
+    let ext = std::path::Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("mp4")
+        .to_string();
+    let tmp = st.cfg.data.join(format!("strip-{}.{ext}", auth::token()));
+    let status = tokio::process::Command::new(fg_core::thumb::ffmpeg_bin())
+        .args([
+            "-v",
+            "error",
+            "-nostdin",
+            "-y",
+            "-i",
+            path,
+            "-map",
+            "0",
+            "-map_metadata",
+            "-1",
+            "-map_chapters",
+            "-1",
+            "-c",
+            "copy",
+        ])
+        .arg(&tmp)
+        .status()
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let out = tokio::fs::read(&tmp).await;
+    let _ = tokio::fs::remove_file(&tmp).await;
+    if !status.success() {
+        return Err(ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "FFmpeg couldn't remove the details from this video".into(),
+        ));
+    }
+    out.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct Ids {
+    ids: Vec<i64>,
+}
+
+#[derive(Deserialize)]
+struct PatchBody {
+    ids: Vec<i64>,
+    #[serde(flatten)]
+    patch: ItemPatch,
+}
+
+async fn check_ids_unlocked(st: &App, h: &HeaderMap, ids: &[i64]) -> R<()> {
+    if unlocked(st, h) {
+        return Ok(());
+    }
+    let ids = ids.to_vec();
+    let any_hidden = blocking(st, move |l| {
+        Ok(ids
+            .iter()
+            .any(|id| l.item(*id).map(|i| i.hidden).unwrap_or(false)))
+    })
+    .await?;
+    if any_hidden {
+        Err(ApiError(StatusCode::FORBIDDEN, "locked".into()))
+    } else {
+        Ok(())
+    }
+}
+
+async fn patch(State(st): State<App>, h: HeaderMap, Json(b): Json<PatchBody>) -> R<Json<Value>> {
+    check_ids_unlocked(&st, &h, &b.ids).await?;
+    // Unhiding needs the lock open too.
+    if b.patch.hidden == Some(false) && !unlocked(&st, &h) {
+        return Err(ApiError(StatusCode::FORBIDDEN, "locked".into()));
+    }
+    let n = blocking(&st, move |l| l.patch(&b.ids, &b.patch)).await?;
+    Ok(Json(json!({ "changed": n })))
+}
+
+async fn trash(State(st): State<App>, h: HeaderMap, Json(b): Json<Ids>) -> R<Json<Value>> {
+    check_ids_unlocked(&st, &h, &b.ids).await?;
+    Ok(Json(
+        json!({ "changed": blocking(&st, move |l| l.trash(&b.ids)).await? }),
+    ))
+}
+
+async fn restore(State(st): State<App>, h: HeaderMap, Json(b): Json<Ids>) -> R<Json<Value>> {
+    check_ids_unlocked(&st, &h, &b.ids).await?;
+    Ok(Json(
+        json!({ "changed": blocking(&st, move |l| l.restore(&b.ids)).await? }),
+    ))
+}
+
+async fn purge(State(st): State<App>, h: HeaderMap, Json(b): Json<Ids>) -> R<Json<Value>> {
+    if st.cfg.read_only {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "this server is read-only".into(),
+        ));
+    }
+    check_ids_unlocked(&st, &h, &b.ids).await?;
+    Ok(Json(
+        json!({ "deleted": blocking(&st, move |l| l.purge(&b.ids)).await? }),
+    ))
+}
+
+// ---------- clean up ----------
+
+async fn cleanup(State(st): State<App>) -> R<Json<Value>> {
+    Ok(Json(json!(blocking(&st, |l| l.cleanup_summary()).await?)))
+}
+
+async fn cleanup_list(State(st): State<App>, Path(kind): Path<String>) -> R<Json<Value>> {
+    Ok(Json(match kind.as_str() {
+        "duplicates" => json!(blocking(&st, |l| l.duplicates()).await?),
+        "screenshots" => json!(blocking(&st, |l| l.screenshots()).await?),
+        "large-videos" => json!(blocking(&st, |l| l.large_videos()).await?),
+        _ => return Err(ApiError(StatusCode::NOT_FOUND, "unknown list".into())),
+    }))
+}
+
+// ---------- albums ----------
+
+#[derive(Deserialize)]
+struct AlbumBody {
+    name: Option<String>,
+    cover: Option<Option<i64>>,
+    ids: Option<Vec<i64>>,
+}
+
+async fn albums(State(st): State<App>) -> R<Json<Value>> {
+    Ok(Json(json!(blocking(&st, |l| l.albums()).await?)))
+}
+
+async fn album(State(st): State<App>, Path(id): Path<i64>) -> R<Json<Value>> {
+    Ok(Json(json!(blocking(&st, move |l| l.album(id)).await?)))
+}
+
+async fn create_album(State(st): State<App>, Json(b): Json<AlbumBody>) -> R<Json<Value>> {
+    let name = b.name.ok_or_else(|| bad("name is required"))?;
+    let ids = b.ids.unwrap_or_default();
+    let id = blocking(&st, move |l| {
+        let id = l.create_album(&name)?;
+        l.add_to_album(id, &ids)?;
+        Ok(id)
+    })
+    .await?;
+    Ok(Json(json!({ "id": id })))
+}
+
+async fn update_album(
+    State(st): State<App>,
+    Path(id): Path<i64>,
+    Json(b): Json<AlbumBody>,
+) -> R<Json<Value>> {
+    blocking(&st, move |l| {
+        if let Some(n) = &b.name {
+            l.rename_album(id, n)?;
+        }
+        if let Some(c) = b.cover {
+            l.set_album_cover(id, c)?;
+        }
+        Ok(())
+    })
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn delete_album(State(st): State<App>, Path(id): Path<i64>) -> R<Json<Value>> {
+    blocking(&st, move |l| l.delete_album(id)).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn album_add(
+    State(st): State<App>,
+    Path(id): Path<i64>,
+    Json(b): Json<Ids>,
+) -> R<Json<Value>> {
+    Ok(Json(
+        json!({ "added": blocking(&st, move |l| l.add_to_album(id, &b.ids)).await? }),
+    ))
+}
+
+async fn album_remove(
+    State(st): State<App>,
+    Path(id): Path<i64>,
+    Json(b): Json<Ids>,
+) -> R<Json<Value>> {
+    Ok(Json(
+        json!({ "removed": blocking(&st, move |l| l.remove_from_album(id, &b.ids)).await? }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct Merge {
+    into: i64,
+    from: Vec<i64>,
+}
+
+async fn merge_albums(State(st): State<App>, Json(b): Json<Merge>) -> R<Json<Value>> {
+    blocking(&st, move |l| l.merge_albums(b.into, &b.from)).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+// ---------- folders and scanning ----------
+
+#[derive(Deserialize)]
+struct FolderBody {
+    path: String,
+}
+
+async fn folders(State(st): State<App>) -> R<Json<Value>> {
+    Ok(Json(json!(blocking(&st, |l| l.folders()).await?)))
+}
+
+async fn add_folder(State(st): State<App>, Json(b): Json<FolderBody>) -> R<Json<Value>> {
+    blocking(&st, move |l| l.add_folder(&b.path)).await?;
+    start_scan(&st);
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn remove_folder(State(st): State<App>, Json(b): Json<FolderBody>) -> R<Json<Value>> {
+    blocking(&st, move |l| l.remove_folder(&b.path)).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn scan(State(st): State<App>) -> Json<Value> {
+    let started = start_scan(&st);
+    Json(json!({ "started": started }))
+}
+
+/// Starts a scan in the background unless one is running. After it, makes the missing
+/// grid thumbnails so previews survive the originals being removed later.
+pub fn start_scan(st: &App) -> bool {
+    if st.scanning.swap(true, Ordering::SeqCst) {
+        // Run once more when this one ends, so files added meanwhile are picked up.
+        st.rescan.store(true, Ordering::SeqCst);
+        return false;
+    }
+    let st = st.clone();
+    tokio::task::spawn_blocking(move || loop {
+        st.rescan.store(false, Ordering::SeqCst);
+        let st2 = st.clone();
+        let rep = st
+            .lib
+            .scan_all(&move |r| *st2.last_scan.lock().unwrap() = Some(r.clone()));
+        match rep {
+            Ok(r) => *st.last_scan.lock().unwrap() = Some(r),
+            Err(e) => eprintln!("scan failed: {e}"),
+        }
+        #[cfg(feature = "ai")]
+        st.ai.wake.notify_one();
+        let large = st.lib.setting("preview_size").ok().flatten().as_deref() == Some("\"large\"");
+        loop {
+            let batch = st.lib.without_thumbs(200).unwrap_or_default();
+            if batch.is_empty() {
+                break;
+            }
+            let mut made = 0;
+            for it in &batch {
+                if fg_core::thumb::get(&st.lib, it, fg_core::thumb::SMALL).is_ok() {
+                    made += 1;
+                    if large {
+                        let _ = fg_core::thumb::get(&st.lib, it, fg_core::thumb::LARGE);
+                    }
+                }
+            }
+            if made == 0 {
+                break; // the rest need the browser (videos without FFmpeg, unknown formats)
+            }
+        }
+        if !st.rescan.load(Ordering::SeqCst) {
+            st.scanning.store(false, Ordering::SeqCst);
+            // A request may have slipped in between the check and the store.
+            if !st.rescan.swap(false, Ordering::SeqCst) || st.scanning.swap(true, Ordering::SeqCst)
+            {
+                break;
+            }
+        }
+    });
+    true
+}
+
+// ---------- settings ----------
+
+const RESERVED: &[&str] = &["salt", "lock_hash"];
+
+async fn settings(State(st): State<App>) -> R<Json<Value>> {
+    let mut m = blocking(&st, |l| l.settings()).await?;
+    for k in RESERVED {
+        m.remove(*k);
+    }
+    m.retain(|k, _| {
+        !k.starts_with("backup_")
+            && !k.starts_with("sync_")
+            && !k.starts_with("ai_")
+            && k != "device_id"
+    });
+    Ok(Json(Value::Object(m)))
+}
+
+async fn put_settings(
+    State(st): State<App>,
+    h: HeaderMap,
+    Json(b): Json<serde_json::Map<String, Value>>,
+) -> R<Json<Value>> {
+    for (k, _) in &b {
+        if RESERVED.contains(&k.as_str())
+            || k.starts_with("backup_")
+            || k.starts_with("sync_")
+            || k.starts_with("ai_")
+            || k == "device_id"
+            || k.len() > 40
+            || !k
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c == b'_' || c.is_ascii_digit())
+        {
+            return Err(bad(&format!("can't set '{k}'")));
+        }
+        if k.starts_with("lock_") && !unlocked(&st, &h) {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "unlock first to change lock settings".into(),
+            ));
+        }
+    }
+    blocking(&st, move |l| {
+        for (k, v) in &b {
+            let s = match v {
+                Value::String(s) if k == "trash_days" => s.clone(),
+                Value::Number(n) if k == "trash_days" => n.to_string(),
+                v => v.to_string(),
+            };
+            l.set_setting(k, &s)?;
+        }
+        Ok(())
+    })
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+// ---------- lock for hidden items ----------
+
+fn policy(st: &App) -> auth::Policy {
+    st.lib
+        .setting("lock_policy")
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default()
+}
+
+async fn lock_state(State(st): State<App>, h: HeaderMap) -> R<Json<Value>> {
+    Ok(Json(json!({
+        "set": st.lib.setting("lock_hash")?.is_some(),
+        "unlocked": unlocked(&st, &h),
+        "wait": st.throttle.wait_left("lock"),
+        "policy": policy(&st),
+    })))
+}
+
+#[derive(Deserialize)]
+struct PinBody {
+    pin: String,
+    /// Required to change an existing PIN.
+    current: Option<String>,
+}
+
+fn pin_ok(p: &str) -> bool {
+    (4..=64).contains(&p.chars().count())
+}
+
+async fn lock_set(State(st): State<App>, Json(b): Json<PinBody>) -> R<Json<Value>> {
+    if !pin_ok(&b.pin) {
+        return Err(bad("use at least 4 characters"));
+    }
+    if let Some(old) = st.lib.setting("lock_hash")? {
+        let wait = st.throttle.wait_left("lock");
+        if wait > 0 {
+            return Err(ApiError(
+                StatusCode::TOO_MANY_REQUESTS,
+                format!("wait {wait} seconds"),
+            ));
+        }
+        let cur = b.current.as_deref().unwrap_or("");
+        if !auth::eq(&old, &auth::hash_secret(&st.salt, cur)) {
+            let (_, w) = st.throttle.fail("lock", &policy(&st));
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                if w > 0 {
+                    format!("wrong PIN, wait {w} seconds")
+                } else {
+                    "wrong PIN".into()
+                },
+            ));
+        }
+        st.throttle.ok("lock");
+    }
+    st.lib
+        .set_setting("lock_hash", &auth::hash_secret(&st.salt, &b.pin))?;
+    st.unlocks.revoke_all();
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn lock_unlock(State(st): State<App>, h: HeaderMap, Json(b): Json<PinBody>) -> R<Response> {
+    let Some(hash) = st.lib.setting("lock_hash")? else {
+        return Err(bad("no PIN is set"));
+    };
+    let wait = st.throttle.wait_left("lock");
+    if wait > 0 {
+        return Err(ApiError(
+            StatusCode::TOO_MANY_REQUESTS,
+            format!("wait {wait} seconds"),
+        ));
+    }
+    if !auth::eq(&hash, &auth::hash_secret(&st.salt, &b.pin)) {
+        let (n, w) = st.throttle.fail("lock", &policy(&st));
+        return Ok((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "wrong PIN", "tries": n, "wait": w })),
+        )
+            .into_response());
+    }
+    st.throttle.ok("lock");
+    let t = st.unlocks.grant();
+    let mut r =
+        Json(json!({ "ok": true, "token": t, "ttl": auth::UNLOCK_TTL.as_secs() })).into_response();
+    let c = format!(
+        "fg_u={t}; Path=/api; HttpOnly; SameSite=Strict{}",
+        secure_cookie(&h)
+    );
+    r.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&c).map_err(|_| bad("cookie"))?,
+    );
+    Ok(r)
+}
+
+async fn lock_lock(State(st): State<App>) -> Response {
+    st.unlocks.revoke_all();
+    let mut r = Json(json!({ "ok": true })).into_response();
+    r.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_static("fg_u=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0"),
+    );
+    r
+}

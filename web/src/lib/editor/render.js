@@ -1,0 +1,447 @@
+// The photo editor's renderer. Everything is described by a recipe (plain JSON) and drawn
+// from the untouched original, so any edit can be changed or undone later.
+//
+// Pipeline: orient (rotate, flip, straighten) → crop → tone and color → vignette and grain
+// → redactions → drawing → text → resize. The same code draws the small preview and the
+// full-size file that gets saved.
+
+export const ADJ = [
+  // key, label, min, max
+  ['exposure', 'Exposure', -100, 100],
+  ['contrast', 'Contrast', -100, 100],
+  ['highlights', 'Highlights', -100, 100],
+  ['shadows', 'Shadows', -100, 100],
+  ['whites', 'Whites', -100, 100],
+  ['blacks', 'Blacks', -100, 100],
+  ['saturation', 'Saturation', -100, 100],
+  ['vibrance', 'Vibrance', -100, 100],
+  ['warmth', 'Warmth', -100, 100],
+  ['tint', 'Tint', -100, 100],
+  ['fade', 'Fade', 0, 100],
+  ['sharpness', 'Sharpness', 0, 100],
+  ['vignette', 'Vignette', -100, 100],
+  ['grain', 'Grain', 0, 100],
+];
+
+export const FILTERS = [
+  ['none', 'Original', {}],
+  ['vivid', 'Vivid', { contrast: 18, saturation: 25, vibrance: 20 }],
+  ['punch', 'Punch', { contrast: 35, blacks: -15, saturation: 15, sharpness: 25 }],
+  ['warm', 'Warm', { warmth: 35, vibrance: 10 }],
+  ['cool', 'Cool', { warmth: -35, tint: -5 }],
+  ['soft', 'Soft', { contrast: -20, highlights: -20, fade: 15 }],
+  ['film', 'Film', { fade: 25, warmth: 12, contrast: -8, grain: 30, saturation: -12 }],
+  ['matte', 'Matte', { fade: 40, contrast: -15, shadows: 15 }],
+  ['mono', 'Mono', { saturation: -100, contrast: 10 }],
+  ['noir', 'Noir', { saturation: -100, contrast: 45, blacks: -25, vignette: 35 }],
+  ['sepia', 'Sepia', { saturation: -100, warmth: 60, tint: 8, fade: 10 }],
+  ['dramatic', 'Dramatic', { contrast: 40, highlights: -40, shadows: 30, vibrance: 15, vignette: 30 }],
+];
+
+export function blankRecipe() {
+  return {
+    v: 1,
+    adj: Object.fromEntries(ADJ.map(([k]) => [k, 0])),
+    filter: 'none',
+    strength: 100,
+    rotate: 0, // quarter turns clockwise
+    flipH: false,
+    flipV: false,
+    straighten: 0, // degrees, -45..45
+    crop: null, // {x,y,w,h} as fractions of the oriented image
+    size: null, // {w,h} output pixels, or null for natural size
+    bg: null, // background: {mode: 'remove'|'color'|'blur', color, blur}; needs the subject mask
+    layers: [],
+  };
+}
+
+/** The adjustments after the filter is mixed in. */
+export function effective(r) {
+  const f = FILTERS.find((x) => x[0] === r.filter)?.[2] || {};
+  const k = (r.strength ?? 100) / 100;
+  const out = {};
+  for (const [key, min, max] of ADJ.map((a) => [a[0], a[2], a[3]])) {
+    out[key] = Math.max(min, Math.min(max, (r.adj[key] || 0) + (f[key] || 0) * k));
+  }
+  return out;
+}
+
+export function isBlank(r) {
+  const a = effective(r);
+  return (
+    Object.values(a).every((v) => !v) && !r.rotate && !r.flipH && !r.flipV && !r.straighten && !r.crop && !r.size && !r.bg && !r.layers.length
+  );
+}
+
+/**
+ * Replaces the background of `src` using a subject mask (white = keep), before anything
+ * else in the recipe. `mask` may be smaller than `src`; it's stretched to fit.
+ */
+export function withBackground(src, mask, bg) {
+  const W = src.width, H = src.height;
+  const m = canvas(W, H);
+  const mx = m.getContext('2d', { willReadFrequently: true });
+  mx.imageSmoothingQuality = 'high';
+  mx.drawImage(mask, 0, 0, W, H);
+  const d = mx.getImageData(0, 0, W, H);
+  for (let i = 0; i < d.data.length; i += 4) d.data[i + 3] = d.data[i];
+  mx.putImageData(d, 0, 0);
+  const s = canvas(W, H);
+  const sx = s.getContext('2d');
+  sx.drawImage(src, 0, 0);
+  sx.globalCompositeOperation = 'destination-in';
+  sx.drawImage(m, 0, 0);
+  if (bg.mode === 'remove') return s;
+  const o = canvas(W, H);
+  const ox = o.getContext('2d');
+  if (bg.mode === 'color') {
+    ox.fillStyle = bg.color || '#ffffff';
+    ox.fillRect(0, 0, W, H);
+  } else {
+    const px = Math.max(1, ((bg.blur ?? 50) / 100) * Math.min(W, H) * 0.03);
+    if ('filter' in ox) {
+      // Draw a little larger so the blurred edges don't fade to transparent.
+      ox.filter = `blur(${px}px)`;
+      ox.drawImage(src, -px * 2, -px * 2, W + px * 4, H + px * 4);
+      ox.filter = 'none';
+    } else {
+      const k = Math.max(1, Math.round(px));
+      const t = canvas(Math.max(1, Math.round(W / k)), Math.max(1, Math.round(H / k)));
+      const tx = t.getContext('2d');
+      tx.imageSmoothingQuality = 'high';
+      tx.drawImage(src, 0, 0, t.width, t.height);
+      ox.imageSmoothingQuality = 'high';
+      ox.drawImage(t, 0, 0, W, H);
+    }
+  }
+  ox.drawImage(s, 0, 0);
+  return o;
+}
+
+/** Size of the image after rotation (before crop). */
+export function orientedSize(w, h, r) {
+  return r.rotate % 2 ? [h, w] : [w, h];
+}
+
+/** Scale that hides the empty corners a straighten would leave. */
+function straightenScale(w, h, deg) {
+  const a = Math.abs((deg * Math.PI) / 180);
+  if (!a) return 1;
+  return Math.max((w * Math.cos(a) + h * Math.sin(a)) / w, (w * Math.sin(a) + h * Math.cos(a)) / h);
+}
+
+/**
+ * Draws the oriented, straightened (uncropped) image at `scale` of its pixel size.
+ */
+export function orient(src, r, scale = 1) {
+  const sw = src.width, sh = src.height;
+  const [ow, oh] = orientedSize(sw, sh, r);
+  const W = Math.max(1, Math.round(ow * scale)), H = Math.max(1, Math.round(oh * scale));
+  const c = canvas(W, H);
+  const x = c.getContext('2d');
+  x.imageSmoothingQuality = 'high';
+  x.translate(W / 2, H / 2);
+  const s = straightenScale(W, H, r.straighten || 0);
+  x.rotate(((r.straighten || 0) * Math.PI) / 180);
+  x.scale(s, s);
+  x.rotate((r.rotate * Math.PI) / 2);
+  x.scale(r.flipH ? -1 : 1, r.flipV ? -1 : 1);
+  const dw = sw * scale, dh = sh * scale;
+  x.drawImage(src, -dw / 2, -dh / 2, dw, dh);
+  return c;
+}
+
+export function canvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+function clamp(v) {
+  return v < 0 ? 0 : v > 255 ? 255 : v;
+}
+
+/** Tone curve for one channel value 0..1 after exposure. */
+function toneLUT(a) {
+  const lut = new Uint8ClampedArray(256);
+  const ex = Math.pow(2, a.exposure / 100);
+  const ct = 1 + a.contrast / 100;
+  for (let i = 0; i < 256; i++) {
+    // exposure: brighten along a curve so highlights don't clip hard
+    let v = ex >= 1 ? 1 - Math.pow(1 - i / 255, ex) : (i / 255) * ex;
+    // highlights and shadows: lift or lower each end, leaving the middle alone
+    const hl = a.highlights / 100, sh = a.shadows / 100;
+    v += hl * 0.35 * Math.max(0, v - 0.5) * 2 * v;
+    v += sh * 0.35 * Math.max(0, 0.5 - v) * 2 * (1 - v);
+    // whites and blacks move the end points
+    const wt = 1 + a.whites / 250, bk = -a.blacks / 400;
+    v = bk + v * (wt - bk);
+    // contrast around the middle
+    v = (v - 0.5) * ct + 0.5;
+    // fade lifts the blacks
+    v = a.fade / 100 * 0.18 + v * (1 - (a.fade / 100) * 0.18);
+    lut[i] = clamp(Math.round(v * 255));
+  }
+  return lut;
+}
+
+/** Tone and color, in place. */
+export function adjust(c, a) {
+  const keys = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'saturation', 'vibrance', 'warmth', 'tint', 'fade'];
+  const x = c.getContext('2d', { willReadFrequently: true });
+  if (keys.some((k) => a[k])) {
+    const img = x.getImageData(0, 0, c.width, c.height);
+    const d = img.data;
+    const lut = toneLUT(a);
+    const sat = 1 + a.saturation / 100;
+    const vib = a.vibrance / 100;
+    const wr = a.warmth * 0.18, tg = a.tint * 0.15;
+    for (let i = 0; i < d.length; i += 4) {
+      let r = lut[d[i]], g = lut[d[i + 1]], b = lut[d[i + 2]];
+      r += wr;
+      b -= wr;
+      g -= tg;
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      let s = sat;
+      if (vib) {
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        const cur = mx ? (mx - mn) / mx : 0;
+        s *= 1 + vib * (1 - cur);
+      }
+      d[i] = clamp(l + (r - l) * s);
+      d[i + 1] = clamp(l + (g - l) * s);
+      d[i + 2] = clamp(l + (b - l) * s);
+    }
+    x.putImageData(img, 0, 0);
+  }
+  if (a.sharpness) sharpen(c, a.sharpness / 100);
+  if (a.vignette) {
+    const w = c.width, h = c.height;
+    const g = x.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.hypot(w, h) / 2);
+    const k = Math.abs(a.vignette) / 100 * 0.75;
+    const col = a.vignette > 0 ? '0,0,0' : '255,255,255';
+    g.addColorStop(0, `rgba(${col},0)`);
+    g.addColorStop(1, `rgba(${col},${k})`);
+    x.fillStyle = g;
+    x.fillRect(0, 0, w, h);
+  }
+  if (a.grain) grain(c, a.grain / 100);
+}
+
+function sharpen(c, k) {
+  const x = c.getContext('2d', { willReadFrequently: true });
+  const w = c.width, h = c.height;
+  const img = x.getImageData(0, 0, w, h);
+  const s = img.data, o = new Uint8ClampedArray(s);
+  const amt = k * 1.2;
+  for (let y = 1; y < h - 1; y++) {
+    for (let xx = 1; xx < w - 1; xx++) {
+      const i = (y * w + xx) * 4;
+      for (let ch = 0; ch < 3; ch++) {
+        const p = i + ch;
+        const blur = (s[p - 4] + s[p + 4] + s[p - w * 4] + s[p + w * 4]) / 4;
+        o[p] = s[p] + (s[p] - blur) * amt;
+      }
+    }
+  }
+  img.data.set(o);
+  x.putImageData(img, 0, 0);
+}
+
+function grain(c, k) {
+  const x = c.getContext('2d', { willReadFrequently: true });
+  const img = x.getImageData(0, 0, c.width, c.height);
+  const d = img.data;
+  let seed = 1234567;
+  const amp = k * 40;
+  for (let i = 0; i < d.length; i += 4) {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    const n = ((seed / 0x7fffffff) - 0.5) * amp;
+    d[i] = clamp(d[i] + n);
+    d[i + 1] = clamp(d[i + 1] + n);
+    d[i + 2] = clamp(d[i + 2] + n);
+  }
+  x.putImageData(img, 0, 0);
+}
+
+/** Crops an oriented canvas to the recipe's crop (fractions). */
+export function cropTo(c, crop) {
+  if (!crop) return c;
+  const sx = Math.round(crop.x * c.width), sy = Math.round(crop.y * c.height);
+  const w = Math.max(1, Math.round(crop.w * c.width)), h = Math.max(1, Math.round(crop.h * c.height));
+  const o = canvas(w, h);
+  o.getContext('2d').drawImage(c, sx, sy, w, h, 0, 0, w, h);
+  return o;
+}
+
+export const FONTS = {
+  sans: 'Inter, system-ui, sans-serif',
+  serif: 'Georgia, "Times New Roman", serif',
+  mono: 'ui-monospace, Menlo, Consolas, monospace',
+  hand: '"Comic Sans MS", "Segoe Print", "Bradley Hand", cursive',
+};
+
+/** Draws redactions, strokes and text on `c` (in place). Returns text boxes for hit tests. */
+export function drawLayers(c, layers) {
+  const x = c.getContext('2d');
+  const W = c.width, H = c.height;
+  const unit = Math.min(W, H) / 1000; // sizes are in thousandths of the short side
+  const boxes = [];
+  // Redactions see the photo underneath.
+  for (const l of layers) {
+    if (l.t !== 'redact') continue;
+    const rx = Math.round(l.x * W), ry = Math.round(l.y * H);
+    const rw = Math.max(1, Math.round(l.w * W)), rh = Math.max(1, Math.round(l.h * H));
+    if (l.mode === 'black') {
+      x.fillStyle = '#000';
+      x.fillRect(rx, ry, rw, rh);
+    } else {
+      const block = Math.max(4, Math.round((l.mode === 'blur' ? 24 : 14) * unit));
+      const sw = Math.max(1, Math.round(rw / block)), sh = Math.max(1, Math.round(rh / block));
+      const t = canvas(sw, sh);
+      const tx = t.getContext('2d');
+      tx.imageSmoothingQuality = 'high';
+      tx.drawImage(c, rx, ry, rw, rh, 0, 0, sw, sh);
+      x.save();
+      x.imageSmoothingEnabled = l.mode === 'blur';
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(t, 0, 0, sw, sh, rx, ry, rw, rh);
+      x.restore();
+    }
+  }
+  // Strokes go on their own sheet so the eraser only removes drawing.
+  const strokes = layers.filter((l) => l.t === 'draw');
+  if (strokes.length) {
+    const s = canvas(W, H);
+    const sx = s.getContext('2d');
+    for (const l of strokes) stroke(sx, l, W, H, unit);
+    x.drawImage(s, 0, 0);
+  }
+  layers.forEach((l, i) => {
+    if (l.t !== 'text' || !l.text) return;
+    const size = l.size * unit;
+    x.save();
+    x.font = `${l.bold ? 700 : 500} ${size}px ${FONTS[l.font] || FONTS.sans}`;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    const lines = String(l.text).split('\n');
+    const lh = size * 1.2;
+    const tw = Math.max(...lines.map((t) => x.measureText(t).width));
+    const cx = l.x * W, cy = l.y * H;
+    const top = cy - (lh * lines.length) / 2;
+    if (l.bg) {
+      x.fillStyle = l.bg;
+      const p = size * 0.3;
+      x.beginPath();
+      x.roundRect?.(cx - tw / 2 - p, top - p * 0.6, tw + 2 * p, lh * lines.length + p * 1.2, p);
+      x.roundRect ? x.fill() : x.fillRect(cx - tw / 2 - p, top - p * 0.6, tw + 2 * p, lh * lines.length + p * 1.2);
+    }
+    if (l.shadow) {
+      x.shadowColor = 'rgba(0,0,0,.55)';
+      x.shadowBlur = size * 0.15;
+      x.shadowOffsetY = size * 0.04;
+    }
+    x.fillStyle = l.color;
+    lines.forEach((t, k) => x.fillText(t, cx, top + lh * (k + 0.5)));
+    x.restore();
+    boxes.push({ i, x: (cx - tw / 2) / W, y: top / H, w: tw / W, h: (lh * lines.length) / H });
+  });
+  return boxes;
+}
+
+function stroke(x, l, W, H, unit) {
+  const p = l.points;
+  if (!p?.length) return;
+  x.save();
+  x.lineCap = l.tool === 'highlighter' ? 'square' : 'round';
+  x.lineJoin = 'round';
+  x.lineWidth = Math.max(1, l.size * unit);
+  x.strokeStyle = l.color;
+  x.fillStyle = l.color;
+  x.globalAlpha = l.tool === 'highlighter' ? 0.35 : l.tool === 'marker' ? 0.8 : 1;
+  if (l.tool === 'eraser') {
+    x.globalCompositeOperation = 'destination-out';
+    x.globalAlpha = 1;
+  }
+  if (l.tool === 'arrow' || l.tool === 'line' || l.tool === 'rect' || l.tool === 'ellipse') {
+    const [a, b] = [p[0], p[p.length - 1]];
+    const ax = a[0] * W, ay = a[1] * H, bx = b[0] * W, by = b[1] * H;
+    x.beginPath();
+    if (l.tool === 'rect') x.rect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
+    else if (l.tool === 'ellipse') x.ellipse((ax + bx) / 2, (ay + by) / 2, Math.abs(bx - ax) / 2, Math.abs(by - ay) / 2, 0, 0, Math.PI * 2);
+    else {
+      x.moveTo(ax, ay);
+      x.lineTo(bx, by);
+    }
+    x.stroke();
+    if (l.tool === 'arrow') {
+      const ang = Math.atan2(by - ay, bx - ax), hl = x.lineWidth * 4;
+      x.beginPath();
+      x.moveTo(bx, by);
+      x.lineTo(bx - hl * Math.cos(ang - 0.45), by - hl * Math.sin(ang - 0.45));
+      x.lineTo(bx - hl * Math.cos(ang + 0.45), by - hl * Math.sin(ang + 0.45));
+      x.closePath();
+      x.fill();
+    }
+  } else {
+    x.beginPath();
+    x.moveTo(p[0][0] * W, p[0][1] * H);
+    if (p.length === 1) x.lineTo(p[0][0] * W + 0.01, p[0][1] * H);
+    for (let i = 1; i < p.length; i++) {
+      const [px, py] = p[i - 1], [qx, qy] = p[i];
+      x.quadraticCurveTo(px * W, py * H, ((px + qx) / 2) * W, ((py + qy) / 2) * H);
+    }
+    x.stroke();
+  }
+  x.restore();
+}
+
+/** Final resize. */
+export function resizeTo(c, size) {
+  if (!size || (size.w === c.width && size.h === c.height)) return c;
+  let cur = c;
+  // Halve in steps for a clean downscale.
+  while (cur.width / 2 >= size.w && cur.height / 2 >= size.h) {
+    const n = canvas(Math.round(cur.width / 2), Math.round(cur.height / 2));
+    const nx = n.getContext('2d');
+    nx.imageSmoothingQuality = 'high';
+    nx.drawImage(cur, 0, 0, n.width, n.height);
+    cur = n;
+  }
+  const o = canvas(size.w, size.h);
+  const ox = o.getContext('2d');
+  ox.imageSmoothingQuality = 'high';
+  ox.drawImage(cur, 0, 0, size.w, size.h);
+  return o;
+}
+
+/** The base (no layers) at a scale: oriented, cropped, adjusted. */
+export function renderBase(src, r, scale) {
+  return renderBaseFrom(orient(src, r, scale), r);
+}
+
+export function renderBaseFrom(oriented, r) {
+  const c = cropTo(oriented, r.crop);
+  const a = effective(r);
+  // Pixel sizes of sharpen and grain scale with the image; fine for a preview.
+  adjust(c, a);
+  return c;
+}
+
+/** Full-size output as a Blob. */
+export async function renderFull(src, r, type = 'image/jpeg', quality = 0.92) {
+  let c = renderBase(src, r, 1);
+  drawLayers(c, r.layers);
+  c = resizeTo(c, r.size);
+  if (type === 'image/jpeg') {
+    // JPEG has no transparency: put it on white.
+    const o = canvas(c.width, c.height);
+    const ox = o.getContext('2d');
+    ox.fillStyle = '#fff';
+    ox.fillRect(0, 0, o.width, o.height);
+    ox.drawImage(c, 0, 0);
+    c = o;
+  }
+  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Could not make the image'))), type, quality));
+}

@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
+
+## [0.1.0] - 2026-12-10
+
+The first release: the server (Docker, Linux, Windows, headless), the web app (also
+installable as a PWA) and the desktop apps for Linux and Windows. Android and Android TV
+come later.
+
+### Library and viewer
+
+- Library from your own folders, grouped by years, months or days, with range select,
+  pinch or Ctrl+scroll to resize the grid, and search by file name, camera, lens or folder.
+- Viewer with zoom, swipe, full details and every metadata field; video player with
+  frame-by-frame stepping and playback speed.
+- Albums, Places (drawn offline), Favorites, Videos, and Clean up (exact duplicates,
+  screenshots, large videos).
+- Hidden items with an optional PIN enforced by the server, and Recently deleted with
+  restore.
+- Share and download without location, camera and dates, without touching the pixels.
+- Saved previews: originals moved off the device still show, and moved or renamed files keep
+  their albums and favorites.
+
+### Editing
+
+- Photo editor: adjust, filters, crop and straighten, resize, text, drawing and hiding
+  parts. The original is always kept, and every edit can be changed or reverted later.
+- Video editor: trim, cut parts out and split, losslessly or frame-exact (needs FFmpeg).
+
+### On-device AI (optional, off until you turn it on)
+
+- People: faces are found and grouped by person on your device; name people, combine
+  groups, and take a face away from a person.
+- Background in the photo editor: remove it, replace it with a color, or blur it.
+- Runs in the separate `fluidgallery-ai` helper, so the server stays small. Models (about
+  42 MB) download once from their publishers and are checked against fixed SHA-256 sums.
+  See [docs/ai.md](docs/ai.md).
+
+### Backups and devices
+
+- Encrypted backups to any folder or drive, on a schedule, copying only what changed, with
+  checking and restore.
+- Linked devices with a one-time code: favorites, hidden items, albums, date fixes and
+  Recently deleted stay the same everywhere, and photos can be copied between devices,
+  encrypted end to end.
+
+### Downloads
+
+- `fluidgallery-server-0.1.0-linux-x86_64.tar.gz`, `…-linux-arm64.tar.gz`,
+  `…-windows-x86_64.zip`: the server and its AI helper.
+- Desktop apps: `.deb` and AppImage for Linux, an installer for Windows.
+- Docker: `ghcr.io/lin8x/fluidgallery:0.1.0` (amd64 and arm64).
+- `SHA256SUMS` signed in `SHA256SUMS.asc`; see the README for how to check them.
+
+The encryption in backups and device linking hasn't had a third-party review yet.
+
+[0.1.0]: https://github.com/Lin8x/FluidGallery/releases/tag/v0.1.0

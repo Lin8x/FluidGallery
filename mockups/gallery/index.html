@@ -31,15 +31,14 @@
 
 <div id="stage"><div id="app" aria-live="polite"></div></div>
 
-<details id="mk">
-  <summary>Mockup controls and demo PINs</summary>
+<div id="mk" role="region" aria-label="Mockup controls (not part of the app)">
+  <b class="mkt">Mockup</b>
   <div class="g" id="mkPlat"></div>
   <div class="g" id="mkView"></div>
   <div class="g" id="mkTheme"></div>
   <div class="g" id="mkState"></div>
-  <div class="g"><button id="mkReset">Reset demo</button><button id="mkHelp">Shortcuts</button></div>
-  <p>Demo lock codes: PIN <b>2580</b> or password <b>correct horse battery</b>. Decoy PIN <b>1111</b>. Panic PIN <b>9999</b> (wipes the demo, Reset brings it back). All people, places and photos are made up.</p>
-</details>
+  <div class="g"><button id="mkReset">Reset</button><button id="mkHelp">Shortcuts</button><button id="mkPins">Demo PINs</button><button id="mkOnb">Onboarding</button></div>
+</div>
 
 <script src="app.js"></script>
 </body>

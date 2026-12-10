@@ -1,0 +1,125 @@
+// Thin client for the FluidGallery server API. Every call is same-origin.
+
+export class ApiError extends Error {
+  constructor(status, message, body) {
+    super(message);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+let onUnauthorized = () => {};
+export function setUnauthorizedHandler(f) {
+  onUnauthorized = f;
+}
+
+async function req(method, path, body) {
+  const opt = { method, headers: {}, credentials: 'same-origin' };
+  if (body !== undefined) {
+    opt.headers['content-type'] = 'application/json';
+    opt.body = JSON.stringify(body);
+  }
+  const r = await fetch(path, opt);
+  const ct = r.headers.get('content-type') || '';
+  const data = ct.includes('json') ? await r.json() : await r.text();
+  if (!r.ok) {
+    if (r.status === 401 && path !== '/api/login' && path !== '/api/lock/unlock' && path !== '/api/lock') onUnauthorized();
+    throw new ApiError(r.status, (data && data.error) || r.statusText, data);
+  }
+  return data;
+}
+
+const qs = (o) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== null && v !== '') p.set(k, v);
+  const s = p.toString();
+  return s ? '?' + s : '';
+};
+
+export const api = {
+  status: () => req('GET', '/api/status'),
+  login: (password) => req('POST', '/api/login', { password }),
+  logout: () => req('POST', '/api/logout'),
+
+  items: (f) => req('GET', '/api/items' + qs(f)),
+  item: (id) => req('GET', `/api/items/${id}`),
+  patch: (ids, p) => req('PATCH', '/api/items', { ids, ...p }),
+  trash: (ids) => req('POST', '/api/items/trash', { ids }),
+  restore: (ids) => req('POST', '/api/items/restore', { ids }),
+  purge: (ids) => req('POST', '/api/items/purge', { ids }),
+  timeline: (f) => req('GET', '/api/timeline' + qs(f)),
+  places: (cell) => req('GET', '/api/places' + qs({ cell })),
+  cameras: () => req('GET', '/api/cameras'),
+  cleanup: () => req('GET', '/api/cleanup'),
+  cleanupList: (kind) => req('GET', `/api/cleanup/${kind}`),
+
+  albums: () => req('GET', '/api/albums'),
+  album: (id) => req('GET', `/api/albums/${id}`),
+  createAlbum: (name, ids = []) => req('POST', '/api/albums', { name, ids }),
+  updateAlbum: (id, p) => req('PATCH', `/api/albums/${id}`, p),
+  deleteAlbum: (id) => req('DELETE', `/api/albums/${id}`),
+  addToAlbum: (id, ids) => req('POST', `/api/albums/${id}/items`, { ids }),
+  removeFromAlbum: (id, ids) => req('DELETE', `/api/albums/${id}/items`, { ids }),
+  mergeAlbums: (into, from) => req('POST', '/api/albums/merge', { into, from }),
+
+  folders: () => req('GET', '/api/folders'),
+  addFolder: (path) => req('POST', '/api/folders', { path }),
+  removeFolder: (path) => req('DELETE', '/api/folders', { path }),
+  scan: () => req('POST', '/api/scan'),
+
+  settings: () => req('GET', '/api/settings'),
+  saveSettings: (s) => req('PUT', '/api/settings', s),
+
+  lock: () => req('GET', '/api/lock'),
+  setPin: (pin, current) => req('PUT', '/api/lock', { pin, current }),
+  unlock: (pin) => req('POST', '/api/lock/unlock', { pin }),
+  relock: () => req('POST', '/api/lock/lock'),
+
+  backups: () => req('GET', '/api/backups'),
+  addBackup: (b) => req('POST', '/api/backups', b),
+  editBackup: (id, b) => req('PATCH', `/api/backups/${id}`, b),
+  removeBackup: (id) => req('DELETE', `/api/backups/${id}`),
+  runBackup: (id, passphrase) => req('POST', `/api/backups/${id}/run`, { passphrase }),
+  verifyBackup: (id, passphrase) => req('POST', `/api/backups/${id}/verify`, { passphrase }),
+  snapshots: (id) => req('GET', `/api/backups/${id}/snapshots`),
+  forgetSnapshot: (id, snap) => req('DELETE', `/api/backups/${id}/snapshots/${snap}`),
+  restoreBackup: (id, b) => req('POST', `/api/backups/${id}/restore`, b),
+
+  links: () => req('GET', '/api/links'),
+  invite: () => req('POST', '/api/links/invite'),
+  cancelInvite: () => req('DELETE', '/api/links/invite'),
+  join: (url, code) => req('POST', '/api/links/join', { url, code }),
+  editLink: (id, p) => req('PATCH', `/api/links/${id}`, p),
+  unlink: (id) => req('DELETE', `/api/links/${id}`),
+  syncLink: (id) => req('POST', `/api/links/${id}/sync`),
+
+  ai: () => req('GET', '/api/ai'),
+  setAi: (on, remove = false) => req('POST', '/api/ai', { on, remove }),
+  people: () => req('GET', '/api/people'),
+  patchPerson: (id, p) => req('PATCH', `/api/people/${id}`, p),
+  mergePeople: (into, from) => req('POST', '/api/people/merge', { into, from }),
+  unassignFace: (id) => req('POST', `/api/faces/${id}/unassign`),
+  itemFaces: (id) => req('GET', `/api/items/${id}/faces`),
+  faceUrl: (id, s = 240) => `/api/faces/${id}/thumb?s=${s}`,
+  maskUrl: (id, v) => `/api/items/${id}/mask` + (v ? `?v=${String(v).slice(0, 8)}` : ''),
+
+  saveEdit: async (id, { mode, type, details, recipe, blob }) => {
+    const rj = new TextEncoder().encode(JSON.stringify(recipe || {}));
+    const head = new Uint8Array(4);
+    new DataView(head.buffer).setUint32(0, rj.length);
+    const body = new Blob([head, rj, blob]);
+    const r = await fetch(`/api/items/${id}/edit` + qs({ mode, type, details: details ? 1 : 0 }), { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/octet-stream' }, body });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new ApiError(r.status, d.error || r.statusText, d);
+    return d;
+  },
+  revertEdit: (id) => req('POST', `/api/items/${id}/revert`),
+  cutVideo: (id, b) => req('POST', `/api/items/${id}/cut`, b),
+
+  thumbUrl: (id, s = 320, v) => `/api/items/${id}/thumb?s=${s}` + (v ? `&v=${String(v).slice(0, 8)}` : ''),
+  fileUrl: (id, o = {}) => `/api/items/${id}/file` + qs(o),
+  putThumb: async (id, blob) => {
+    const r = await fetch(`/api/items/${id}/thumb`, { method: 'POST', headers: { 'content-type': blob.type || 'image/jpeg' }, body: blob });
+    if (!r.ok) throw new ApiError(r.status, 'could not save the preview');
+  },
+};

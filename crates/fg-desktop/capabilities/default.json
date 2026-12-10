@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "library-window",
+  "description": "What the library window may ask the app for: a folder picker and showing a file in the file manager. Only for the app's own private server on this computer.",
+  "windows": ["main"],
+  "remote": { "urls": ["http://127.0.0.1:*/*"] },
+  "permissions": ["dialog:allow-open", "opener:allow-reveal-item-in-dir"]
+}
