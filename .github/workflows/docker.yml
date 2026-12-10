@@ -6,6 +6,11 @@ name: Docker
 on:
   release:
     types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -24,7 +29,7 @@ jobs:
       - name: Release files
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: |
           gh release download "$TAG" -D rel -p '*-linux-*.tar.gz' -p 'SHA256SUMS*'
           gpg --batch --import docs/release-signing-key.asc
