@@ -58,7 +58,9 @@ jobs:
             npm run tauri -- android init --ci --skip-targets-install
             npm run tauri -- icon icons/icon.png
             python3 ../../scripts/android-prepare.py
-            npm run tauri -- android build --ci --apk --target aarch64 --target armv7
+            # Gradle fetches its plugins from the network; try once more if that fails.
+            build() { npm run tauri -- android build --ci --apk --target aarch64 --target armv7; }
+            build || { echo "Retrying the Android build in 30 seconds…"; sleep 30; build; }
           } 2>&1 | tee "$RUNNER_TEMP/android-build.log"
       - name: Sign
         shell: bash
