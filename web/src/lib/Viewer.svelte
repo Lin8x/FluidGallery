@@ -4,7 +4,7 @@
   import { app, errToast, go, prompt, refresh, toast } from './store.svelte.js';
   import { bytes, coord, dur, fmtFull, timecode } from './fmt.js';
   import * as act from './actions.js';
-  import { isDesktop, revealFile } from './desktop.js';
+  import { isDesktop, canReveal, revealFile } from './desktop.js';
 
   let v = $derived(app.viewer);
   let index = $state(app.viewer.index);
@@ -270,7 +270,7 @@
             </dd>
           {/if}
           {#if albumNames}<dt>Albums</dt><dd>In {albumNames} {albumNames === 1 ? 'album' : 'albums'}</dd>{/if}
-          <dt>Where</dt><dd class="path">{it.path}{#if isDesktop && !it.missing}<br /><button class="link" onclick={() => revealFile(it.path)}>Show in folder</button>{/if}</dd>
+          <dt>Where</dt><dd class="path">{it.path}{#if canReveal && !it.missing}<br /><button class="link" onclick={() => revealFile(it.path)}>Show in folder</button>{/if}</dd>
         </dl>
         {#if details?.tags?.length}
           <details class="tags">

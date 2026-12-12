@@ -1,0 +1,111 @@
+name: Android
+# Builds the Android app (one APK for 64-bit ARM phones and tablets) from the
+# desktop app's Tauri project.
+#
+# On pull requests and when run by hand the APK is signed with a throwaway key, just to
+# check it builds and installs. The Release workflow calls this with release: true: then it
+# is signed with the release key from the ANDROID_KEYSTORE and ANDROID_KEYSTORE_PASSWORD
+# secrets (scripts/android-setup.sh sets them up once), and fails without them, so an
+# update can always be installed over the previous version.
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "web/**"
+      - "Cargo.*"
+      - "scripts/android-*"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+      release:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Web app
+        working-directory: web
+        run: npm ci --no-audit --no-fund && npm run build
+      - run: rustup target add aarch64-linux-android
+      - name: Android app
+        working-directory: crates/fg-desktop
+        shell: bash
+        run: |
+          set -o pipefail
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          # The generated Gradle project builds the Rust part with `npm run tauri` from here.
+          {
+            npm install --no-save --no-audit --no-fund @tauri-apps/cli@2
+            npm run tauri -- android init --ci --skip-targets-install
+            npm run tauri -- icon icons/icon.png
+            python3 ../../scripts/android-prepare.py
+            # Gradle fetches its plugins from the network; try once more if that fails.
+            build() { npm run tauri -- android build --ci --apk --target aarch64; }
+            build || { echo "Retrying the Android build in 30 seconds…"; sleep 30; build; }
+          } 2>&1 | tee "$RUNNER_TEMP/android-build.log"
+      - name: Sign
+        shell: bash
+        env:
+          RELEASE: ${{ inputs.release && 'true' || 'false' }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          v=$(cat VERSION)
+          unsigned=$(find crates/fg-desktop/gen/android/app/build/outputs/apk -name '*-release-unsigned.apk' | head -n 1)
+          [[ -n "$unsigned" ]] || { echo "::error::No APK was built"; exit 1; }
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          ks="$RUNNER_TEMP/fluidgallery.keystore"
+          if [[ "$RELEASE" == true ]]; then
+            if [[ -z "$KEYSTORE" || -z "$KEYSTORE_PASSWORD" ]]; then
+              echo "::error::No Android signing key in this repository's secrets. Run scripts/android-setup.sh once."
+              exit 1
+            fi
+            printf '%s' "$KEYSTORE" | base64 -d > "$ks"
+            name="FluidGallery_${v}_android.apk"
+          else
+            KEYSTORE_PASSWORD=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore "$ks" -storetype PKCS12 -alias fluidgallery -keyalg EC -groupname secp256r1 \
+              -validity 30 -dname "CN=FluidGallery test build" -storepass:env KEYSTORE_PASSWORD -noprompt
+            name="FluidGallery_${v}_android-test.apk"
+          fi
+          mkdir -p out
+          "$tools/zipalign" -f -p 4 "$unsigned" aligned.apk
+          "$tools/apksigner" sign --ks "$ks" --ks-pass env:KEYSTORE_PASSWORD --ks-key-alias fluidgallery \
+            --out "out/$name" aligned.apk
+          "$tools/apksigner" verify --print-certs "out/$name"
+          rm -f "$ks"
+          ls -l out
+      - name: Show why the build failed
+        if: failure()
+        shell: bash
+        run: |
+          # The end of the build log as an annotation, readable without opening the logs.
+          f="$RUNNER_TEMP/android-build.log"
+          [[ -f "$f" ]] || exit 0
+          msg=$(grep -v '^\s*$' "$f" | tail -n 80 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=Android build::$msg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: out/*.apk
+          if-no-files-found: error

@@ -2,6 +2,27 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.2.0] - 2026-12-12
+
+FluidGallery for Android, released together with the Windows, Linux and server builds.
+
+### Android
+
+- The app for Android 7 or newer phones and tablets (64-bit ARM): the same
+  library, viewer, editors, albums, places, backups and linked devices as the desktop app,
+  with the library running privately inside the app.
+- On first start it includes the Camera (DCIM), Pictures and Movies folders, asks for access
+  to photos and videos, and scans as soon as access is given. Other folders can be added by
+  their path in Settings.
+- Not yet on Android: video thumbnails and the video editor (they need FFmpeg), on-device AI,
+  and saving an edit over a photo or deleting files from the phone (Android only lets an app
+  change files it made itself).
+
+### Releases
+
+- Every release now carries Windows, Linux, Android and the server together, with a "Which
+  file to download" table in its notes.
+
 ## [0.1.0] - 2026-12-10
 
 The first release: the server (Docker, Linux, Windows, headless), the web app (also
