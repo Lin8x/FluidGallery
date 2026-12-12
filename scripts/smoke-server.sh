@@ -14,7 +14,14 @@ cargo build --release -q -p fluidgallery-server
 ./target/release/fluidgallery-server --data "$T/data" --library "$T/lib" --bind "127.0.0.1:$PORT" --scan-minutes 0 >"$T/log" 2>&1 & PID=$!
 for _ in $(seq 1 50); do curl -sf "$U/api/status" | grep -q '"scanning":false' && break; sleep 0.2; done
 J='-H content-type:application/json'
-check() { local name="$1" want="$2" got="$3"; if [[ "$got" == *"$want"* ]]; then echo "ok   $name"; else echo "FAIL $name: wanted '$want' in: ${got:0:200}"; exit 1; fi; }
+check() { local name="$1" want="$2" got="$3"; if [[ "$got" == *"$want"* ]]; then echo "ok   $name"; else echo "FAIL $name: wanted '$want' in: ${got:0:200}"; diagnose; exit 1; fi; }
+# On a failure, what the servers logged and hold, to see why without rerunning.
+diagnose() {
+  for l in "$T"/log*; do echo "--- $(basename "$l")"; tail -n 20 "$l"; done
+  if [[ -n "${U2:-}" ]]; then
+    echo "--- second server"; curl -s "$U2/api/status"; echo; curl -s "$U2/api/items"; echo; curl -s "$U2/api/links"; echo
+  fi
+}
 check status '"items":4' "$(curl -s "$U/api/status")"
 check list '"total":4' "$(curl -s "$U/api/items")"
 check thumb 200 "$(curl -s -o /dev/null -w '%{http_code}' "$U/api/items/1/thumb")"
