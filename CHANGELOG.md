@@ -8,7 +8,7 @@ FluidGallery for Android, released together with the Windows, Linux and server b
 
 ### Android
 
-- The app for Android 7 or newer phones and tablets (64-bit and 32-bit ARM): the same
+- The app for Android 7 or newer phones and tablets (64-bit ARM): the same
   library, viewer, editors, albums, places, backups and linked devices as the desktop app,
   with the library running privately inside the app.
 - On first start it includes the Camera (DCIM), Pictures and Movies folders, asks for access

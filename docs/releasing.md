@@ -30,7 +30,7 @@ The first time an image is pushed, make the package public in GitHub's package s
 ## The Android app
 
 It's the desktop app's Tauri project built for Android (`.github/workflows/android.yml`),
-one APK for 64-bit and 32-bit ARM. The Android Studio project in
+one APK for 64-bit ARM (walkdir 3 does not build for 32-bit Android yet). The Android Studio project in
 `crates/fg-desktop/gen/android` isn't kept in git: the workflow makes it with
 `tauri android init`, then `scripts/android-prepare.py` adds media access, plain HTTP to
 the app's own server on `127.0.0.1` only, and room for the system bars (the files it copies
@@ -41,12 +41,12 @@ To build one yourself, with the Android SDK and NDK installed (`ANDROID_HOME`, `
 and Java 17:
 
 ```sh
-rustup target add aarch64-linux-android armv7-linux-androideabi
+rustup target add aarch64-linux-android
 cd web && npm ci && npm run build && cd ../crates/fg-desktop
 npm install --no-save @tauri-apps/cli@2
 npm run tauri -- android init --ci && npm run tauri -- icon icons/icon.png
 python3 ../../scripts/android-prepare.py
-npm run tauri -- android build --apk --target aarch64 --target armv7
+npm run tauri -- android build --apk --target aarch64
 ```
 
 The server and the AI helper are always built with separate `cargo build -p` commands: built

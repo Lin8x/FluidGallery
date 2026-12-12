@@ -1,5 +1,5 @@
 name: Android
-# Builds the Android app (one APK for 64-bit and 32-bit ARM phones and tablets) from the
+# Builds the Android app (one APK for 64-bit ARM phones and tablets) from the
 # desktop app's Tauri project.
 #
 # On pull requests and when run by hand the APK is signed with a throwaway key, just to
@@ -45,7 +45,7 @@ jobs:
       - name: Web app
         working-directory: web
         run: npm ci --no-audit --no-fund && npm run build
-      - run: rustup target add aarch64-linux-android armv7-linux-androideabi
+      - run: rustup target add aarch64-linux-android
       - name: Android app
         working-directory: crates/fg-desktop
         shell: bash
@@ -59,7 +59,7 @@ jobs:
             npm run tauri -- icon icons/icon.png
             python3 ../../scripts/android-prepare.py
             # Gradle fetches its plugins from the network; try once more if that fails.
-            build() { npm run tauri -- android build --ci --apk --target aarch64 --target armv7; }
+            build() { npm run tauri -- android build --ci --apk --target aarch64; }
             build || { echo "Retrying the Android build in 30 seconds…"; sleep 30; build; }
           } 2>&1 | tee "$RUNNER_TEMP/android-build.log"
       - name: Sign
