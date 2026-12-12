@@ -1,11 +1,12 @@
 name: Release
 # On a version tag (v0.1.0), or run by hand with a tag: builds the server downloads (Linux
-# x86_64 and arm64, Windows x86_64) and the desktop apps (Linux .deb and AppImage, Windows
-# installer), puts them on a GitHub release with SHA256SUMS signed in SHA256SUMS.asc,
-# publishes it and builds the Docker image (docker.yml).
+# x86_64 and arm64, Windows x86_64), the desktop apps (Linux .deb and AppImage, Windows
+# installer) and the Android app (android.yml), puts them on a GitHub release with
+# SHA256SUMS signed in SHA256SUMS.asc, publishes it and builds the Docker image (docker.yml).
 #
 # Signing uses the RELEASE_SIGNING_KEY and RELEASE_SIGNING_PASSPHRASE secrets, which
-# scripts/release-setup.sh sets up once. Without them the release is left as a draft.
+# scripts/release-setup.sh sets up once. Without them the release is left as a draft. The
+# Android app needs ANDROID_KEYSTORE and ANDROID_KEYSTORE_PASSWORD (scripts/android-setup.sh).
 on:
   push:
     tags: ["v*"]
@@ -118,8 +119,15 @@ jobs:
             target/release/bundle/nsis/*.exe
           if-no-files-found: error
 
+  android:
+    uses: ./.github/workflows/android.yml
+    with:
+      ref: ${{ inputs.tag || github.ref }}
+      release: true
+    secrets: inherit
+
   publish:
-    needs: [server, desktop]
+    needs: [server, desktop, android]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -152,6 +160,23 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           # This version's part of the changelog becomes the release notes.
           awk -v v="$v" '/^## /{p = index($0, "[" v "]") > 0; next} p' CHANGELOG.md > notes.md
+          cat >> notes.md <<NOTES
+
+          ### Which file to download
+
+          | For | File |
+          | --- | --- |
+          | Windows | \`FluidGallery_${v}_x64-setup.exe\` |
+          | Linux (Debian, Ubuntu, Mint) | \`FluidGallery_${v}_amd64.deb\` |
+          | Linux (any other) | \`FluidGallery_${v}_amd64.AppImage\` |
+          | Android 7 or newer | \`FluidGallery_${v}_android.apk\` |
+          | Server on Linux | \`fluidgallery-server-${v}-linux-x86_64.tar.gz\` or \`-linux-arm64.tar.gz\` |
+          | Server on Windows | \`fluidgallery-server-${v}-windows-x86_64.zip\` |
+          | Server in Docker | \`docker pull ghcr.io/lin8x/fluidgallery:${v}\` |
+
+          \`SHA256SUMS\` lists every file's checksum and is signed in \`SHA256SUMS.asc\` with
+          \`fluidgallery-release-key.asc\`.
+          NOTES
           # Artifacts keep their folders (deb/, appimage/, nsis/): take every file out.
           mkdir out
           find files -type f -exec mv -t out {} +

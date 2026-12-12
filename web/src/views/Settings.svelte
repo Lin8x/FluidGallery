@@ -4,7 +4,7 @@
   import { api } from '../lib/api.js';
   import { app, confirm, errToast, loadStatus, prompt, refresh, setSetting, toast } from '../lib/store.svelte.js';
   import { bytes, plural } from '../lib/fmt.js';
-  import { isDesktop, pickFolder } from '../lib/desktop.js';
+  import { isDesktop, isAndroid, pickFolder } from '../lib/desktop.js';
 
   let folders = $state([]);
   let setPin = $state(false);
@@ -20,7 +20,7 @@
 
   async function addFolder() {
     let p = isDesktop ? await pickFolder() : undefined;
-    if (p === undefined) p = await prompt('Add a folder', '', 'Add', 'Full path of a folder on the server, like /photos');
+    if (p === undefined) p = await prompt('Add a folder', '', 'Add', isAndroid ? 'Full path of a folder on this phone, like /storage/emulated/0/DCIM' : 'Full path of a folder on the server, like /photos');
     if (!p) return;
     try {
       await api.addFolder(p);

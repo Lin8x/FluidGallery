@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# One-time setup so the Release workflow signs the Android app.
+#
+#   bash scripts/android-setup.sh
+#
+# 1. Makes the FluidGallery Android signing key if you don't have it yet (a PKCS12
+#    keystore, valid for 30 years) in ~/Lin8x-signing-backup/fluidgallery/android.keystore.
+#    Keep that file: every update of the app must be signed with the same key, or phones
+#    refuse to install it over the old one.
+# 2. Stores the keystore and its password as the repository's ANDROID_KEYSTORE (base64) and
+#    ANDROID_KEYSTORE_PASSWORD Actions secrets.
+#
+# The password is the release signing passphrase, from LIN8X_SIGNING_PASSPHRASE or
+# ~/.config/lin8x/signing-passphrase; it only goes to keytool and gh through the environment
+# and stdin. Needs keytool (any Java 11 or newer) and gh (signed in). Safe to run again.
+set -euo pipefail
+
+repo=${FG_REPO:-Lin8x/FluidGallery}
+pass_file="$HOME/.config/lin8x/signing-passphrase"
+backup="$HOME/Lin8x-signing-backup/fluidgallery"
+ks="$backup/android.keystore"
+
+for t in keytool gh base64; do
+  command -v "$t" > /dev/null || { echo "Please install $t first." >&2; exit 1; }
+done
+if [[ -z "${LIN8X_SIGNING_PASSPHRASE:-}" && ! -r "$pass_file" ]]; then
+  echo "No signing passphrase found. Put it in $pass_file (chmod 600) or set LIN8X_SIGNING_PASSPHRASE." >&2
+  exit 1
+fi
+FG_KS_PASS=${LIN8X_SIGNING_PASSPHRASE:-$(head -n 1 "$pass_file")}
+export FG_KS_PASS
+
+mkdir -p "$backup"
+chmod 700 "$backup"
+if [[ ! -f "$ks" ]]; then
+  echo "Making the FluidGallery Android signing key…"
+  keytool -genkeypair -keystore "$ks" -storetype PKCS12 -alias fluidgallery \
+    -keyalg RSA -keysize 4096 -validity 10950 \
+    -dname "CN=FluidGallery, O=Lin8x" -storepass:env FG_KS_PASS -noprompt
+  chmod 600 "$ks"
+fi
+keytool -list -keystore "$ks" -storepass:env FG_KS_PASS -alias fluidgallery > /dev/null
+echo "Android signing key in $ks"
+keytool -list -v -keystore "$ks" -storepass:env FG_KS_PASS -alias fluidgallery | grep -E 'SHA256:' || true
+
+base64 < "$ks" | tr -d '\n' | gh secret set ANDROID_KEYSTORE -R "$repo"
+printf '%s' "$FG_KS_PASS" | gh secret set ANDROID_KEYSTORE_PASSWORD -R "$repo"
+echo "Android signing secrets saved. Every v* tag now includes the signed Android app."

@@ -3,9 +3,9 @@
 A private photo and video library that stays on your devices. Light on every platform: the
 whole server, web app included, is one ~6 MB binary that idles at about 14 MB of memory.
 
-**Status:** version 0.1.0: the server, the web app and the desktop app for Linux and Windows,
-with encrypted backups, linked devices, the photo and video editors and optional on-device AI.
-Android and Android TV come next. See [CHANGELOG.md](CHANGELOG.md). The approved design is the
+**Status:** version 0.2.0: the server, the web app, the desktop app for Linux and Windows and
+the Android app, with encrypted backups, linked devices, the photo and video editors and
+optional on-device AI. Android TV comes next. See [CHANGELOG.md](CHANGELOG.md). The approved design is the
 clickable mockup in [`mockups/gallery/`](mockups/gallery/).
 
 ## What works today
@@ -57,6 +57,15 @@ sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev
 cd web && npm ci && npm run build && cd ..
 cd crates/fg-desktop && npx @tauri-apps/cli@2 build --bundles deb
 ```
+
+### Android
+
+Install `FluidGallery_<version>_android.apk` from the
+[latest release](https://github.com/Lin8x/FluidGallery/releases/latest) (allow installing
+apps from your browser or file manager when Android asks). It needs Android 7 or newer. On
+first start it asks for access to your photos and videos and includes the Camera, Pictures
+and Movies folders. Like the desktop app, the library runs privately inside the app.
+Building it is described in [docs/releasing.md](docs/releasing.md#the-android-app).
 
 ### Docker
 
