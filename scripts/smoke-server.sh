@@ -33,9 +33,12 @@ check trash '"changed":1' "$(curl -s $J -d '{"ids":[3]}' "$U/api/items/trash")"
 check trash-view '"total":1' "$(curl -s "$U/api/items?view=trash")"
 check restore '"changed":1' "$(curl -s $J -d '{"ids":[3]}' "$U/api/items/restore")"
 check set-pin '"ok":true' "$(curl -s -X PUT $J -d '{"pin":"2468"}' "$U/api/lock")"
-check hide '"changed":1' "$(curl -s -X PATCH $J -d '{"ids":[2],"hidden":true}' "$U/api/items")"
+# Item ids follow the order the folder was read in, which differs between file systems:
+# look IMG_2 up by name, as the linked-device checks below expect that file to be hidden.
+ID2=$(curl -s "$U/api/items" | python3 -c 'import json,sys; print(next(i["id"] for i in json.load(sys.stdin)["items"] if i["name"] == "IMG_2.jpg"))')
+check hide '"changed":1' "$(curl -s -X PATCH $J -d "{\"ids\":[$ID2],\"hidden\":true}" "$U/api/items")"
 check hidden-locked 403 "$(curl -s -o /dev/null -w '%{http_code}' "$U/api/items?view=hidden")"
-check hidden-thumb-locked 403 "$(curl -s -o /dev/null -w '%{http_code}' "$U/api/items/2/thumb")"
+check hidden-thumb-locked 403 "$(curl -s -o /dev/null -w '%{http_code}' "$U/api/items/$ID2/thumb")"
 check unlock '"ok":true' "$(curl -s -c "$T/jar" $J -d '{"pin":"2468"}' "$U/api/lock/unlock")"
 check hidden-open '"total":1' "$(curl -s -b "$T/jar" "$U/api/items?view=hidden")"
 BK=$(curl -s -b "$T/jar" $J -d "{\"path\":\"$T/bk\",\"passphrase\":\"smoke test phrase\"}" "$U/api/backups")
