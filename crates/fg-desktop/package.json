@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Only for the Android build: its Gradle project runs `npm run tauri` from here. The CLI is installed by .github/workflows/android.yml.",
+  "scripts": {
+    "tauri": "tauri"
+  }
+}

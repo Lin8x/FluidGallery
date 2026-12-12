@@ -43,9 +43,10 @@ and Java 17:
 ```sh
 rustup target add aarch64-linux-android armv7-linux-androideabi
 cd web && npm ci && npm run build && cd ../crates/fg-desktop
-npx @tauri-apps/cli@2 android init --ci && npx @tauri-apps/cli@2 icon icons/icon.png
+npm install --no-save @tauri-apps/cli@2
+npm run tauri -- android init --ci && npm run tauri -- icon icons/icon.png
 python3 ../../scripts/android-prepare.py
-npx @tauri-apps/cli@2 android build --apk --target aarch64 --target armv7
+npm run tauri -- android build --apk --target aarch64 --target armv7
 ```
 
 The server and the AI helper are always built with separate `cargo build -p` commands: built

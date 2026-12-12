@@ -38,7 +38,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
@@ -52,11 +52,13 @@ jobs:
         run: |
           set -o pipefail
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          # The generated Gradle project builds the Rust part with `npm run tauri` from here.
           {
-            npx -y @tauri-apps/cli@2 android init --ci --skip-targets-install
-            npx -y @tauri-apps/cli@2 icon icons/icon.png
+            npm install --no-save --no-audit --no-fund @tauri-apps/cli@2
+            npm run tauri -- android init --ci --skip-targets-install
+            npm run tauri -- icon icons/icon.png
             python3 ../../scripts/android-prepare.py
-            npx -y @tauri-apps/cli@2 android build --ci --apk --target aarch64 --target armv7
+            npm run tauri -- android build --ci --apk --target aarch64 --target armv7
           } 2>&1 | tee "$RUNNER_TEMP/android-build.log"
       - name: Sign
         shell: bash
