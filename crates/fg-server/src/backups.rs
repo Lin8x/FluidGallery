@@ -1,10 +1,12 @@
-//! Encrypted backups to folders and drives: destinations, schedules, verify and restore.
+//! Encrypted backups to folders, drives and storage services: destinations, schedules,
+//! verify and restore. The services themselves (S3, WebDAV, rclone) are in [`crate::stores`].
 //!
 //! Destinations live in the `backup_dests` setting. Each keeps the backup's master key so
 //! scheduled backups can run without the passphrase, unless the user turned that off.
 //! Those settings never leave the server through the settings API.
 
 use crate::api::{bad, unlocked, ApiError, R};
+use crate::stores::{self, Target};
 use crate::App;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -22,7 +24,12 @@ const KEY: &str = "backup_dests";
 pub struct Dest {
     pub id: String,
     pub name: String,
+    /// The folder, or for a service a short address to show (no secrets).
     pub path: String,
+    /// Where the backup lives when it isn't a folder. Holds the service's password or
+    /// secret key, which never leaves the server.
+    #[serde(default)]
+    pub target: Target,
     /// Master key in hex, or empty when the user chose not to keep it.
     #[serde(default)]
     pub key: String,
@@ -44,12 +51,28 @@ pub struct Dest {
 
 impl Dest {
     fn public(&self) -> Value {
+        let t = &self.target;
         json!({
             "id": self.id, "name": self.name, "path": self.path, "include": self.include,
             "everyHours": self.every_hours, "keep": self.keep, "lastRun": self.last_run,
             "lastOk": self.last_ok, "lastError": self.last_error, "keySaved": !self.key.is_empty(),
-            "reachable": Repo::exists(&self.path),
+            "kind": if self.is_folder() { "folder" } else { t.kind.as_str() },
+            // Services are only reached when a task runs; their errors show as lastError.
+            "reachable": !self.is_folder() || Repo::exists(&self.path),
         })
+    }
+
+    fn is_folder(&self) -> bool {
+        self.target.is_folder()
+    }
+
+    /// Connects to where the backup lives (starts rclone when it's needed).
+    fn store(&self) -> fg_core::Result<Box<dyn fg_core::backup::Store>> {
+        if self.is_folder() {
+            Ok(Box::new(fg_core::backup::Folder::new(&self.path)))
+        } else {
+            self.target.open()
+        }
     }
 }
 
@@ -138,8 +161,8 @@ fn find(st: &App, id: &str) -> R<Dest> {
 
 fn open(d: &Dest, pass: Option<&str>) -> fg_core::Result<Repo> {
     match pass.filter(|p| !p.is_empty()) {
-        Some(p) => Repo::open(&d.path, p),
-        None if !d.key.is_empty() => Repo::open_with_key(&d.path, &d.key),
+        Some(p) => Repo::open_in(d.store()?, p),
+        None if !d.key.is_empty() => Repo::open_with_key_in(d.store()?, &d.key),
         None => Err(fg_core::Error::Invalid(
             "enter the backup passphrase".into(),
         )),
@@ -160,6 +183,7 @@ fn need_unlock(st: &App, h: &HeaderMap) -> R<()> {
 pub fn router() -> Router<App> {
     Router::new()
         .route("/api/backups", get(list).post(add))
+        .route("/api/backups/services", get(services))
         .route(
             "/api/backups/{id}",
             axum::routing::patch(edit).delete(remove),
@@ -179,11 +203,35 @@ async fn list(State(st): State<App>) -> Json<Value> {
     Json(json!({ "dests": d, "job": st.backups.current() }))
 }
 
+/// What the server can reach: rclone and the remotes set up in it.
+async fn services() -> R<Json<Value>> {
+    let (bin, remotes) = tokio::task::spawn_blocking(|| {
+        let bin = stores::rclone_bin();
+        let remotes = if bin.is_some() {
+            stores::rclone_remotes()
+        } else {
+            vec![]
+        };
+        (bin.is_some(), remotes)
+    })
+    .await
+    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let remotes: Vec<Value> = remotes
+        .into_iter()
+        .map(|(name, kind)| json!({ "name": name, "type": kind }))
+        .collect();
+    Ok(Json(json!({ "rclone": bin, "remotes": remotes })))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AddBody {
     name: Option<String>,
+    #[serde(default)]
     path: String,
+    /// A storage service instead of a folder.
+    #[serde(default)]
+    target: Option<Target>,
     passphrase: String,
     #[serde(default)]
     include: Option<Include>,
@@ -199,44 +247,77 @@ fn yes() -> bool {
     true
 }
 
-/// Starts a new backup in a folder, or connects to one that's already there.
+fn kind_name(t: &Target) -> String {
+    match t.kind.as_str() {
+        "s3" => format!("S3 {}", t.bucket),
+        "webdav" => "WebDAV".into(),
+        "rclone" => t.remote.clone(),
+        "sftp" => format!("SFTP {}", t.url),
+        "smb" => format!("SMB {}", t.url),
+        "ftp" => format!("FTP {}", t.url),
+        _ => "Backup".into(),
+    }
+}
+
+/// Starts a new backup in a folder or on a service, or connects to one that's already there.
 async fn add(State(st): State<App>, h: HeaderMap, Json(b): Json<AddBody>) -> R<Json<Value>> {
     need_unlock(&st, &h)?;
-    let path = b.path.trim().to_string();
-    if path.is_empty() || !std::path::Path::new(&path).is_absolute() {
-        return Err(bad("choose a full folder path"));
-    }
-    let data = std::fs::canonicalize(st.lib.data_dir()).ok();
-    if let (Some(d), Ok(p)) = (&data, std::fs::canonicalize(&path)) {
-        if p.starts_with(d) {
-            return Err(bad("pick a folder outside FluidGallery's own data folder"));
+    let mut target = b.target.unwrap_or_default();
+    let path = if target.is_folder() {
+        let path = b.path.trim().to_string();
+        if path.is_empty() || !std::path::Path::new(&path).is_absolute() {
+            return Err(bad("choose a full folder path"));
         }
-    }
+        let data = std::fs::canonicalize(st.lib.data_dir()).ok();
+        if let (Some(d), Ok(p)) = (&data, std::fs::canonicalize(&path)) {
+            if p.starts_with(d) {
+                return Err(bad("pick a folder outside FluidGallery's own data folder"));
+            }
+        }
+        target = Target::default();
+        path
+    } else {
+        target.check().map_err(|e| bad(&e))?;
+        target.display()
+    };
     if load(&st).iter().any(|d| d.path == path) {
-        return Err(bad("that folder is already a backup destination"));
+        return Err(bad("that place is already a backup destination"));
     }
-    let st2 = st.clone();
-    let p2 = path.clone();
+    let probe = Dest {
+        id: crate::auth::token()[..12].to_string(),
+        name: b.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| {
+            if target.is_folder() {
+                std::path::Path::new(&path)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "Backup".into())
+            } else {
+                kind_name(&target)
+            }
+        }),
+        path,
+        target,
+        key: String::new(),
+        include: Include::default(),
+        every_hours: 0,
+        keep: 0,
+        last_run: 0,
+        last_ok: 0,
+        last_error: None,
+    };
     let pass = b.passphrase.clone();
+    let p2 = probe.clone();
     let (repo, existed) = tokio::task::spawn_blocking(move || {
-        let _ = &st2;
-        if Repo::exists(&p2) {
-            Repo::open(&p2, &pass).map(|r| (r, true))
+        let store = p2.store()?;
+        if Repo::exists_in(store.as_ref())? {
+            Repo::open_in(store, &pass).map(|r| (r, true))
         } else {
-            Repo::init(&p2, &pass).map(|r| (r, false))
+            Repo::init_in(store, &pass).map(|r| (r, false))
         }
     })
     .await
     .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
     let d = Dest {
-        id: crate::auth::token()[..12].to_string(),
-        name: b.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| {
-            std::path::Path::new(&path)
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| "Backup".into())
-        }),
-        path,
         key: if b.remember {
             repo.key_hex()
         } else {
@@ -245,10 +326,9 @@ async fn add(State(st): State<App>, h: HeaderMap, Json(b): Json<AddBody>) -> R<J
         include: b.include.unwrap_or_default(),
         every_hours: if b.remember { b.every_hours } else { 0 },
         keep: b.keep,
-        last_run: 0,
-        last_ok: 0,
-        last_error: None,
+        ..probe
     };
+    drop(repo);
     {
         let _g = DESTS.lock().unwrap();
         let mut all = load(&st);
@@ -268,6 +348,8 @@ struct EditBody {
     /// false forgets the saved key.
     remember: Option<bool>,
     passphrase: Option<String>,
+    /// A new password or secret key for the service (when it was changed there).
+    secret: Option<String>,
 }
 
 async fn edit(
@@ -283,9 +365,11 @@ async fn edit(
             let d2 = d.clone();
             let p = p.to_string();
             Some(
-                tokio::task::spawn_blocking(move || Repo::open(&d2.path, &p).map(|r| r.key_hex()))
-                    .await
-                    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??,
+                tokio::task::spawn_blocking(move || {
+                    Repo::open_in(d2.store()?, &p).map(|r| r.key_hex())
+                })
+                .await
+                .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??,
             )
         }
         (Some(false), _) => Some(String::new()),
@@ -309,6 +393,10 @@ async fn edit(
         }
         if let Some(k) = b.keep {
             d.keep = k;
+        }
+        if let Some(s) = b.secret.filter(|_| !d.target.is_folder()) {
+            d.target.secret = s;
+            d.last_error = None;
         }
     })?;
     Ok(Json(find(&st, &id)?.public()))
@@ -490,7 +578,7 @@ pub fn spawn_scheduler(st: &App) {
                 d.every_hours > 0
                     && !d.key.is_empty()
                     && now - d.last_run >= d.every_hours as i64 * 3600
-                    && Repo::exists(&d.path)
+                    && (!d.is_folder() || Repo::exists(&d.path))
             });
             if let Some(d) = due {
                 if st.backups.start(&d.id, "backup").is_ok() {

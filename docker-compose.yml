@@ -23,6 +23,10 @@ services:
       - /path/to/your/photos:/photos:ro
       # Optional: a drive or folder for encrypted backups (choose /backups on the Backups page).
       # - /path/to/backup/drive:/backups
+      # Backups can also go to S3, Nextcloud/WebDAV, or (with rclone, included in the image)
+      # Google Drive, OneDrive, Dropbox, SFTP, SMB and FTP. For the sign-in services run once:
+      #   docker compose exec -it fluidgallery /rclone config
+      # Its settings are kept in the fg-data volume. See docs/backups.md.
     secrets:
       - fg_password
     read_only: true

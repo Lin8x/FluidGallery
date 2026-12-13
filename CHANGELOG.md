@@ -11,6 +11,11 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
   and the Linux server update themselves; Docker and the Windows server get the command or the
   download. Every update is checked against the release's signed checksums before it installs.
   See [docs/updates.md](docs/updates.md).
+- Backups can go to storage services, not only folders: S3 and S3-compatible storage (Amazon S3,
+  Backblaze B2, Cloudflare R2, Wasabi, MinIO), Nextcloud and other WebDAV servers, and through
+  rclone Google Drive, OneDrive, Dropbox, Box, pCloud, iCloud Drive, Proton Drive, SFTP, SMB and
+  FTP. They stay encrypted before they leave the device, as before. The Docker image now
+  includes rclone. See [docs/backups.md](docs/backups.md#where-backups-can-go).
 
 ### Android
 
