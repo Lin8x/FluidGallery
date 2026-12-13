@@ -1,4 +1,4 @@
-// In-app updates (Settings → Updates), the way FluidMessages does them: a daily check while
+// In-app updates (About and updates), the way FluidMessages does them: a daily check while
 // the app is open (it can be turned off), Check for updates, and Update now where this copy
 // can update itself. The server does the work (crates/fg-server/src/updates.rs): it asks
 // GitHub, downloads the release file, and checks it against the release's signed checksums
@@ -73,11 +73,11 @@ export async function autoCheck() {
     title: 'Update available',
     body: self
       ? `FluidGallery ${p.latest} is available. Update now? ${isAndroid ? 'Android will ask you to confirm.' : 'FluidGallery restarts on the new version.'}`
-      : `FluidGallery ${p.latest} is available. Settings shows how to update this copy.`,
+      : `FluidGallery ${p.latest} is available. About and updates shows how to update this copy.`,
     buttons: [{ label: 'Later', value: false }, { label: self ? 'Update now' : 'Show me', value: true, kind: 'pri' }],
   });
   if (!r) return;
-  go('settings');
+  go('about');
   if (self) install();
 }
 

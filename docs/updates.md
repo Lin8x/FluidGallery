@@ -1,6 +1,6 @@
 # Updates
 
-FluidGallery updates itself from **Settings → Updates**, the same way FluidMessages does:
+FluidGallery updates itself from the **About and updates** page (in the menu, and in Settings), the same way FluidMessages does:
 
 - **Check automatically** (on by default) asks GitHub for the newest release once a day while
   the app is open, and offers a new version once. Turn it off and nothing is checked unless you
@@ -35,5 +35,5 @@ Your library, settings, albums and backups are never touched by an update.
 If any check fails, nothing is changed and Settings says why.
 
 The code is in `crates/fg-server/src/updates.rs` (checking, downloading, installing),
-`web/src/lib/updates.svelte.js` and `web/src/lib/Updates.svelte` (Settings → Updates), and
+`web/src/lib/updates.svelte.js` and `web/src/lib/Updates.svelte` (About and updates), and
 `crates/fg-desktop/android/MainActivity.kt` (handing the APK to Android's installer).

@@ -1,5 +1,5 @@
 <script>
-  // Settings → Updates. See updates.svelte.js for how updates work.
+  // About and updates. See updates.svelte.js for how updates work.
   import { updates, androidStore, check, install, loadInfo, setAuto } from './updates.svelte.js';
   import { toast } from './store.svelte.js';
   import { bytes } from './fmt.js';
