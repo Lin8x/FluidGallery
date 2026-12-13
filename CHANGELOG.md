@@ -2,6 +2,18 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.3.1] - 2026-12-13
+
+- Your photos show up without picking folders. A library with no folders starts with the
+  usual ones that exist: Pictures and Videos on Linux (your own XDG folders if you moved them)
+  and on Windows (plus OneDrive Pictures), Camera, Pictures and Movies on Android. This also
+  covers installs that started out empty before. The Linux and Windows server does the same
+  when it is started without `--library`. They are added once: any you remove in
+  Settings → Library and folders stay removed.
+- The welcome tour lists those folders, with a button to remove each one, instead of asking
+  you to choose a folder. It shows on any start with an empty library, and Settings → Help
+  can replay it.
+
 ## [0.3.0] - 2026-12-13
 
 The app now looks and works like the approved mockup, on Windows, Linux, Android and the web.

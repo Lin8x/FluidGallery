@@ -22,6 +22,9 @@
 
   let ready = $state(false);
   let onboarded = $state(!!localStorage.getItem('fg-onboarded'));
+  // The tour shows on a first start: an empty library when the app opens (the usual photo
+  // folders may already be added and still being read).
+  let firstStart = $state(false);
   let password = $state('');
   let loginMsg = $state('');
   let drawer = $state(false);
@@ -32,6 +35,7 @@
   (async () => {
     await loadStatus();
     if (app.status?.signedIn) await loadSettings();
+    firstStart = app.status?.stats?.items === 0 || sessionStorage.getItem('fg-replay') === '1';
     ready = true;
   })();
 
@@ -90,7 +94,7 @@
   const stats = $derived(app.status?.stats || {});
   const counts = $derived({ library: stats.items, favorites: stats.favorites, videos: stats.videos, albums: stats.albums, trash: stats.trash, missing: stats.missing });
   const sub = $derived(r.name === 'library' && stats.items ? `${plural(stats.items, 'item')}${stats.bytes ? ` · ${bytes(stats.bytes)}` : ''}` : '');
-  const onboard = $derived(!onboarded && app.status?.signedIn && stats.items === 0 && !(app.status?.folders?.length));
+  const onboard = $derived(!onboarded && app.status?.signedIn && firstStart);
 
   function search(e) {
     e.preventDefault();
@@ -172,7 +176,7 @@
     <main>
       <div class="pad">
         {#if r.name === 'library'}
-          <Gallery filter={{}} memories empty="Your library is empty" emptyHint={app.status?.folders?.length ? 'No photos or videos found in your folders yet.' : 'Add a folder in Settings to get started.'} />
+          <Gallery filter={{}} memories empty="Your library is empty" emptyHint={app.status?.folders?.length ? (app.status?.scanning ? 'Looking through your folders…' : 'No photos or videos found in your folders yet. You can add more in Settings → Library and folders.') : 'Add a folder in Settings → Library and folders to get started.'} />
         {:else if r.name === 'favorites'}
           <Gallery filter={{ view: 'favorites' }} scales={false} empty="No favorites yet" emptyHint="Tap the heart on a photo to keep it here." />
         {:else if r.name === 'videos'}
@@ -233,6 +237,6 @@
     {#await app.editor.item.kind === 'video' ? import('./lib/VideoEditor.svelte') : import('./lib/Editor.svelte') then M}<M.default />{/await}
   {/if}
 {/if}
-{#if ready && onboard}<Onboarding onDone={() => { localStorage.setItem('fg-onboarded', '1'); onboarded = true; }} />{/if}
+{#if ready && onboard}<Onboarding onDone={() => { localStorage.setItem('fg-onboarded', '1'); sessionStorage.removeItem('fg-replay'); onboarded = true; }} />{/if}
 <Dialog />
 <Toasts />

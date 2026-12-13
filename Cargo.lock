@@ -1313,7 +1313,7 @@ dependencies = [
 
 [[package]]
 name = "fg-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "argon2",
  "blake3",
@@ -1378,14 +1378,14 @@ dependencies = [
 
 [[package]]
 name = "fluidgallery-ai"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "fg-core",
 ]
 
 [[package]]
 name = "fluidgallery-desktop"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "fluidgallery-server",
  "tauri",
@@ -1397,7 +1397,7 @@ dependencies = [
 
 [[package]]
 name = "fluidgallery-server"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "axum",
  "base64 0.23.1",

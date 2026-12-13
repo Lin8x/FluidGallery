@@ -9,6 +9,7 @@
   let { onDone } = $props();
   let i = $state(0);
   let folders = $state([]);
+  api.folders().then((f) => (folders = f)).catch(() => {});
   const s = $derived(app.settings);
   const STEPS = ['welcome', 'private', 'library', 'look', 'done'];
   const k = $derived(STEPS[i]);
@@ -20,7 +21,14 @@
     if (!p) return;
     try {
       await api.addFolder(p);
-      folders = [...folders, p];
+      folders = await api.folders();
+      refresh();
+    } catch (e) { errToast(e); }
+  }
+  async function removeFolder(f) {
+    try {
+      await api.removeFolder(f);
+      folders = folders.filter((x) => x !== f);
       refresh();
     } catch (e) { errToast(e); }
   }
@@ -71,9 +79,15 @@
           </div>
         {:else if k === 'library'}
           <h1>Your library</h1>
-          <p>Pick the folders where your photos and videos are. FluidGallery reads them where they are and never moves your files.</p>
+          {#if folders.length}
+            <p>FluidGallery already looks in your usual photo folders. Remove any you don’t want, or add more. Your files stay where they are.</p>
+          {:else if isAndroid}
+            <p>Allow access to photos and videos when Android asks, and your Camera, Pictures and Movies folders are added by themselves. Your files stay where they are.</p>
+          {:else}
+            <p>Pick the folders where your photos and videos are. FluidGallery reads them where they are and never moves your files.</p>
+          {/if}
           <div class="ob-ctl">
-            {#each folders as f}<div class="ob-folder"><Icon name="folder" size={18} /><span>{f}</span><Icon name="check" size={16} /></div>{/each}
+            {#each folders as f}<div class="ob-folder"><Icon name="folder" size={18} /><span>{f}</span><button class="ib sm" onclick={() => removeFolder(f)} aria-label="Remove {f}" title="Remove (nothing on disk is deleted)"><Icon name="x" size={16} /></button></div>{/each}
             <button class="btn pri" onclick={addFolder}><Icon name="folder" />{folders.length ? 'Add another folder' : 'Choose a folder'}</button>
             <p class="ob-note muted">You can add or remove folders later in Settings.</p>
           </div>
@@ -113,7 +127,7 @@
   .ob-note { font-size: 13px; margin: 10px 0 0; }
   .ob-folder { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: var(--bg2); margin-bottom: 8px; font-size: 13px; }
   .ob-folder span { flex: 1; overflow-wrap: anywhere; }
-  .ob-folder :global(svg:last-child) { color: var(--ok); }
+  .ob-folder .ib { width: 30px; height: 30px; border-radius: 8px; }
   .ob-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 1040px; width: 100%; margin: 0 auto; padding-top: 6px; }
   .ob-dots2 { display: flex; gap: 7px; }
   .ob-dots2 button { width: 8px; height: 8px; border-radius: 8px; background: var(--line); padding: 0; transition: width 0.25s, background 0.25s; }
