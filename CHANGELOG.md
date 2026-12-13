@@ -4,6 +4,9 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
 
 ## [0.2.1] - 2026-12-13
 
+- New app icon: a moon over blue and teal waves on a night sky, in the iOS rounded-square style,
+  for Windows, Linux, Android and the web app.
+
 ### Android
 
 - Photos and videos show up as soon as access to them is given. Before, the library stayed
