@@ -1,17 +1,44 @@
 # Encrypted backups
 
-FluidGallery backs up your library to any folder: a USB drive, a second disk, a network share mounted on the computer, or a volume mounted into the Docker container. Everything is encrypted before it is written, so the backup folder only holds scrambled data.
+FluidGallery backs up your library to a folder (a USB drive, a second disk, a network share mounted on the computer, or a volume mounted into the Docker container) or to a storage service: S3 and S3-compatible storage, Nextcloud and other WebDAV servers, and through rclone Google Drive, OneDrive, Dropbox, SFTP, SMB, FTP and more. Everything is encrypted before it is sent, so the backup place only holds scrambled data.
 
 The encryption uses well-known libraries (RustCrypto's XChaCha20-Poly1305 and Argon2id, and BLAKE3), but FluidGallery's backup format has **not been reviewed by an outside security auditor yet**.
 
 ## Using it
 
-1. Open **Backups**, choose a folder and pick a passphrase (8 characters or more). Write the passphrase down: without it nobody, including you, can open the backup.
+1. Open **Backups**, choose where to keep the backup (see below) and pick a passphrase (8 characters or more). Write the passphrase down: without it nobody, including you, can open the backup.
 2. Choose a schedule and how many backup points to keep. The first backup starts right away.
 3. **Check backup** reads every piece back and makes sure it decrypts and matches.
 4. **Backup points and restore** lists past backups. Restore writes the files into a folder you choose (one subfolder per original library folder), adds them to the library, and brings back albums, favorites, hidden items and, if you want, settings. Files that are already there are never replaced.
 
-To use a backup on another computer, choose its folder under **Set up a backup** and type its passphrase. FluidGallery connects to the existing backup instead of starting a new one.
+To use a backup on another computer, choose the same place under **Set up a backup** and type its passphrase. FluidGallery connects to the existing backup instead of starting a new one.
+
+## Where backups can go
+
+| Place | What you need |
+|---|---|
+| A folder or drive | Its full path, for example `/mnt/usb/photos-backup` or `/backups` in Docker |
+| S3: Amazon S3, Backblaze B2, Cloudflare R2, Wasabi, MinIO and other S3-compatible storage | Bucket, access key ID and secret key; the region; the endpoint for anything but Amazon (R2: `https://<account id>.r2.cloudflarestorage.com`) |
+| Nextcloud, ownCloud or another WebDAV server | The folder's address, user name and password. For Nextcloud use `https://<server>/remote.php/dav/files/<user>/<folder>` and an app password (Settings › Security) |
+| Google Drive, OneDrive, Dropbox, Box, pCloud, iCloud Drive, Proton Drive, MEGA and others | rclone, with the account set up once in `rclone config` (below) |
+| SFTP, a Windows or NAS share (SMB), FTP | Server, user name, password and folder (for SMB: the share and folder, like `photos/backup`). Uses rclone, but nothing needs setting up in it |
+
+S3 and WebDAV are built in, so they work everywhere, including the Android app. The others use [rclone](https://rclone.org) on the computer running FluidGallery: the Docker image includes it, and on Windows, macOS and Linux install it from [rclone.org/install](https://rclone.org/install/) (FluidGallery looks for `rclone` next to its own program, then on the `PATH`, or where `FG_RCLONE` points). While a backup task runs, FluidGallery starts `rclone serve webdav` on a private local port with a one-time password, and stops it afterwards.
+
+### Signing in to Google Drive, OneDrive, Dropbox and others
+
+These services need you to sign in through their own page, which rclone handles:
+
+1. On the computer running FluidGallery, run `rclone config` (in Docker: `docker compose exec -it fluidgallery /rclone config`; its settings are kept in the data volume).
+2. Choose `n` for a new remote, give it a name such as `gdrive`, and pick the service.
+3. Accept the defaults. When it asks to use a web browser, say yes on a computer with a browser; on a server without one, say no and follow its instructions to run `rclone authorize` on another computer and paste the result.
+4. In **Backups**, choose **Google Drive, OneDrive, Dropbox…**, pick the remote and a folder.
+
+If a sign-in expires, run `rclone config reconnect <name>:`.
+
+### Passwords for services
+
+The service's password or secret key is kept in FluidGallery's data folder, like the backup key, and is never sent back to the web app. After changing it on the service, use **Change password** on the backup. Give FluidGallery its own key or app password that can only reach the backup bucket or folder where the service allows that. The backup's contents stay encrypted whatever the service's password is.
 
 ### Keeping the key
 

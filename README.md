@@ -25,7 +25,8 @@ clickable mockup in [`mockups/gallery/`](mockups/gallery/).
   (and from videos when FFmpeg is installed) without touching the pixels.
 - **Saved previews**: thumbnails are kept after an original is moved off the device, so you can
   still see what it was. Moved or renamed files keep their albums and favorites.
-- **Encrypted backups** to any folder or drive, on a schedule, copying only what changed, with
+- **Encrypted backups** to a folder or drive, S3 (Amazon, B2, R2, Wasabi, MinIO), Nextcloud or
+  WebDAV, or through rclone Google Drive, OneDrive, Dropbox, SFTP, SMB and FTP, on a schedule, copying only what changed, with
   checking and restore that brings back albums, favorites and hidden items.
   See [docs/backups.md](docs/backups.md).
 - **Photo editor**: adjust, filters, crop and straighten, resize, text, drawing and hiding

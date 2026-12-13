@@ -1,6 +1,7 @@
-//! Encrypted, deduplicated backups to a folder (an external drive, a NAS share, a synced folder).
+//! Encrypted, deduplicated backups to a folder (an external drive, a NAS share, a synced folder)
+//! or to any [`Store`]: S3, WebDAV and the services rclone reaches live in the server.
 //!
-//! Layout of a backup folder:
+//! Layout of a backup:
 //!
 //! ```text
 //! fluidgallery-backup.json   format, key-derivation settings and the sealed master key
@@ -23,6 +24,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+mod store;
+pub use store::{is_not_found, not_found, Folder, Store};
 
 const CONFIG: &str = "fluidgallery-backup.json";
 const FORMAT: u8 = 1;
@@ -78,9 +83,11 @@ fn key_check(master: &[u8; 32]) -> String {
         .to_string()
 }
 
-/// An open backup folder.
+/// An open backup.
 pub struct Repo {
-    dir: PathBuf,
+    store: Box<dyn Store>,
+    /// Names of the chunks already stored, read once when first needed.
+    chunks: Mutex<Option<HashSet<String>>>,
     pub id: String,
     master: [u8; 32],
     enc: [u8; 32],
@@ -239,24 +246,36 @@ pub struct VerifyReport {
 impl Repo {
     /// Makes a new backup in an empty (or new) folder.
     pub fn init(dir: impl AsRef<Path>, passphrase: &str) -> Result<Repo> {
-        Self::init_with(dir, passphrase, 64 * 1024, 3)
+        Self::init_in(Box::new(Folder::new(dir)), passphrase)
+    }
+
+    /// Makes a new backup in an empty place in any store.
+    pub fn init_in(store: Box<dyn Store>, passphrase: &str) -> Result<Repo> {
+        Self::init_in_with(store, passphrase, 64 * 1024, 3)
     }
 
     /// Like [`Repo::init`] with explicit Argon2id cost (tests use a small one).
     pub fn init_with(dir: impl AsRef<Path>, passphrase: &str, m_kib: u32, t: u32) -> Result<Repo> {
-        let dir = dir.as_ref().to_path_buf();
+        Self::init_in_with(Box::new(Folder::new(dir)), passphrase, m_kib, t)
+    }
+
+    pub fn init_in_with(
+        store: Box<dyn Store>,
+        passphrase: &str,
+        m_kib: u32,
+        t: u32,
+    ) -> Result<Repo> {
         if passphrase.chars().count() < 8 {
             return Err(Error::Invalid(
                 "use a passphrase of at least 8 characters".into(),
             ));
         }
-        if dir.join(CONFIG).exists() {
+        if Self::exists_in(store.as_ref())? {
             return Err(Error::Invalid(
                 "there's already a backup in this folder".into(),
             ));
         }
-        std::fs::create_dir_all(dir.join("data"))?;
-        std::fs::create_dir_all(dir.join("snapshots"))?;
+        store.prepare()?;
         let kdf = Kdf {
             alg: "argon2id".into(),
             m_kib,
@@ -275,22 +294,24 @@ impl Repo {
             check: key_check(&master),
             kdf,
         };
-        write_atomic(
-            &dir.join(CONFIG),
+        store.put(
+            CONFIG,
             serde_json::to_string_pretty(&cfg).expect("json").as_bytes(),
         )?;
-        Ok(Self::with_master(dir, cfg.id, master))
+        // Read it back, so a place that accepts writes but loses them is caught now.
+        Self::read_config(store.as_ref())?;
+        Ok(Self::with_master(store, cfg.id, master))
     }
 
-    fn read_config(dir: &Path) -> Result<Config> {
-        let s = std::fs::read_to_string(dir.join(CONFIG)).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
+    fn read_config(store: &dyn Store) -> Result<Config> {
+        let s = store.get(CONFIG).map_err(|e| {
+            if is_not_found(&e) {
                 Error::Invalid("no FluidGallery backup in this folder".into())
             } else {
-                e.into()
+                e
             }
         })?;
-        let c: Config = serde_json::from_str(&s)
+        let c: Config = serde_json::from_slice(&s)
             .map_err(|e| Error::Invalid(format!("backup settings unreadable: {e}")))?;
         if c.format != "fluidgallery-backup" || c.version != 1 {
             return Err(Error::Invalid(
@@ -304,10 +325,22 @@ impl Repo {
         dir.as_ref().join(CONFIG).exists()
     }
 
+    /// Whether the store already holds a backup. Errors when the store can't be reached.
+    pub fn exists_in(store: &dyn Store) -> Result<bool> {
+        match store.get(CONFIG) {
+            Ok(_) => Ok(true),
+            Err(e) if is_not_found(&e) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Opens a backup with its passphrase.
     pub fn open(dir: impl AsRef<Path>, passphrase: &str) -> Result<Repo> {
-        let dir = dir.as_ref().to_path_buf();
-        let c = Self::read_config(&dir)?;
+        Self::open_in(Box::new(Folder::new(dir)), passphrase)
+    }
+
+    pub fn open_in(store: Box<dyn Store>, passphrase: &str) -> Result<Repo> {
+        let c = Self::read_config(store.as_ref())?;
         let pk = passphrase_key(passphrase, &c.kdf)?;
         let sealed = unhex(&c.master).ok_or_else(|| Error::Invalid("bad master key".into()))?;
         let m = open_blob(&pk, b"master", &sealed)
@@ -315,13 +348,16 @@ impl Repo {
         let master: [u8; 32] = m
             .try_into()
             .map_err(|_| Error::Invalid("bad master key".into()))?;
-        Ok(Self::with_master(dir, c.id, master))
+        Ok(Self::with_master(store, c.id, master))
     }
 
     /// Opens a backup with a saved master key (for scheduled backups).
     pub fn open_with_key(dir: impl AsRef<Path>, key_hex: &str) -> Result<Repo> {
-        let dir = dir.as_ref().to_path_buf();
-        let c = Self::read_config(&dir)?;
+        Self::open_with_key_in(Box::new(Folder::new(dir)), key_hex)
+    }
+
+    pub fn open_with_key_in(store: Box<dyn Store>, key_hex: &str) -> Result<Repo> {
+        let c = Self::read_config(store.as_ref())?;
         let master: [u8; 32] = unhex(key_hex)
             .and_then(|v| v.try_into().ok())
             .ok_or_else(|| Error::Invalid("bad key".into()))?;
@@ -335,14 +371,15 @@ impl Repo {
                 "the saved key doesn't match this backup".into(),
             ));
         }
-        Ok(Self::with_master(dir, c.id, master))
+        Ok(Self::with_master(store, c.id, master))
     }
 
-    fn with_master(dir: PathBuf, id: String, master: [u8; 32]) -> Repo {
+    fn with_master(store: Box<dyn Store>, id: String, master: [u8; 32]) -> Repo {
         let enc = blake3::derive_key("FluidGallery 2026 backup encryption v1", &master);
         let ids = blake3::derive_key("FluidGallery 2026 backup chunk ids v1", &master);
         Repo {
-            dir,
+            store,
+            chunks: Mutex::new(None),
             id,
             master,
             enc,
@@ -355,29 +392,54 @@ impl Repo {
         hex(&self.master)
     }
 
-    pub fn dir(&self) -> &Path {
-        &self.dir
+    pub fn store(&self) -> &dyn Store {
+        self.store.as_ref()
     }
 
-    fn chunk_path(&self, id: &str) -> PathBuf {
-        self.dir.join("data").join(&id[..2]).join(id)
+    fn chunk_key(id: &str) -> String {
+        format!("data/{}/{id}", &id[..2])
+    }
+
+    /// Whether a chunk is stored. The list of chunks is read once and then kept up to date.
+    pub fn has_chunk(&self, id: &str) -> Result<bool> {
+        let mut g = self.chunks.lock().unwrap();
+        if g.is_none() {
+            *g = Some(self.chunk_names()?.into_keys().collect());
+        }
+        Ok(g.as_ref().is_some_and(|s| s.contains(id)))
+    }
+
+    /// Every stored chunk with its size.
+    fn chunk_names(&self) -> Result<HashMap<String, u64>> {
+        Ok(self
+            .store
+            .list("data")?
+            .into_iter()
+            .filter_map(|(k, n)| Some((k.rsplit('/').next()?.to_string(), n)))
+            .filter(|(k, _)| k.len() == 64 && k.bytes().all(|b| b.is_ascii_hexdigit()))
+            .collect())
     }
 
     /// Stores a piece of data once; returns its name and how many new bytes were written.
     pub fn put_chunk(&self, data: &[u8]) -> Result<(String, u64)> {
         let id = blake3::keyed_hash(&self.ids, data).to_hex().to_string();
-        let p = self.chunk_path(&id);
-        if p.exists() {
+        if self.has_chunk(&id)? {
             return Ok((id, 0));
         }
         let z = zstd::bulk::compress(data, 3)?;
         let blob = seal(&self.enc, b"chunk", &z);
-        write_atomic(&p, &blob)?;
+        self.store.put(&Self::chunk_key(&id), &blob)?;
+        if let Some(s) = self.chunks.lock().unwrap().as_mut() {
+            s.insert(id.clone());
+        }
         Ok((id, blob.len() as u64))
     }
 
     pub fn get_chunk(&self, id: &str) -> Result<Vec<u8>> {
-        let blob = std::fs::read(self.chunk_path(id))?;
+        if id.len() < 2 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Error::Invalid("bad chunk name".into()));
+        }
+        let blob = self.store.get(&Self::chunk_key(id))?;
         let z = open_blob(&self.enc, b"chunk", &blob)?;
         let data = zstd::stream::decode_all(&z[..])?;
         if blake3::keyed_hash(&self.ids, &data).to_hex().as_str() != id {
@@ -390,14 +452,13 @@ impl Repo {
     }
 
     pub fn snapshot_ids(&self) -> Result<Vec<String>> {
-        let mut v: Vec<String> = match std::fs::read_dir(self.dir.join("snapshots")) {
-            Ok(rd) => rd
-                .filter_map(|e| e.ok()?.file_name().into_string().ok())
-                .filter(|n| !n.contains(".tmp"))
-                .collect(),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
-            Err(e) => return Err(e.into()),
-        };
+        let mut v: Vec<String> = self
+            .store
+            .list("snapshots")?
+            .into_iter()
+            .map(|(k, _)| k)
+            .filter(|n| !n.contains(['.', '/']) && !n.is_empty())
+            .collect();
         v.sort();
         v.reverse();
         Ok(v)
@@ -407,7 +468,7 @@ impl Repo {
         if id.contains(['/', '\\', '.']) {
             return Err(Error::Invalid("bad snapshot name".into()));
         }
-        let blob = std::fs::read(self.dir.join("snapshots").join(id))?;
+        let blob = self.store.get(&format!("snapshots/{id}"))?;
         let z = open_blob(&self.enc, b"snapshot", &blob)?;
         let json = zstd::stream::decode_all(&z[..])?;
         serde_json::from_slice(&json)
@@ -432,8 +493,8 @@ impl Repo {
     fn save(&self, s: &Snapshot) -> Result<()> {
         let json = serde_json::to_vec(s).expect("json");
         let z = zstd::bulk::compress(&json, 9)?;
-        write_atomic(
-            &self.dir.join("snapshots").join(&s.id),
+        self.store.put(
+            &format!("snapshots/{}", s.id),
             &seal(&self.enc, b"snapshot", &z),
         )
     }
@@ -512,7 +573,10 @@ impl Repo {
                 Some(old)
                     if old.size == md.len()
                         && old.mtime == mtime
-                        && old.chunks.iter().all(|c| self.chunk_path(c).exists()) =>
+                        && old
+                            .chunks
+                            .iter()
+                            .all(|c| self.has_chunk(c).unwrap_or(false)) =>
                 {
                     old.chunks.clone()
                 }
@@ -721,9 +785,7 @@ impl Repo {
                     r.chunks += 1;
                     match self.get_chunk(&c) {
                         Ok(_) => {}
-                        Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
-                            r.missing.push(c)
-                        }
+                        Err(e) if is_not_found(&e) => r.missing.push(c),
                         Err(_) => r.damaged.push(c),
                     }
                 }
@@ -735,28 +797,22 @@ impl Repo {
     /// Deletes a snapshot and the chunks no other snapshot uses. Returns the bytes freed.
     pub fn forget(&self, id: &str) -> Result<u64> {
         self.load(id)?;
-        std::fs::remove_file(self.dir.join("snapshots").join(id))?;
+        // Read what the other snapshots need first: if one can't be read, nothing is removed.
         let mut keep = HashSet::new();
         for s in self.snapshot_ids()? {
-            for it in self.load(&s)?.items {
-                keep.extend(it.chunks);
+            if s != id {
+                keep.extend(self.load(&s)?.items.into_iter().flat_map(|it| it.chunks));
             }
         }
+        self.store.delete(&format!("snapshots/{id}"))?;
         let mut freed = 0;
-        for d in std::fs::read_dir(self.dir.join("data"))? {
-            let d = d?;
-            if !d.file_type()?.is_dir() {
-                continue;
-            }
-            for f in std::fs::read_dir(d.path())? {
-                let f = f?;
-                let name = f.file_name().to_string_lossy().to_string();
-                if !keep.contains(&name) {
-                    freed += f.metadata().map(|m| m.len()).unwrap_or(0);
-                    std::fs::remove_file(f.path())?;
-                }
+        for (name, size) in self.chunk_names()? {
+            if !keep.contains(&name) {
+                self.store.delete(&Self::chunk_key(&name))?;
+                freed += size;
             }
         }
+        *self.chunks.lock().unwrap() = None;
         Ok(freed)
     }
 }
