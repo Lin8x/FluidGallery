@@ -2,6 +2,15 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.2.1] - 2026-12-13
+
+### Android
+
+- Photos and videos show up as soon as access to them is given. Before, the library stayed
+  empty until the app was opened again, because the first scan ran before the answer.
+- The Camera, Pictures and Movies folders are added again when the library has none.
+- "Allow limited access" on Android 14 and newer works: the chosen photos show up.
+
 ## [0.2.0] - 2026-12-12
 
 FluidGallery for Android, released together with the Windows, Linux and server builds.
