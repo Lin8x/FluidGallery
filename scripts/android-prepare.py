@@ -5,7 +5,11 @@ in crates/fg-desktop/gen/android (it's not kept in git):
 - access to the phone's photos and videos, asked for when the app opens,
 - plain HTTP to its own library server on 127.0.0.1 (and nowhere else),
 - room for the status and navigation bars,
-- installing its own updates (Settings → Updates hands the checked APK to Android's installer).
+- installing its own updates (Settings → Updates hands the checked APK to Android's installer),
+- Android's share sheet for the Share button.
+
+Both hand files to other apps through the template's FileProvider, which serves the cache
+folder.
 
 The files it copies in are in crates/fg-desktop/android. Stops with an error if the
 generated project doesn't look as expected, so a Tauri update can't quietly drop any of it.
@@ -41,13 +45,13 @@ if missing:
     if xml.count("<application") != 1:
         fail("expected one <application> in AndroidManifest.xml")
     xml = xml.replace("<application", "\n    ".join(missing) + "\n    <application", 1)
-# The updater shares the downloaded APK with Android's installer through the template's
-# file provider, which serves the cache folder.
+# The updater and the share sheet hand files to other apps through the template's file
+# provider, which serves the cache folder.
 if '${applicationId}.fileprovider' not in xml:
-    fail("the manifest has no ${applicationId}.fileprovider for installing updates")
+    fail("the manifest has no ${applicationId}.fileprovider for installing updates and sharing")
 paths = main / "res" / "xml" / "file_paths.xml"
 if not paths.is_file() or "<cache-path" not in paths.read_text():
-    fail(f"{paths} doesn't share the cache folder, which installing updates needs")
+    fail(f"{paths} doesn't share the cache folder, which installing updates and sharing need")
 if "networkSecurityConfig" not in xml:
     xml = xml.replace(
         "<application",
@@ -68,4 +72,4 @@ if "package io.github.lin8x.fluidgallery" not in activities[0].read_text():
     fail("the generated MainActivity isn't in package io.github.lin8x.fluidgallery")
 shutil.copy(ours / "MainActivity.kt", activities[0])
 
-print("android-prepare: added media access, the loopback HTTP rule, system bar padding and updates")
+print("android-prepare: added media access, the loopback HTTP rule, system bar padding, sharing and updates")

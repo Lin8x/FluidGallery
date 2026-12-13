@@ -518,7 +518,7 @@ async fn file(
             .await
             .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?;
         let out = if it.kind == "video" {
-            strip_video(&st, &path).await?
+            strip_video(&st, &path, data, mime).await?
         } else {
             tokio::task::spawn_blocking(move || {
                 fg_core::meta::strip(&data, &mime, fg_core::meta::StripOptions::SAFE)
@@ -574,12 +574,21 @@ async fn file(
     Ok(r)
 }
 
-async fn strip_video(st: &App, path: &str) -> R<Vec<u8>> {
+/// Removes a video's details with FFmpeg when it's installed, else (as on Android) with the
+/// built-in cleaner for MP4, MOV and 3GP.
+async fn strip_video(st: &App, path: &str, data: Vec<u8>, mime: String) -> R<Vec<u8>> {
     if !fg_core::thumb::ffmpeg_available() {
-        return Err(bad(
-            "sharing a video without its details needs FFmpeg on the server",
-        ));
+        return tokio::task::spawn_blocking(move || {
+            fg_core::meta::strip(&data, &mime, fg_core::meta::StripOptions::SAFE)
+        })
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(|| {
+            bad("this kind of video can't be shared without its details on this device; MP4 and MOV videos can")
+        });
     }
+    drop(data);
     let ext = std::path::Path::new(path)
         .extension()
         .and_then(|e| e.to_str())

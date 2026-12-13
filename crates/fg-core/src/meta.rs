@@ -416,8 +416,89 @@ pub fn strip(data: &[u8], mime: &str, opt: StripOptions) -> Option<Vec<u8>> {
             w.set_exif(None);
             Some(w.encoder().bytes().to_vec())
         }
+        "video/mp4" | "video/quicktime" | "video/3gpp" => strip_mp4(data),
         _ => None,
     }
+}
+
+/// Removes location, camera, dates and other tags from an MP4, MOV or 3GP video without
+/// FFmpeg and without touching the audio or picture. Metadata boxes are turned into empty
+/// `free` boxes of the same size, so every offset in the file stays valid; the creation and
+/// change times in the movie, track and media headers are set to "unknown"; anything after
+/// the last box (such as a phone's own trailer) is dropped. Returns `None` if the file
+/// doesn't look like one of these videos.
+pub fn strip_mp4(data: &[u8]) -> Option<Vec<u8>> {
+    let mut out = data.to_vec();
+    let end = scrub_boxes(&mut out, 0, data.len(), 0)?;
+    out.truncate(end);
+    // A movie needs its `moov`; if there's none this wasn't a video we understood.
+    let mut pos = 0;
+    let mut moov = false;
+    while let Some((kind, _, next)) = box_at(&out, pos, end) {
+        moov |= &kind == b"moov";
+        pos = next;
+    }
+    moov.then_some(out)
+}
+
+/// A box's type, payload start and end, or `None` if there's no valid box at `pos`.
+fn box_at(d: &[u8], pos: usize, end: usize) -> Option<([u8; 4], usize, usize)> {
+    if pos + 8 > end {
+        return None;
+    }
+    let mut size = be(&d[pos..pos + 4]) as usize;
+    let mut hdr = 8;
+    if size == 1 {
+        if pos + 16 > end {
+            return None;
+        }
+        size = usize::try_from(be(&d[pos + 8..pos + 16])).ok()?;
+        hdr = 16;
+    } else if size == 0 {
+        size = end - pos;
+    }
+    if size < hdr || size > end - pos {
+        return None;
+    }
+    let kind: [u8; 4] = d[pos + 4..pos + 8].try_into().ok()?;
+    Some((kind, pos + hdr, pos + size))
+}
+
+/// Scrubs the boxes between `start` and `end`; returns where the last valid box ends.
+fn scrub_boxes(d: &mut [u8], start: usize, end: usize, depth: u8) -> Option<usize> {
+    let mut pos = start;
+    while let Some((kind, body, next)) = box_at(d, pos, end) {
+        if depth == 0
+            && pos == 0
+            && !matches!(
+                &kind,
+                b"ftyp" | b"moov" | b"mdat" | b"wide" | b"free" | b"skip"
+            )
+        {
+            return None;
+        }
+        match &kind {
+            // Tags, location, camera, XMP, Windows tags.
+            b"udta" | b"meta" | b"uuid" | b"Xtra" | b"XMP_" => {
+                d[pos + 4..pos + 8].copy_from_slice(b"free");
+                d[body..next].fill(0);
+            }
+            // Containers that can hold more of the above.
+            b"moov" | b"trak" | b"mdia" if depth < 4 => {
+                scrub_boxes(d, body, next, depth + 1)?;
+            }
+            // Movie, track and media headers: version, flags, then created and changed.
+            b"mvhd" | b"tkhd" | b"mdhd" => {
+                let times = if d.get(body) == Some(&1) { 16 } else { 8 };
+                if next - body >= 4 + times {
+                    d[body + 4..body + 4 + times].fill(0);
+                }
+            }
+            _ => {}
+        }
+        pos = next;
+    }
+    Some(pos)
 }
 
 fn orientation_of(data: &[u8]) -> Option<i64> {
