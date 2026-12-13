@@ -198,6 +198,8 @@ img.face.sm{width:36px;height:36px;border-radius:50%;object-fit:cover}
 .rows .row.col{display:grid;gap:8px}
 .rows .row.warn{color:var(--warn);font-size:13px}
 .rows small{font-size:12.5px}
+/* A title with its supporting text underneath, so long values wrap instead of squeezing the title. */
+.rows .two{flex:1;min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}
 .rows .path{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;overflow-wrap:anywhere}
 .lo{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .lo label{display:grid;gap:4px;font-size:13px;color:var(--ink2)}

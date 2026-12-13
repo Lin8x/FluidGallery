@@ -6,6 +6,14 @@
   import { bytes, plural } from '../lib/fmt.js';
   import { isDesktop, isAndroid, pickFolder } from '../lib/desktop.js';
 
+  /** What makes video previews and removes a video's details here, in words for this device. */
+  function videoTools(ffmpeg) {
+    if (ffmpeg) return isDesktop ? 'Uses FFmpeg on this computer. Works for every video.' : 'Uses FFmpeg on the server. Works for every video.';
+    if (isAndroid) return 'Made on this phone. Details can be removed from MP4 and MOV videos, the kinds phones record.';
+    const where = isDesktop ? 'in the app' : 'in your browser';
+    return `Previews are made ${where}. Without FFmpeg, details can be removed from MP4 and MOV videos only.`;
+  }
+
   let folders = $state([]);
   let setPin = $state(false);
   let policy = $state({ free: 3, base: 30, mult: 2, max: 3600 });
@@ -179,8 +187,8 @@
     <section>
       <h3>About</h3>
       <div class="rows">
-        <div class="row"><span class="grow">FluidGallery {st.version}</span><small class="muted">{st.stats ? `${plural(st.stats.items, 'item')} · ${bytes(st.stats.bytes)}` : ''}</small></div>
-        <div class="row"><span class="grow">Video previews and sharing videos without details</span><small class="muted">{st.ffmpeg ? 'FFmpeg found' : 'Made in your browser (FFmpeg not found on the server)'}</small></div>
+        <div class="row"><span class="two">FluidGallery {st.version}{#if st.stats}<small class="muted">{plural(st.stats.items, 'item')} · {bytes(st.stats.bytes)}</small>{/if}</span></div>
+        <div class="row"><span class="two">Video previews and sharing videos without details<small class="muted">{videoTools(st.ffmpeg)}</small></span></div>
         {#if st.readOnly}<div class="row warn">This server is read-only: files on disk are never changed or deleted.</div>{/if}
         {#if st.auth && !isDesktop}<div class="row"><span class="grow">Signed in</span><button class="btn sm ghost" onclick={signOut}>Sign out</button></div>{/if}
       </div>

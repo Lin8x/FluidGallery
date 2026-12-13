@@ -133,3 +133,70 @@ fn cut_join_split_and_exact() {
         .is_err());
     assert_eq!(std::fs::read(&src).unwrap(), before);
 }
+
+#[test]
+fn videos_lose_their_details_without_ffmpeg() {
+    if !has_ffmpeg() {
+        eprintln!("skipped: no FFmpeg to make the sample");
+        return;
+    }
+    let t = tempfile::tempdir().unwrap();
+    // MOV keeps the place in udta/©xyz (what phones write); MP4 here in meta/keys.
+    for (ext, flags) in [
+        ("mov", "+faststart"),
+        ("mp4", "+faststart+use_metadata_tags"),
+    ] {
+        let src = t.path().join(format!("phone.{ext}"));
+        let ok = Command::new("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=64x48:rate=10:duration=1",
+            ])
+            .args([
+                "-metadata",
+                "location=+37.3349-122.0090/",
+                "-metadata",
+                "creation_time=2024-06-21T18:04:11Z",
+            ])
+            .args(["-metadata", "make=Phone Maker", "-movflags", flags])
+            .arg(&src)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "made the sample");
+        let before = fg_core::meta::read_basic(&src, "video");
+        assert!(
+            before.taken.is_some()
+                && String::from_utf8_lossy(&std::fs::read(&src).unwrap()).contains("37.3349"),
+            "the sample has a place and a date"
+        );
+        let data = std::fs::read(&src).unwrap();
+        let mime = fg_core::meta::kind_of(&src).unwrap().1;
+        let out = fg_core::meta::strip(&data, mime, fg_core::meta::StripOptions::SAFE).unwrap();
+        assert_eq!(out.len(), data.len(), "same size: nothing moved");
+        let dst = t.path().join(format!("clean.{ext}"));
+        std::fs::write(&dst, &out).unwrap();
+        let after = fg_core::meta::read_basic(&dst, "video");
+        assert_eq!((after.lat, after.taken), (None, None));
+        assert_eq!((after.width, after.height), (Some(64), Some(48)));
+        assert!(!String::from_utf8_lossy(&out).contains("37.3349"));
+        assert!(!String::from_utf8_lossy(&out).contains("Phone Maker"));
+        let probe = Command::new("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(&dst)
+            .args(["-f", "null", "-"])
+            .output()
+            .unwrap();
+        assert!(
+            probe.status.success() && probe.stderr.is_empty(),
+            "still plays: {}",
+            String::from_utf8_lossy(&probe.stderr)
+        );
+    }
+    assert!(fg_core::meta::strip_mp4(b"not a video at all").is_none());
+}
