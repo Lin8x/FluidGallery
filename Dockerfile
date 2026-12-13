@@ -25,9 +25,14 @@ RUN cargo build --release --locked -p fluidgallery-server \
 
 FROM scratch
 COPY --from=server /out/fluidgallery-server /out/fluidgallery-ai /
+# rclone, for backups to Google Drive, OneDrive, Dropbox, SFTP, SMB and the other services it
+# reaches (S3 and WebDAV don't need it), with the CA certificates it uses.
+COPY --from=rclone/rclone:1 /usr/local/bin/rclone /rclone
+COPY --from=rclone/rclone:1 /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=server --chown=65532:65532 /out/data /data
 USER 65532:65532
 ENV FG_DATA=/data FG_BIND=0.0.0.0:8787 FG_LIBRARY=/photos
+ENV RCLONE_CONFIG=/data/rclone/rclone.conf RCLONE_CACHE_DIR=/data/rclone/cache
 EXPOSE 8787
 VOLUME ["/data"]
 HEALTHCHECK --interval=60s --timeout=5s --start-period=10s CMD ["/fluidgallery-server", "--healthcheck"]

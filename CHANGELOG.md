@@ -6,6 +6,11 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
 
 - New app icon: a moon over blue and teal waves on a night sky, in the iOS rounded-square style,
   for Windows, Linux, Android and the web app.
+- Backups can go to storage services, not only folders: S3 and S3-compatible storage (Amazon S3,
+  Backblaze B2, Cloudflare R2, Wasabi, MinIO), Nextcloud and other WebDAV servers, and through
+  rclone Google Drive, OneDrive, Dropbox, Box, pCloud, iCloud Drive, Proton Drive, SFTP, SMB and
+  FTP. They stay encrypted before they leave the device, as before. The Docker image now
+  includes rclone. See [docs/backups.md](docs/backups.md#where-backups-can-go).
 
 ### Android
 

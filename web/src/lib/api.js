@@ -76,6 +76,7 @@ export const api = {
   relock: () => req('POST', '/api/lock/lock'),
 
   backups: () => req('GET', '/api/backups'),
+  backupServices: () => req('GET', '/api/backups/services'),
   addBackup: (b) => req('POST', '/api/backups', b),
   editBackup: (id, b) => req('PATCH', `/api/backups/${id}`, b),
   removeBackup: (id) => req('DELETE', `/api/backups/${id}`),
