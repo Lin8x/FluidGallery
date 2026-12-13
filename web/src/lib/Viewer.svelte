@@ -1,8 +1,9 @@
 <script>
   import Icon from './Icon.svelte';
   import { api } from './api.js';
-  import { app, errToast, go, prompt, refresh, toast } from './store.svelte.js';
-  import { bytes, coord, dur, fmtFull, timecode } from './fmt.js';
+  import { app, ask, errToast, go, prompt, refresh, toast } from './store.svelte.js';
+  import { bytes, coord, dur, fmtDay, fmtFull, fmtTime, timecode } from './fmt.js';
+  const fmtDate = fmtDay;
   import * as act from './actions.js';
   import { isDesktop, canReveal, revealFile } from './desktop.js';
 
@@ -133,7 +134,26 @@
     } catch (e) { errToast(e); }
   }
 
+  async function more() {
+    const r = await ask({
+      title: it.name,
+      buttons: [
+        { label: 'Cancel', value: null },
+        { label: v.mode === 'hidden' ? 'Unhide' : 'Hide', value: 'hide' },
+        { label: 'Add to album', value: 'album' },
+        { label: 'Download', value: 'download', kind: 'pri' },
+      ],
+    });
+    if (r === 'download' && !it.missing) act.download([it]);
+    else if (r === 'album') act.addToAlbum([it.id]);
+    else if (r === 'hide') hideToggle();
+  }
+
   // ---------- zoom and pan ----------
+  function setZoom(z) {
+    zoom = Math.max(1, Math.min(8, z));
+    if (zoom === 1) pan = { x: 0, y: 0 };
+  }
   function wheel(e) {
     if (it.kind === 'video') return;
     e.preventDefault();
@@ -190,10 +210,10 @@
 {#if it}
   <div class="viewer" class:withinfo={info} role="dialog" aria-modal="true" aria-label={it.name}>
     <div class="vbar">
-      <button class="ib" onclick={close} aria-label="Close"><Icon name="x" /></button>
+      <button class="ib" onclick={close} aria-label="Back" title="Back (Esc)"><Icon name="left" /></button>
       <div class="vt">
-        <b>{fmtFull(it.taken)}</b>
-        <small>{it.name}{#if it.missing} · saved preview{/if}</small>
+        <b>{fmtDate(it.taken)}</b>
+        <small>{fmtTime(it.taken)} · {it.name}{#if it.missing} · saved preview{/if}</small>
       </div>
       <span class="grow"></span>
       {#if v.mode === 'trash'}
@@ -203,10 +223,15 @@
         {#if canEdit}<button class="ib" onclick={edit} title="Edit (E)"><Icon name="edit" /></button>{/if}
         <button class="ib fill" class:on={it.fav} onclick={fav} title="Favorite (F)" aria-pressed={it.fav}><Icon name="heart" /></button>
         <button class="ib" onclick={() => act.share([it])} title="Share" disabled={it.missing}><Icon name="share" /></button>
-        <button class="ib" onclick={() => act.download([it])} title="Download" disabled={it.missing}><Icon name="download" /></button>
-        <button class="ib" onclick={() => act.addToAlbum([it.id])} title="Add to album"><Icon name="album" /></button>
-        <button class="ib" onclick={hideToggle} title={v.mode === 'hidden' ? 'Unhide' : 'Hide'}><Icon name={v.mode === 'hidden' ? 'eye' : 'eyeoff'} /></button>
+        <button class="ib hide-sm" onclick={() => act.download([it])} title="Download" disabled={it.missing}><Icon name="download" /></button>
+        <button class="ib hide-sm" onclick={() => act.addToAlbum([it.id])} title="Add to album"><Icon name="album" /></button>
+        {#if it.kind !== 'video'}
+          <button class="ib hide-sm" onclick={() => setZoom(zoom / 1.5)} title="Zoom out" disabled={zoom <= 1}><Icon name="zoomout" /></button>
+          <button class="ib hide-sm" onclick={() => setZoom(zoom * 1.5)} title="Zoom in" disabled={zoom >= 8}><Icon name="zoomin" /></button>
+        {/if}
+        <button class="ib hide-sm" onclick={hideToggle} title={v.mode === 'hidden' ? 'Unhide' : 'Hide'}><Icon name={v.mode === 'hidden' ? 'eye' : 'eyeoff'} /></button>
         <button class="ib" onclick={del} title="Delete"><Icon name="trash" /></button>
+        <button class="ib show-sm" onclick={more} title="More" aria-label="More"><Icon name="menu" /></button>
       {/if}
       <button class="ib" class:on={info} onclick={toggleInfo} title="Details (I)" aria-pressed={info}><Icon name="info" /></button>
     </div>
@@ -250,30 +275,29 @@
 
     {#if info}
       <aside class="vinfo" aria-label="Details">
-        <h4>Details</h4>
-        <dl>
-          <dt>Taken</dt><dd>{fmtFull(it.taken)} <button class="link" onclick={changeDate}>Change</button></dd>
-          <dt>File</dt><dd>{it.name}<br /><small class="muted">{bytes(it.size)}{#if it.width} · {it.width} × {it.height}{/if}{#if it.duration} · {dur(it.duration)}{/if}</small></dd>
-          {#if it.make || it.model}<dt>Camera</dt><dd>{[it.make, it.model].filter(Boolean).join(' ')}{#if it.lens}<br /><small class="muted">{it.lens}</small>{/if}</dd>{/if}
-          {#if it.fnumber || it.exposure || it.iso || it.focal}
-            <dt>Settings</dt><dd>{[it.fnumber && `ƒ/${+it.fnumber.toFixed(1)}`, it.exposure, it.iso && `ISO ${it.iso}`, it.focal && `${+it.focal.toFixed(1)} mm`].filter(Boolean).join(' · ')}</dd>
-          {/if}
-          {#if it.lat != null}
-            <dt>Place</dt><dd>{coord(it.lat, it.lon)}<br /><a class="link" href="https://www.openstreetmap.org/?mlat={it.lat}&mlon={it.lon}#map=15/{it.lat}/{it.lon}" target={isDesktop ? undefined : '_blank'} rel="noreferrer noopener">Open in a map</a> <small class="muted">(leaves the app)</small></dd>
-          {/if}
-          {#if faces.length}
-            <dt>People</dt>
-            <dd class="pchips">
+        <div class="ih"><div><b>{it.name}</b><small>{[bytes(it.size), it.width && `${it.width} × ${it.height}`, it.width * it.height > 1e6 && `${((it.width * it.height) / 1e6).toFixed(1)} MP`, it.duration && dur(it.duration)].filter(Boolean).join(' · ')}</small></div></div>
+        <div class="icard"><Icon name="calendar" /><div><b>{fmtFull(it.taken)}</b><button class="link" onclick={changeDate}>Change date and time</button></div></div>
+        {#if it.make || it.model || it.lens}
+          <div class="icard"><Icon name="camera" /><div><b>{[it.make, it.model].filter(Boolean).join(' ') || 'Camera'}</b>{#if it.lens}<small>{it.lens}</small>{/if}
+            {#if it.fnumber || it.exposure || it.iso || it.focal}
+              <div class="exif">{#if it.fnumber}<span>ƒ/{+it.fnumber.toFixed(1)}</span>{/if}{#if it.exposure}<span>{it.exposure}</span>{/if}{#if it.iso}<span>ISO {it.iso}</span>{/if}{#if it.focal}<span>{+it.focal.toFixed(1)} mm</span>{/if}</div>
+            {/if}</div></div>
+        {/if}
+        {#if it.lat != null}
+          <div class="icard"><Icon name="pin" /><div><b>{coord(it.lat, it.lon)}</b><a class="link" href="https://www.openstreetmap.org/?mlat={it.lat}&mlon={it.lon}#map=15/{it.lat}/{it.lon}" target={isDesktop ? undefined : '_blank'} rel="noreferrer noopener">Open in a map</a> <small class="muted" style="display:inline">(leaves the app)</small></div></div>
+        {/if}
+        {#if faces.length}
+          <div class="icard"><Icon name="people" /><div><b>People</b>
+            <div class="pchips">
               {#each faces as f (f.id)}
                 <span class="pchip"><button class="pchip-in" onclick={() => openPerson(f)}><img src={api.faceUrl(f.id, 64)} alt="" />{f.name || 'Unnamed'}</button><button class="x" title="Not {f.name || 'this person'}" aria-label="Not {f.name || 'this person'}" onclick={() => notThem(f)}><Icon name="x" size={12} /></button></span>
               {/each}
-            </dd>
-          {/if}
-          {#if albumNames}<dt>Albums</dt><dd>In {albumNames} {albumNames === 1 ? 'album' : 'albums'}</dd>{/if}
-          <dt>Where</dt><dd class="path">{it.path}{#if canReveal && !it.missing}<br /><button class="link" onclick={() => revealFile(it.path)}>Show in folder</button>{/if}</dd>
-        </dl>
+            </div></div></div>
+        {/if}
+        {#if albumNames}<div class="icard"><Icon name="album" /><div><b>In {albumNames} {albumNames === 1 ? 'album' : 'albums'}</b></div></div>{/if}
+        <div class="icard"><Icon name="folder" /><div><b class="path">{it.path}</b>{#if canReveal && !it.missing}<button class="link" onclick={() => revealFile(it.path)}>Show in folder</button>{/if}</div></div>
         {#if details?.tags?.length}
-          <details class="tags">
+          <details class="allm">
             <summary>All metadata ({details.tags.length})</summary>
             <dl>
               {#each details.tags as t}<dt>{t.name}</dt><dd>{t.value}</dd>{/each}

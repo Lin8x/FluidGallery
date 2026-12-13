@@ -1,5 +1,8 @@
 // App-wide state (Svelte 5 runes).
 import { api } from './api.js';
+import { SCALES } from './fmt.js';
+
+const SCALE_KEYS = SCALES.map((x) => x[0]);
 
 export const app = $state({
   status: null,
@@ -12,7 +15,7 @@ export const app = $state({
   sel: new Set(),
   selecting: false,
   lastSel: null,
-  scale: localStorage.getItem('fg-scale') || 'days',
+  scale: SCALE_KEYS.includes(localStorage.getItem('fg-scale')) ? localStorage.getItem('fg-scale') : 'month',
   unlocked: false,
   rev: 0, // bump to make lists reload
 });
@@ -108,13 +111,46 @@ export async function setSetting(k, v) {
   }
 }
 
+// Themes from the approved mockup: [key, name, accent, background].
+export const LOOKS = [
+  ['fluid', 'FluidGallery', '#0b62f5', 'neutral'], ['ocean', 'Ocean', '#0e8fa3', 'cool'], ['forest', 'Forest', '#1f8a4c', 'warm'],
+  ['sunset', 'Sunset', '#e0603a', 'warm'], ['grape', 'Grape', '#7b4fe0', 'tinted'], ['rose', 'Rose', '#d14b7f', 'tinted'],
+  ['mint', 'Mint', '#12a383', 'cool'], ['graphite', 'Graphite', '#4b5563', 'neutral'], ['midnight', 'Midnight', '#5b8cff', 'oled'],
+];
+export const SURF = { neutral: null, warm: '#c89b6d', cool: '#6d8fc8' };
+
 export function applyTheme() {
-  const t = app.settings.theme || 'system';
-  if (t === 'system') delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = t;
-  const acc = app.settings.accent;
-  if (acc && /^#[0-9a-f]{6}$/i.test(acc)) document.documentElement.style.setProperty('--acc', acc);
-  else document.documentElement.style.removeProperty('--acc');
+  const s = app.settings;
+  const t = s.theme || 'system';
+  const root = document.documentElement;
+  if (t === 'system') delete root.dataset.theme;
+  else root.dataset.theme = t;
+  const r = root.style;
+  const acc = /^#[0-9a-f]{6}$/i.test(s.accent || '') ? s.accent : null;
+  for (const k of ['--acc', '--r', '--bg', '--bg2', '--bg3', '--line']) r.removeProperty(k);
+  if (acc) r.setProperty('--acc', acc);
+  if (s.radius != null && s.radius !== '') r.setProperty('--r', `${Number(s.radius)}px`);
+  const surf = s.surface || 'neutral';
+  const tint = surf === 'tinted' ? acc || '#0b62f5' : SURF[surf];
+  const oled = !!s.oled;
+  if (!tint && !oled) return;
+  const mx = (p, base) => (tint ? `color-mix(in srgb,${tint} ${p}%,${base})` : base);
+  const d0 = oled ? '#000000' : mx(7, '#0b0c0e'), d1 = oled ? '#0d0d0e' : mx(10, '#16181b'), d2 = oled ? '#18191b' : mx(13, '#1f2226');
+  r.setProperty('--bg', `light-dark(${mx(4, '#ffffff')},${d0})`);
+  r.setProperty('--bg2', `light-dark(${mx(9, '#f4f5f7')},${d1})`);
+  r.setProperty('--bg3', `light-dark(${mx(14, '#e9ebef')},${d2})`);
+  r.setProperty('--line', `light-dark(${mx(12, '#e2e5ea')},${mx(12, '#2a2e34')})`);
+}
+
+/** Saves several settings at once. */
+export async function setSettings(p) {
+  app.settings = { ...app.settings, ...p };
+  applyTheme();
+  try {
+    await api.saveSettings(p);
+  } catch (e) {
+    errToast(e);
+  }
 }
 
 export function setScale(s) {

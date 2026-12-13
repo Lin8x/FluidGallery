@@ -64,3 +64,33 @@ export function coord(lat, lon) {
   const f = (v, p, n) => `${Math.abs(v).toFixed(4)}° ${v >= 0 ? p : n}`;
   return `${f(lat, 'N', 'S')}, ${f(lon, 'E', 'W')}`;
 }
+
+/** The library's time scales, coarsest first: [key, label, tile size in px]. As in the approved mockup. */
+export const SCALES = [
+  ['decade', 'Decades', 30], ['year', 'Years', 40], ['half', '6 months', 52], ['quarter', '3 months', 64],
+  ['month', 'Months', 112], ['2w', '2 weeks', 124], ['week', 'Week', 134], ['5d', '5 days', 142],
+  ['3d', '3 days', 150], ['day', 'Days', 170],
+];
+export const COARSE = new Set(['decade', 'year', 'half', 'quarter']);
+
+/** Group key and heading for a time `t` at scale `sc`: [key, label]. */
+export function groupKey(sc, t) {
+  const x = d(t);
+  const y = x.getUTCFullYear(), m = x.getUTCMonth();
+  const mon = (i) => F.monthShort.format(new Date(Date.UTC(2000, i, 1)));
+  if (sc === 'decade') { const k = Math.floor(y / 10) * 10; return [`${k}`, `${k}s`]; }
+  if (sc === 'year') return [`${y}`, `${y}`];
+  if (sc === 'half') { const h = m < 6 ? 0 : 1; return [`${y}h${h}`, `${mon(h * 6)} – ${mon(h * 6 + 5)} ${y}`]; }
+  if (sc === 'quarter') { const q = Math.floor(m / 3); return [`${y}q${q}`, `${mon(q * 3)} – ${mon(q * 3 + 2)} ${y}`]; }
+  if (sc === 'month') return [`${y}-${m}`, fmtMonth(t)];
+  if (sc === 'day') { const k = bucketKey(t, 'days'); return [k, bucketLabel(k, t)]; }
+  const len = { '2w': 14, week: 7, '5d': 5, '3d': 3 }[sc] || 1;
+  const off = sc === '2w' || sc === 'week' ? 3 : 0; // weeks start on Monday
+  const day = Math.floor(t / 86400);
+  const b = Math.floor((day + off) / len);
+  const s = (b * len - off) * 86400, e = (b * len - off + len - 1) * 86400;
+  const ds = d(s), de = d(e);
+  const lab = ds.getUTCFullYear() !== de.getUTCFullYear() ? `${fmtShort(s)}, ${ds.getUTCFullYear()} – ${fmtShort(e)}, ${de.getUTCFullYear()}`
+    : `${fmtShort(s)} – ${fmtShort(e)}, ${de.getUTCFullYear()}`;
+  return [`${sc}${b}`, lab];
+}

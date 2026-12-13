@@ -2,6 +2,32 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.3.0] - 2026-12-13
+
+The app now looks and works like the approved mockup, on Windows, Linux, Android and the web.
+
+- **Library**: zoom by time from Decades to Days with the floating zoom pill (or pinch,
+  Ctrl+scroll, + and -), a year scrubber on the right to jump to any year, sticky time headers
+  with a circle to select everything in that day, month or year, and **On this day** at the top.
+- **Selection bar**: a dark bar with labeled actions (Share, Album, Favorite, Download, Hide,
+  Delete, All) that shows how many items and how much space are selected. Press S or the check
+  button in the top bar to start selecting.
+- **Menu** grouped like the mockup: Library, Search, Albums, then Collections, Private and
+  Tools. On phones the tabs are Library, Albums, Search, Backup and More.
+- **Search** has its own page: a big search box, your people, your cameras and shortcuts to
+  videos, favorites, places, albums and clean up.
+- **Viewer**: date and time at the top, zoom buttons, and the details panel as cards (date,
+  camera with its settings, place, people, albums, file) with all metadata folded underneath.
+  On phones the less used actions are under a More button.
+- **Settings** is split into short pages: Appearance and themes, Library and folders, Smart
+  features, Privacy and security, with Backup, Devices and About one tap away.
+- **Themes**: nine themes (FluidGallery, Ocean, Forest, Sunset, Grape, Rose, Mint, Graphite,
+  Midnight) or your own accent color, a warm, cool or tinted background, pure black for OLED
+  screens and corner roundness.
+- **About and updates** is its own page, with the version, in-app updates, Copy diagnostics and
+  links to the source code.
+- **Welcome tour** on a first start: privacy, choosing your folders and picking a look.
+
 ## [0.2.1] - 2026-12-13
 
 - New app icon: a moon over blue and teal waves on a night sky, in the iOS rounded-square style,

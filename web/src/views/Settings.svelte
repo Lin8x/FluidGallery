@@ -1,9 +1,8 @@
 <script>
   import Icon from '../lib/Icon.svelte';
   import Lock from '../lib/Lock.svelte';
-  import Updates from '../lib/Updates.svelte';
   import { api } from '../lib/api.js';
-  import { app, confirm, errToast, loadStatus, prompt, refresh, setSetting, toast } from '../lib/store.svelte.js';
+  import { app, confirm, errToast, go, loadStatus, LOOKS, prompt, refresh, setSetting, setSettings, SURF, toast } from '../lib/store.svelte.js';
   import { bytes, plural } from '../lib/fmt.js';
   import { isDesktop, isAndroid, pickFolder } from '../lib/desktop.js';
 
@@ -15,6 +14,18 @@
     return `Previews are made ${where}. Without FFmpeg, details can be removed from MP4 and MOV videos only.`;
   }
 
+  let { sub = null } = $props();
+  const TITLES = { appearance: 'Appearance and themes', library: 'Library and folders', smart: 'Smart features', privacy: 'Privacy and security' };
+  const SWATCH = ['#0b62f5', '#0e8fa3', '#12a383', '#1f8a4c', '#c27c00', '#e0603a', '#e5484d', '#d14b7f', '#7b4fe0', '#4b5563'];
+  const lookSwatch = (l) => (l[3] === 'oled' ? '#000' : l[3] === 'tinted' ? `color-mix(in srgb,${l[2]} 18%,#fff)` : SURF[l[3]] ? `color-mix(in srgb,${SURF[l[3]]} 22%,#fff)` : '#eef0f3');
+  function pickLook(l) {
+    setSettings({ look: l[0], accent: l[2], surface: l[3] === 'oled' ? 'neutral' : l[3], oled: l[3] === 'oled', ...(l[3] === 'oled' ? { theme: 'dark' } : {}) });
+  }
+  function resetLook() {
+    setSettings({ look: 'fluid', accent: '', surface: 'neutral', oled: false, radius: '', theme: 'system' });
+  }
+  const lookName = $derived(s.look === 'custom' ? 'Custom' : (LOOKS.find((l) => l[0] === (s.look || 'fluid')) || LOOKS[0])[1]);
+  const themeName = $derived({ system: 'matches system', light: 'light', dark: 'dark' }[s.theme || 'system']);
   let folders = $state([]);
   let setPin = $state(false);
   let policy = $state({ free: 3, base: 30, mult: 2, max: 3600 });
@@ -94,10 +105,89 @@
   }
 </script>
 
+{#snippet nav(href, color, icon, title, small)}
+  <a class="row nav-row" {href}><span class="stile" style="background:{color}"><Icon name={icon} size={18} /></span><span class="two"><b>{title}</b>{#if small}<small class="muted">{small}</small>{/if}</span><span class="chev"><Icon name="right" size={18} /></span></a>
+{/snippet}
+
 {#if setPin}
   <Lock mode="set" onDone={() => { setPin = false; toast('PIN saved. Hidden items now need it.'); }} onCancel={() => (setPin = false)} />
+{:else if !sub}
+  <div class="settings narrow">
+    <section>
+      <h3>General</h3>
+      <div class="rows">
+        {@render nav('#/settings/appearance', '#7b4fe0', 'palette', 'Appearance and themes', `${lookName} · ${themeName}`)}
+        {@render nav('#/settings/library', '#0b62f5', 'folder', 'Library and folders', folders.length ? plural(folders.length, 'watched folder') : 'No folders yet')}
+        {#if st.ai}{@render nav('#/settings/smart', '#d46aa0', 'sparkle', 'Smart features', ai?.on ? 'On, on this device only' : 'Off')}{/if}
+      </div>
+    </section>
+    <section>
+      <h3>Privacy and data</h3>
+      <div class="rows">
+        {@render nav('#/settings/privacy', '#1f9d55', 'shield', 'Privacy and security', st.lockSet ? 'Hidden is locked with a PIN' : 'Hidden, sharing, recently deleted')}
+        {@render nav('#/backups', '#17b8c4', 'cloudok', 'Backup and free up space', 'Destinations, schedule, restore')}
+        {@render nav('#/devices', '#0b62f5', 'devices', 'Devices and transfer', 'Link and sync your devices')}
+      </div>
+    </section>
+    <section>
+      <div class="rows">
+        {@render nav('#/about', '#5b616b', 'info', 'About and updates', `FluidGallery ${st.version || ''}`)}
+      </div>
+    </section>
+    <section>
+      <h3>Help</h3>
+      <div class="rows">
+        <button class="row nav-row" onclick={() => { localStorage.removeItem('fg-onboarded'); location.reload(); }} hidden={!!st.stats?.items}><span class="stile" style="background:#5b616b"><Icon name="sparkle" size={18} /></span><span class="two"><b>Replay the welcome tour</b><small class="muted">The intro from the first start</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
+        {#if st.auth && !isDesktop}<div class="row"><span class="two"><b>Signed in</b><small class="muted">On this browser</small></span><button class="btn sm ghost" onclick={signOut}>Sign out</button></div>{/if}
+      </div>
+    </section>
+  </div>
 {:else}
-  <div class="settings">
+  <div class="settings narrow">
+    <div><button class="btn ghost back" onclick={() => go('settings')}><Icon name="left" /> Settings</button><h2 class="sub-t">{TITLES[sub] || 'Settings'}</h2></div>
+
+  {#if sub === 'appearance'}
+    <section>
+      <h3>Mode</h3>
+      <div class="rows">
+        <div class="row"><span class="grow">Light or dark</span>
+          <div class="seg">
+            {#each [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] as [k, l]}<button class:on={(s.theme || 'system') === k} onclick={() => setSetting('theme', k)}>{l}</button>{/each}
+          </div></div>
+      </div>
+    </section>
+    <section>
+      <h3>Theme</h3>
+      <div class="rows">
+        <div class="row"><div class="looks">
+          {#each LOOKS as l}
+            <button class="look" class:on={(s.look || 'fluid') === l[0]} onclick={() => pickLook(l)}><span class="lk" style="--a:{l[2]};--s:{lookSwatch(l)}"><i></i></span>{l[1]}</button>
+          {/each}
+          <button class="look" class:on={s.look === 'custom'} onclick={() => setSetting('look', 'custom')}><span class="lk custom" style="--a:{s.accent || '#0b62f5'}"><i></i></span>Custom</button>
+        </div></div>
+      </div>
+    </section>
+    <section>
+      <h3>Your colors</h3>
+      <div class="rows">
+        <div class="row"><span class="two grow"><b>Accent</b><small class="muted">Buttons, links, selection</small></span>
+          <input type="color" value={s.accent || '#0b62f5'} onchange={(e) => setSettings({ accent: e.target.value, look: 'custom' })} aria-label="Accent color" /></div>
+        <div class="row"><div class="swatches">
+          {#each SWATCH as c}<button style="background:{c}" class:on={(s.accent || '#0b62f5') === c} onclick={() => setSettings({ accent: c, look: 'custom' })} aria-label="Use {c}"></button>{/each}
+        </div></div>
+        <div class="row"><span class="grow"><b>Background</b></span>
+          <div class="seg">
+            {#each [['neutral', 'Neutral'], ['warm', 'Warm'], ['cool', 'Cool'], ['tinted', 'From accent']] as [k, l]}<button class:on={(s.surface || 'neutral') === k} onclick={() => setSettings({ surface: k, look: 'custom' })}>{l}</button>{/each}
+          </div></div>
+        <label class="row"><span class="two grow"><b>Pure black in dark mode</b><small class="muted">Saves battery on OLED screens</small></span>
+          <input type="checkbox" class="sw" checked={!!s.oled} onchange={(e) => setSettings({ oled: e.target.checked, look: 'custom' })} /></label>
+        <label class="row"><span class="two grow"><b>Corner roundness</b><small class="muted">{s.radius === '' || s.radius == null ? 14 : s.radius}px</small></span>
+          <input type="range" min="0" max="24" value={s.radius === '' || s.radius == null ? 14 : s.radius} oninput={(e) => setSetting('radius', Number(e.target.value))} style="max-width:200px" /></label>
+        <div class="row"><span class="grow muted">Back to the FluidGallery look</span><button class="btn sm ghost" onclick={resetLook}>Reset to defaults</button></div>
+      </div>
+    </section>
+
+  {:else if sub === 'library'}
     <section>
       <h3>Library</h3>
       <div class="rows">
@@ -120,16 +210,23 @@
     </section>
 
     <section>
-      <h3>Appearance</h3>
+      <h3>Recently deleted</h3>
       <div class="rows">
-        <div class="row"><span class="grow">Theme</span>
-          <div class="seg">
-            {#each [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] as [k, l]}<button class:on={(s.theme || 'system') === k} onclick={() => setSetting('theme', k)}>{l}</button>{/each}
-          </div></div>
-        <label class="row"><span class="grow">Accent color</span><input type="color" value={s.accent || '#0b62f5'} onchange={(e) => setSetting('accent', e.target.value)} /></label>
+        <label class="row"><span class="grow">Delete for good after</span>
+          <select class="inp sel" value={String(s.trash_days ?? 30)} onchange={(e) => setSetting('trash_days', Number(e.target.value))}>
+            {#each [[7, '7 days'], [30, '30 days'], [60, '60 days'], [90, '90 days'], [0, 'Never (empty it yourself)']] as [d, l]}<option value={String(d)}>{l}</option>{/each}
+          </select></label>
+      </div>
+    </section>
+    <section>
+      <h3>Videos</h3>
+      <div class="rows">
+        <div class="row"><span class="two">Video previews and sharing videos without details<small class="muted">{videoTools(st.ffmpeg)}</small></span></div>
+        {#if st.readOnly}<div class="row warn">This server is read-only: files on disk are never changed or deleted.</div>{/if}
       </div>
     </section>
 
+  {:else if sub === 'privacy'}
     <section>
       <h3>Privacy</h3>
       <div class="rows">
@@ -155,9 +252,12 @@
       </div>
     </section>
 
-    {#if st.ai && ai}
+  {:else if sub === 'smart'}
+    {#if !st.ai || !ai}
+      <p class="lead">Smart features aren’t available here.</p>
+    {:else}
       <section>
-        <h3>AI features</h3>
+        <h3>On this device</h3>
         <div class="rows">
           <label class="row"><span class="grow">People and background removal<br /><small class="muted">Finds faces to group photos by person, and cuts out the subject in the editor. Runs only on this device. One-time download of {bytes(ai.size)}.</small></span>
             <input type="checkbox" class="sw" checked={ai.on} onchange={(e) => setAi(e.target.checked)} /></label>
@@ -175,26 +275,7 @@
       </section>
     {/if}
 
-    <section>
-      <h3>Recently deleted</h3>
-      <div class="rows">
-        <label class="row"><span class="grow">Delete for good after</span>
-          <select class="inp sel" value={String(s.trash_days ?? 30)} onchange={(e) => setSetting('trash_days', Number(e.target.value))}>
-            {#each [[7, '7 days'], [30, '30 days'], [60, '60 days'], [90, '90 days'], [0, 'Never (empty it yourself)']] as [d, l]}<option value={String(d)}>{l}</option>{/each}
-          </select></label>
-      </div>
-    </section>
-
-    <section>
-      <h3>About</h3>
-      <div class="rows">
-        <div class="row"><span class="two">FluidGallery {st.version}{#if st.stats}<small class="muted">{plural(st.stats.items, 'item')} · {bytes(st.stats.bytes)}</small>{/if}</span></div>
-        <div class="row"><span class="two">Video previews and sharing videos without details<small class="muted">{videoTools(st.ffmpeg)}</small></span></div>
-        {#if st.readOnly}<div class="row warn">This server is read-only: files on disk are never changed or deleted.</div>{/if}
-        {#if st.auth && !isDesktop}<div class="row"><span class="grow">Signed in</span><button class="btn sm ghost" onclick={signOut}>Sign out</button></div>{/if}
-      </div>
-    </section>
-
-    <Updates />
+  {/if}
   </div>
 {/if}
+

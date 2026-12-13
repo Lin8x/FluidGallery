@@ -13,11 +13,15 @@
   import Devices from './views/Devices.svelte';
   import People from './views/People.svelte';
   import { api, setUnauthorizedHandler } from './lib/api.js';
-  import { app, go, loadSettings, loadStatus } from './lib/store.svelte.js';
+  import { app, clearSel, go, loadSettings, loadStatus, toast } from './lib/store.svelte.js';
   import { autoCheck } from './lib/updates.svelte.js';
-  import { plural } from './lib/fmt.js';
+  import { bytes, plural } from './lib/fmt.js';
+  import Onboarding from './lib/Onboarding.svelte';
+  import About from './views/About.svelte';
+  import Explore from './views/Explore.svelte';
 
   let ready = $state(false);
+  let onboarded = $state(!!localStorage.getItem('fg-onboarded'));
   let password = $state('');
   let loginMsg = $state('');
   let drawer = $state(false);
@@ -31,7 +35,7 @@
     ready = true;
   })();
 
-  // Once a day while open, look for a new version (Settings → Updates).
+  // Once a day while open, look for a new version (About and updates).
   $effect(() => {
     if (!ready || !app.status?.signedIn) return;
     const t = setTimeout(autoCheck, 5000);
@@ -57,41 +61,57 @@
     }
   }
 
+  // Grouped as in the approved mockup. A string starts a group.
   const NAV = [
     ['library', 'Library', 'photos'],
+    ['search', 'Search', 'search'],
     ['albums', 'Albums', 'album'],
-    ['people', 'People', 'people'],
-    ['places', 'Places', 'pin'],
     ['favorites', 'Favorites', 'heart'],
     ['videos', 'Videos', 'film'],
-  ];
-  const MORE = [
-    ['cleanup', 'Clean up', 'sparkle'],
+    'Collections',
+    ['people', 'People', 'people'],
+    ['places', 'Places', 'pin'],
+    ['cleanup', 'Clean up', 'similar'],
+    'Private',
     ['hidden', 'Hidden', 'eyeoff'],
     ['trash', 'Recently deleted', 'trash'],
     ['missing', 'Saved previews', 'cloud'],
-    ['devices', 'Devices', 'devices'],
-    ['backups', 'Backups', 'shield'],
+    'Tools',
+    ['backups', 'Backup and free up space', 'cloudok'],
+    ['devices', 'Devices and transfer', 'devices'],
     ['settings', 'Settings', 'gear'],
+    ['about', 'About and updates', 'info'],
   ];
-  const TITLES = Object.fromEntries([...NAV, ...MORE].map(([k, l]) => [k, l]).concat([['search', 'Search']]));
+  const TABS = [['library', 'Library', 'photos'], ['albums', 'Albums', 'album'], ['search', 'Search', 'search'], ['backups', 'Backup', 'cloudok']];
+  const TITLES = Object.fromEntries(NAV.filter((n) => typeof n !== 'string').map(([k, l]) => [k, l]));
+  const SELECTABLE = new Set(['library', 'favorites', 'videos', 'missing', 'trash', 'hidden', 'search', 'albums', 'people', 'places']);
+  const shown = (k) => (k !== 'people' || app.status?.ai) && (k !== 'missing' || counts.missing);
   const r = $derived(app.route);
   const stats = $derived(app.status?.stats || {});
   const counts = $derived({ library: stats.items, favorites: stats.favorites, videos: stats.videos, albums: stats.albums, trash: stats.trash, missing: stats.missing });
+  const sub = $derived(r.name === 'library' && stats.items ? `${plural(stats.items, 'item')}${stats.bytes ? ` · ${bytes(stats.bytes)}` : ''}` : '');
+  const onboard = $derived(!onboarded && app.status?.signedIn && stats.items === 0 && !(app.status?.folders?.length));
 
   function search(e) {
     e.preventDefault();
-    q.trim() ? go(`search?q=${encodeURIComponent(q.trim())}`) : go('library');
+    go(q.trim() ? `search?q=${encodeURIComponent(q.trim())}` : 'search');
   }
   $effect(() => {
     if (r.name === 'search') q = r.params.q || '';
   });
+  async function lockNow() {
+    await api.relock().catch(() => {});
+    app.unlocked = false;
+    toast('Hidden items locked');
+    loadStatus();
+  }
   function navTo(k) {
     drawer = false;
     go(k);
   }
   function globalKey(e) {
     if (e.target.closest('input,textarea,select') || app.viewer || app.dialog) return;
+    if (e.key === 's' && !e.ctrlKey && !e.metaKey && SELECTABLE.has(r.name)) app.selecting ? clearSel() : (app.selecting = true);
     if (e.key === '/') {
       e.preventDefault();
       document.getElementById('q')?.focus();
@@ -117,38 +137,42 @@
 {:else}
   <div class="shell">
     <nav class="side" class:open={drawer} aria-label="Main">
-      <div class="brand"><img src="/icon.svg" alt="" width="30" height="30" /> FluidGallery</div>
+      <div class="brand"><img src="/icon.svg" alt="" width="32" height="32" /> FluidGallery</div>
       <div class="nav">
-        {#each NAV as [k, l, i]}
-          {#if k !== 'people' || app.status?.ai}<a href="#/{k}" class:on={r.name === k} onclick={() => (drawer = false)}><Icon name={i} />{l}{#if counts[k]}<span class="n">{counts[k].toLocaleString()}</span>{/if}</a>{/if}
-        {/each}
-        <h4>More</h4>
-        {#each MORE as [k, l, i]}
-          {#if k !== 'missing' || counts.missing}
-            <a href="#/{k}" class:on={r.name === k} onclick={() => (drawer = false)}><Icon name={i} />{l}{#if counts[k]}<span class="n">{counts[k].toLocaleString()}</span>{/if}</a>
+        {#each NAV as n}
+          {#if typeof n === 'string'}<h4>{n}</h4>
+          {:else if shown(n[0])}
+            <a href="#/{n[0]}" class:on={r.name === n[0]} onclick={() => (drawer = false)}><Icon name={n[2]} /><span>{n[1]}</span>{#if counts[n[0]]}<span class="n">{counts[n[0]].toLocaleString()}</span>{/if}</a>
           {/if}
         {/each}
       </div>
       {#if app.status?.scanning}
         <div class="scan-pill"><span class="spin sm"></span> Checking folders{app.status.lastScan ? ` · ${plural(app.status.lastScan.seen, 'file')}` : '…'}</div>
       {/if}
+      {#if app.status?.lockSet && app.unlocked}
+        <button class="offline-pill" onclick={lockNow}><Icon name="lock" /><span><b>Lock now</b><br /><small class="muted">Locks Hidden again</small></span></button>
+      {/if}
     </nav>
     {#if drawer}<button class="drawer-scrim" aria-label="Close menu" onclick={() => (drawer = false)}></button>{/if}
 
     <header class="top">
       <button class="ib menu" onclick={() => (drawer = !drawer)} aria-label="Menu"><Icon name="menu" /></button>
-      <h1>{r.name === 'search' ? `“${r.params.q || ''}”` : TITLES[r.name] || 'Library'}</h1>
+      <h1>{r.name === 'search' && r.params.q ? `“${r.params.q}”` : TITLES[r.name] || 'Library'}</h1>
+      {#if sub}<span class="sub">{sub}</span>{/if}
       <span class="grow"></span>
       <form class="search" onsubmit={search} role="search">
         <Icon name="search" size={18} />
-        <input id="q" bind:value={q} placeholder="Search names, cameras, folders" aria-label="Search" />
+        <input id="q" bind:value={q} placeholder="Search names, cameras, lenses, folders…" aria-label="Search" />
       </form>
+      {#if SELECTABLE.has(r.name)}
+        <button class="ib" class:on={app.selecting} onclick={() => (app.selecting ? clearSel() : (app.selecting = true))} title="Select (S)" aria-label="Select" aria-pressed={app.selecting}><Icon name="check" /></button>
+      {/if}
     </header>
 
     <main>
       <div class="pad">
         {#if r.name === 'library'}
-          <Gallery filter={{}} empty="Your library is empty" emptyHint={app.status?.folders?.length ? 'No photos or videos found in your folders yet.' : 'Add a folder in Settings to get started.'} />
+          <Gallery filter={{}} memories empty="Your library is empty" emptyHint={app.status?.folders?.length ? 'No photos or videos found in your folders yet.' : 'Add a folder in Settings to get started.'} />
         {:else if r.name === 'favorites'}
           <Gallery filter={{ view: 'favorites' }} scales={false} empty="No favorites yet" emptyHint="Tap the heart on a photo to keep it here." />
         {:else if r.name === 'videos'}
@@ -157,7 +181,11 @@
           <p class="lead">These originals aren’t on this device any more. Their saved previews are kept so you can still see what they were.</p>
           <Gallery filter={{ view: 'missing' }} scales={false} empty="Every original is here" />
         {:else if r.name === 'search'}
-          <Gallery filter={{ q: r.params.q }} scales={false} empty="Nothing matches" emptyHint="Try a file name, a camera, a lens or a folder." />
+          {#if r.params.q}
+            <Gallery filter={{ q: r.params.q }} scales={false} empty="Nothing matches" emptyHint="Try a file name, a camera, a lens or a folder." />
+          {:else}
+            <Explore />
+          {/if}
         {:else if r.name === 'albums'}
           <Albums id={r.id} />
         {:else if r.name === 'people'}
@@ -173,7 +201,7 @@
           {#if app.status?.lockSet && !app.unlocked}
             <Lock onDone={() => {}} />
           {:else}
-            {#if !app.status?.lockSet}<p class="lead">Hidden items stay out of your library, albums and search. <a href="#/settings">Set a PIN</a> to lock them.</p>{/if}
+            {#if !app.status?.lockSet}<p class="lead">Hidden items stay out of your library, albums and search. <a href="#/settings/privacy">Set a PIN</a> to lock them.</p>{/if}
             <Gallery filter={{ view: 'hidden' }} mode="hidden" scales={false} empty="Nothing hidden" emptyHint="Select photos and choose Hide to keep them out of the way.">
               {#snippet locked()}<Lock onDone={() => {}} />{/snippet}
             </Gallery>
@@ -183,7 +211,9 @@
         {:else if r.name === 'backups'}
           <Backups />
         {:else if r.name === 'settings'}
-          <Settings />
+          <Settings sub={r.id} />
+        {:else if r.name === 'about'}
+          <About />
         {:else}
           <div class="empty"><h3>Page not found</h3><button class="btn" onclick={() => go('library')}>Go to Library</button></div>
         {/if}
@@ -191,7 +221,7 @@
     </main>
 
     <nav class="tabs" aria-label="Main">
-      {#each NAV.filter(([k]) => k !== 'people' || app.status?.aiOn).slice(0, 4) as [k, l, i]}
+      {#each TABS as [k, l, i]}
         <button class:on={r.name === k} onclick={() => navTo(k)}><Icon name={i} /><span>{l}</span></button>
       {/each}
       <button class:on={drawer} onclick={() => (drawer = !drawer)}><Icon name="menu" /><span>More</span></button>
@@ -203,5 +233,6 @@
     {#await app.editor.item.kind === 'video' ? import('./lib/VideoEditor.svelte') : import('./lib/Editor.svelte') then M}<M.default />{/await}
   {/if}
 {/if}
+{#if ready && onboard}<Onboarding onDone={() => { localStorage.setItem('fg-onboarded', '1'); onboarded = true; }} />{/if}
 <Dialog />
 <Toasts />
