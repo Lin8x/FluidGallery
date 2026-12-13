@@ -52,6 +52,9 @@ jobs:
         run: |
           set -o pipefail
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          # Maven Central rate-limits the runners: use Google's mirror of it first.
+          mkdir -p ~/.gradle/init.d
+          cp ../../.github/gradle/mirror.init.gradle ~/.gradle/init.d/
           # The generated Gradle project builds the Rust part with `npm run tauri` from here.
           {
             npm install --no-save --no-audit --no-fund @tauri-apps/cli@2
@@ -60,7 +63,7 @@ jobs:
             python3 ../../scripts/android-prepare.py
             # Gradle fetches its plugins from the network; try once more if that fails.
             build() { npm run tauri -- android build --ci --apk --target aarch64; }
-            build || { echo "Retrying the Android build in 30 seconds…"; sleep 30; build; }
+            build || { echo "Retrying the Android build in 90 seconds…"; sleep 90; build; }
           } 2>&1 | tee "$RUNNER_TEMP/android-build.log"
       - name: Sign
         shell: bash

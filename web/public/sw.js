@@ -1,5 +1,5 @@
 // Offline shell: caches the app itself, never photos or API answers.
-const CACHE = 'fg-shell-v1';
+const CACHE = 'fg-shell-v2';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/icon.svg', '/manifest.webmanifest'])).then(() => self.skipWaiting()));
 });

@@ -33,32 +33,6 @@ fn default_folders(app: &tauri::App) -> Vec<PathBuf> {
     found.into_iter().filter(|d| d.is_dir()).collect()
 }
 
-/// On Android the app asks for access to photos and videos as it opens, so the first scan
-/// usually runs before the answer. Watch the media folders for a few minutes and scan again
-/// as soon as more files become visible.
-#[cfg(target_os = "android")]
-fn rescan_when_access_granted(state: &fluidgallery_server::App) {
-    fn visible() -> usize {
-        ANDROID_MEDIA
-            .iter()
-            .filter_map(|d| std::fs::read_dir(d).ok())
-            .map(|r| r.count())
-            .sum()
-    }
-    let st = state.clone();
-    tauri::async_runtime::spawn(async move {
-        let mut seen = visible();
-        for _ in 0..200 {
-            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-            let now = visible();
-            if now > seen {
-                fluidgallery_server::api::start_scan(&st);
-            }
-            seen = seen.max(now);
-        }
-    });
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -87,11 +61,18 @@ pub fn run() {
                 allowed_host: Some(addr.to_string()),
                 key_login: true,
             })?;
+            // On Android the media folders can look missing until the app may read them, so
+            // a library left without folders gets them on the next start. (Once access is
+            // granted, MainActivity also adds them and scans straight away.)
+            #[cfg(target_os = "android")]
+            if state.lib.folders().map(|f| f.is_empty()).unwrap_or(false) {
+                for d in default_folders(app) {
+                    let _ = state.lib.add_folder(&d.to_string_lossy());
+                }
+            }
             let origin = format!("http://{addr}");
             tauri::async_runtime::spawn(async move {
                 spawn_background(&state);
-                #[cfg(target_os = "android")]
-                rescan_when_access_granted(&state);
                 if let Err(e) = serve(state, listener, std::future::pending()).await {
                     eprintln!("fluidgallery: the library server stopped: {e}");
                 }
