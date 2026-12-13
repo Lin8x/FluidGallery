@@ -22,3 +22,21 @@ export async function revealFile(path) {
   await T.opener.revealItemInDir(path);
   return true;
 }
+
+/**
+ * Android's share sheet. Android's WebView has no Web Share API, so the app adds its own.
+ * `files` is a list of { url, name, mime }, each a file of this library; resolves once the
+ * sheet is open. Returns null outside the Android app.
+ */
+export function androidShare(files) {
+  const bridge = typeof window !== 'undefined' ? window.FluidAndroid : undefined;
+  if (!bridge?.share) return null;
+  return new Promise((resolve, reject) => {
+    const done = (e) => {
+      window.removeEventListener('fg-share', done);
+      e.detail ? reject(new Error(e.detail)) : resolve();
+    };
+    window.addEventListener('fg-share', done);
+    bridge.share(JSON.stringify(files));
+  });
+}

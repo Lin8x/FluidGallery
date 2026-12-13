@@ -2,6 +2,7 @@
 import { api } from './api.js';
 import { app, ask, confirm, errToast, prompt, refresh, toast } from './store.svelte.js';
 import { plural } from './fmt.js';
+import { androidShare } from './desktop.js';
 
 const n = (ids) => plural(ids.length, 'item');
 
@@ -101,15 +102,22 @@ export function download(items, clean = app.settings.strip_on_share !== false) {
 /** Shares through the system share sheet when the browser has one, else downloads. */
 export async function share(items) {
   const clean = app.settings.strip_on_share !== false;
+  const files = items.map((it) => ({ url: api.fileUrl(it.id, clean ? { strip: 1 } : {}), name: it.name, mime: it.mime }));
+  const sheet = androidShare(files);
+  if (sheet) {
+    if (items.some((it) => it.kind === 'video') || items.length > 3) toast(`Getting ${n(items)} ready to share…`);
+    try { await sheet; } catch (e) { errToast(e); }
+    return;
+  }
   if (navigator.canShare && items.length <= 10) {
     try {
-      const files = await Promise.all(items.map(async (it) => {
-        const r = await fetch(api.fileUrl(it.id, clean ? { strip: 1 } : {}));
+      const blobs = await Promise.all(files.map(async (f) => {
+        const r = await fetch(f.url);
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'could not prepare the file');
-        return new File([await r.blob()], it.name, { type: it.mime });
+        return new File([await r.blob()], f.name, { type: f.mime });
       }));
-      if (navigator.canShare({ files })) {
-        await navigator.share({ files });
+      if (navigator.canShare({ files: blobs })) {
+        await navigator.share({ files: blobs });
         return;
       }
     } catch (e) {
