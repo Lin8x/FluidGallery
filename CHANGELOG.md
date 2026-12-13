@@ -13,6 +13,8 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
   empty until the app was opened again, because the first scan ran before the answer.
 - The Camera, Pictures and Movies folders are added again when the library has none.
 - "Allow limited access" on Android 14 and newer works: the chosen photos show up.
+- Share opens Android's share sheet, so photos and videos can be sent to any app. Before,
+  the button did nothing on Android, because Android's built-in browser has no web sharing.
 - Sharing or downloading a video without its location, camera and date details works on
   Android for MP4, MOV and 3GP videos (the kinds phones record). It no longer needs FFmpeg:
   the details are cleared from the file without re-encoding it. Servers and computers without
