@@ -1,0 +1,25 @@
+// Gradle init script for CI: fetch Maven Central artifacts from Google's mirror of it first.
+// Maven Central often answers GitHub's runners with 429 Too Many Requests, which fails the
+// Android build. Applies to every build, buildSrc included; the usual repositories stay as
+// a fallback.
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+def first = { RepositoryHandler repos ->
+    def m = repos.maven { url mirror; name 'MavenCentralMirror' }
+    repos.remove(m)
+    repos.add(0, m)
+}
+
+beforeSettings { settings ->
+    first(settings.pluginManagement.repositories)
+    settings.pluginManagement.repositories.gradlePluginPortal()
+}
+
+settingsEvaluated { settings ->
+    first(settings.dependencyResolutionManagement.repositories)
+}
+
+allprojects {
+    buildscript { first(repositories) }
+    first(repositories)
+}
