@@ -4,7 +4,8 @@ in crates/fg-desktop/gen/android (it's not kept in git):
 
 - access to the phone's photos and videos, asked for when the app opens,
 - plain HTTP to its own library server on 127.0.0.1 (and nowhere else),
-- room for the status and navigation bars.
+- room for the status and navigation bars,
+- installing its own updates (Settings → Updates hands the checked APK to Android's installer).
 
 The files it copies in are in crates/fg-desktop/android. Stops with an error if the
 generated project doesn't look as expected, so a Tauri update can't quietly drop any of it.
@@ -33,11 +34,20 @@ PERMISSIONS = [
     '<uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />',
     '<uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />',
     '<uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />',
+    '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
 ]
-if "READ_MEDIA_IMAGES" not in xml:
+missing = [p for p in PERMISSIONS if p.split('"')[1] not in xml]
+if missing:
     if xml.count("<application") != 1:
         fail("expected one <application> in AndroidManifest.xml")
-    xml = xml.replace("<application", "\n    ".join(PERMISSIONS) + "\n    <application", 1)
+    xml = xml.replace("<application", "\n    ".join(missing) + "\n    <application", 1)
+# The updater shares the downloaded APK with Android's installer through the template's
+# file provider, which serves the cache folder.
+if '${applicationId}.fileprovider' not in xml:
+    fail("the manifest has no ${applicationId}.fileprovider for installing updates")
+paths = main / "res" / "xml" / "file_paths.xml"
+if not paths.is_file() or "<cache-path" not in paths.read_text():
+    fail(f"{paths} doesn't share the cache folder, which installing updates needs")
 if "networkSecurityConfig" not in xml:
     xml = xml.replace(
         "<application",
@@ -58,4 +68,4 @@ if "package io.github.lin8x.fluidgallery" not in activities[0].read_text():
     fail("the generated MainActivity isn't in package io.github.lin8x.fluidgallery")
 shutil.copy(ours / "MainActivity.kt", activities[0])
 
-print("android-prepare: added media access, the loopback HTTP rule and system bar padding")
+print("android-prepare: added media access, the loopback HTTP rule, system bar padding and updates")

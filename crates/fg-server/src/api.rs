@@ -96,6 +96,7 @@ pub fn router(st: App) -> Router {
     api.merge(crate::backups::router())
         .merge(crate::edits::router())
         .merge(crate::links::router())
+        .merge(crate::updates::router())
         .layer(middleware::from_fn_with_state(st.clone(), guard))
         .with_state(st)
 }

@@ -1,6 +1,7 @@
 <script>
   import Icon from '../lib/Icon.svelte';
   import Lock from '../lib/Lock.svelte';
+  import Updates from '../lib/Updates.svelte';
   import { api } from '../lib/api.js';
   import { app, confirm, errToast, loadStatus, prompt, refresh, setSetting, toast } from '../lib/store.svelte.js';
   import { bytes, plural } from '../lib/fmt.js';
@@ -185,5 +186,7 @@
         {#if st.auth && !isDesktop}<div class="row"><span class="grow">Signed in</span><button class="btn sm ghost" onclick={signOut}>Sign out</button></div>{/if}
       </div>
     </section>
+
+    <Updates />
   </div>
 {/if}

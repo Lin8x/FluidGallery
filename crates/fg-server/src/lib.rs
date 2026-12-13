@@ -8,6 +8,8 @@ pub mod auth;
 pub mod backups;
 pub mod edits;
 pub mod links;
+pub mod release_sig;
+pub mod updates;
 pub mod web;
 
 use std::net::SocketAddr;
