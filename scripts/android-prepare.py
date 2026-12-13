@@ -5,7 +5,11 @@ in crates/fg-desktop/gen/android (it's not kept in git):
 - access to the phone's photos and videos, asked for when the app opens,
 - plain HTTP to its own library server on 127.0.0.1 (and nowhere else),
 - room for the status and navigation bars,
-- Android's share sheet for the Share button (a FileProvider for the copies it hands out).
+- installing its own updates (Settings → Updates hands the checked APK to Android's installer),
+- Android's share sheet for the Share button.
+
+Both hand files to other apps through the template's FileProvider, which serves the cache
+folder.
 
 The files it copies in are in crates/fg-desktop/android. Stops with an error if the
 generated project doesn't look as expected, so a Tauri update can't quietly drop any of it.
@@ -34,11 +38,20 @@ PERMISSIONS = [
     '<uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />',
     '<uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />',
     '<uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />',
+    '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
 ]
-if "READ_MEDIA_IMAGES" not in xml:
+missing = [p for p in PERMISSIONS if p.split('"')[1] not in xml]
+if missing:
     if xml.count("<application") != 1:
         fail("expected one <application> in AndroidManifest.xml")
-    xml = xml.replace("<application", "\n    ".join(PERMISSIONS) + "\n    <application", 1)
+    xml = xml.replace("<application", "\n    ".join(missing) + "\n    <application", 1)
+# The updater and the share sheet hand files to other apps through the template's file
+# provider, which serves the cache folder.
+if '${applicationId}.fileprovider' not in xml:
+    fail("the manifest has no ${applicationId}.fileprovider for installing updates and sharing")
+paths = main / "res" / "xml" / "file_paths.xml"
+if not paths.is_file() or "<cache-path" not in paths.read_text():
+    fail(f"{paths} doesn't share the cache folder, which installing updates and sharing need")
 if "networkSecurityConfig" not in xml:
     xml = xml.replace(
         "<application",
@@ -47,25 +60,10 @@ if "networkSecurityConfig" not in xml:
     )
 elif "@xml/network_security_config" not in xml:
     fail("the manifest already names another network security config")
-PROVIDER = """    <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.files"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/share_paths" />
-        </provider>
-    </application>"""
-if "@xml/share_paths" not in xml:
-    if xml.count("</application>") != 1:
-        fail("expected one </application> in AndroidManifest.xml")
-    xml = xml.replace("</application>", PROVIDER, 1)
 manifest.write_text(xml)
 
 (main / "res" / "xml").mkdir(parents=True, exist_ok=True)
-for f in ["network_security_config.xml", "share_paths.xml"]:
-    shutil.copy(ours / f, main / "res" / "xml" / f)
+shutil.copy(ours / "network_security_config.xml", main / "res" / "xml" / "network_security_config.xml")
 
 activities = list((main / "java").rglob("MainActivity.kt"))
 if len(activities) != 1:
@@ -74,4 +72,4 @@ if "package io.github.lin8x.fluidgallery" not in activities[0].read_text():
     fail("the generated MainActivity isn't in package io.github.lin8x.fluidgallery")
 shutil.copy(ours / "MainActivity.kt", activities[0])
 
-print("android-prepare: added media access, the loopback HTTP rule, system bar padding and sharing")
+print("android-prepare: added media access, the loopback HTTP rule, system bar padding, sharing and updates")

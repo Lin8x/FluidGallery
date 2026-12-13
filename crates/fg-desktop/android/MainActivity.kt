@@ -5,16 +5,18 @@ import android.Manifest
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -62,6 +64,7 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     this.webView = webView
+    webView.addJavascriptInterface(Updates(), "FluidGalleryAndroid")
     webView.addJavascriptInterface(Sharer(), "FluidAndroid")
     if (scanWhenReady) rescan()
   }
@@ -71,6 +74,80 @@ class MainActivity : TauriActivity() {
     val access = hasAccess()
     if (access && !hadAccess) rescan()
     hadAccess = access
+    // Back from "Install unknown apps" with installs now allowed: carry on with the update.
+    val apk = pendingUpdate
+    if (apk != null && mayInstall()) {
+      pendingUpdate = null
+      openInstaller(apk)
+    }
+  }
+
+  // Settings → Updates (web/src/lib/Updates.svelte). The library server downloads the new
+  // APK and checks it against the release's signed checksums; this hands it to Android's
+  // installer, which shows what's being installed and asks first. Android only installs it
+  // over this app when it's signed with the same key.
+  private var pendingUpdate: File? = null
+
+  private fun mayInstall() =
+    Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()
+
+  private fun openInstaller(apk: File) {
+    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apk)
+    startActivity(
+      Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, "application/vnd.android.package-archive")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+  }
+
+  inner class Updates {
+    /** The app store this copy came from, when one keeps it up to date; empty otherwise. */
+    @JavascriptInterface
+    fun store(): String {
+      val installer = try { installerOf() } catch (e: Exception) { null }
+      return STORES[installer] ?: ""
+    }
+
+    @Suppress("DEPRECATION")
+    private fun installerOf(): String? =
+      if (Build.VERSION.SDK_INT >= 30) packageManager.getInstallSourceInfo(packageName).installingPackageName
+      else packageManager.getInstallerPackageName(packageName)
+
+    /**
+     * Opens Android's installer for the checked APK at [path] (in this app's own storage).
+     * Returns "" when the installer (or the setting that allows it) opened, or what went wrong.
+     */
+    @JavascriptInterface
+    fun install(path: String): String {
+      return try {
+        val file = File(path).canonicalFile
+        val own = File(applicationInfo.dataDir).canonicalPath + File.separator
+        if (!file.path.startsWith(own) || !file.isFile) return "The update file is missing. Try again."
+        val update = packageManager.getPackageArchiveInfo(file.path, 0)
+          ?: return "The download isn't an Android app. Try again."
+        val current = packageManager.getPackageInfo(packageName, 0)
+        if (update.packageName != packageName) return "The download isn't FluidGallery."
+        if (PackageInfoCompat.getLongVersionCode(update) <= PackageInfoCompat.getLongVersionCode(current)) {
+          return "You already have this version."
+        }
+        // The installer reads it through the app's file provider, which shares the cache folder.
+        val dir = File(cacheDir, "updates").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val apk = File(dir, "FluidGallery-${update.versionName}.apk")
+        file.copyTo(apk, overwrite = true)
+        file.delete()
+        runOnUiThread {
+          if (mayInstall()) openInstaller(apk)
+          else {
+            pendingUpdate = apk
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+          }
+        }
+        ""
+      } catch (e: Exception) {
+        "Couldn't open Android's installer: ${e.message}"
+      }
+    }
   }
 
   private fun wanted(): List<String> {
@@ -175,7 +252,7 @@ class MainActivity : TauriActivity() {
 
   private fun openShareSheet(files: List<Pair<File, String>>) {
     if (files.isEmpty()) return
-    val uris = ArrayList<Uri>(files.map { FileProvider.getUriForFile(this, "$packageName.files", it.first) })
+    val uris = ArrayList<Uri>(files.map { FileProvider.getUriForFile(this, "$packageName.fileprovider", it.first) })
     val types = files.map { it.second }.distinct()
     val type = when {
       types.size == 1 -> types[0]
@@ -195,6 +272,20 @@ class MainActivity : TauriActivity() {
   }
 
   companion object {
+    // Stores that keep their apps up to date themselves (FluidMessages' list).
+    private val STORES = mapOf(
+      "com.android.vending" to "Google Play",
+      "org.fdroid.fdroid" to "F-Droid",
+      "org.fdroid.basic" to "F-Droid",
+      "com.looker.droidify" to "Droid-ify",
+      "com.machiav3lli.fdroid" to "Neo Store",
+      "com.aurora.store" to "Aurora Store",
+      "dev.imranr.obtainium" to "Obtainium",
+      "dev.imranr.obtainium.fdroid" to "Obtainium",
+      "com.sec.android.app.samsungapps" to "Galaxy Store",
+      "com.huawei.appmarket" to "AppGallery",
+    )
+
     // Runs in the library page, which is signed in to the app's own server.
     private const val RESCAN_JS = """
       (async () => {

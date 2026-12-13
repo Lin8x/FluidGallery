@@ -14,6 +14,7 @@
   import People from './views/People.svelte';
   import { api, setUnauthorizedHandler } from './lib/api.js';
   import { app, go, loadSettings, loadStatus } from './lib/store.svelte.js';
+  import { autoCheck } from './lib/updates.svelte.js';
   import { plural } from './lib/fmt.js';
 
   let ready = $state(false);
@@ -29,6 +30,13 @@
     if (app.status?.signedIn) await loadSettings();
     ready = true;
   })();
+
+  // Once a day while open, look for a new version (Settings → Updates).
+  $effect(() => {
+    if (!ready || !app.status?.signedIn) return;
+    const t = setTimeout(autoCheck, 5000);
+    return () => clearTimeout(t);
+  });
 
   // Keep status fresh while scanning.
   $effect(() => {

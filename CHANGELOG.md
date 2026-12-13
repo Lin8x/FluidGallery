@@ -6,6 +6,11 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
 
 - New app icon: a moon over blue and teal waves on a night sky, in the iOS rounded-square style,
   for Windows, Linux, Android and the web app.
+- In-app updates in Settings → Updates, like FluidMessages: a daily check while the app is open
+  (can be turned off), Check for updates, and Update now. Windows, the AppImage, the .deb, Android
+  and the Linux server update themselves; Docker and the Windows server get the command or the
+  download. Every update is checked against the release's signed checksums before it installs.
+  See [docs/updates.md](docs/updates.md).
 - Backups can go to storage services, not only folders: S3 and S3-compatible storage (Amazon S3,
   Backblaze B2, Cloudflare R2, Wasabi, MinIO), Nextcloud and other WebDAV servers, and through
   rclone Google Drive, OneDrive, Dropbox, Box, pCloud, iCloud Drive, Proton Drive, SFTP, SMB and

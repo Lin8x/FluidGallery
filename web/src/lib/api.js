@@ -117,6 +117,10 @@ export const api = {
   revertEdit: (id) => req('POST', `/api/items/${id}/revert`),
   cutVideo: (id, b) => req('POST', `/api/items/${id}/cut`, b),
 
+  update: (check = false) => req('GET', '/api/update' + (check ? '?check=1' : '')),
+  startUpdate: (version) => req('POST', '/api/update', { version }),
+  updateProgress: () => req('GET', '/api/update/progress'),
+
   thumbUrl: (id, s = 320, v) => `/api/items/${id}/thumb?s=${s}` + (v ? `&v=${String(v).slice(0, 8)}` : ''),
   fileUrl: (id, o = {}) => `/api/items/${id}/file` + qs(o),
   putThumb: async (id, blob) => {

@@ -39,6 +39,8 @@ clickable mockup in [`mockups/gallery/`](mockups/gallery/).
 - **People and background removal** (optional, off until you turn it on): faces are found and
   grouped by person, and the editor can remove, recolor or blur a photo's background. It all
   runs on your device after a one-time 42 MB model download. See [docs/ai.md](docs/ai.md).
+- **Updates from the app**: Settings → Updates checks GitHub once a day (or when you ask) and
+  installs the new version after checking its signature. See [docs/updates.md](docs/updates.md).
 - Light and dark themes, accent colour, phone and desktop layouts, installable as a PWA.
 
 ## Run it
