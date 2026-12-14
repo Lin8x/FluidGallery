@@ -71,6 +71,7 @@ export const api = {
   mergeAlbums: (into, from) => req('POST', '/api/albums/merge', { into, from }),
 
   folders: () => req('GET', '/api/folders'),
+  detectFolders: () => req('GET', '/api/folders/detect'),
   addFolder: (path) => req('POST', '/api/folders', { path }),
   removeFolder: (path) => req('DELETE', '/api/folders', { path }),
   scan: () => req('POST', '/api/scan'),

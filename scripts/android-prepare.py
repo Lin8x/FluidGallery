@@ -2,7 +2,8 @@
 """Adds what FluidGallery needs to the Android project that `tauri android init` generates
 in crates/fg-desktop/gen/android (it's not kept in git):
 
-- access to the phone's photos and videos, asked for when the app opens,
+- access to the phone's photos and videos, asked for when the app opens, and to all files
+  (Android 11 and later), asked for in the welcome tour and Settings,
 - plain HTTP to its own library server on 127.0.0.1 (and nowhere else),
 - room for the status and navigation bars,
 - installing its own updates (Settings → Updates hands the checked APK to Android's installer),
@@ -39,6 +40,9 @@ PERMISSIONS = [
     '<uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />',
     '<uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />',
     '<uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />',
+    # "All files access": reading library folders by path, including files Android's media
+    # index leaves out. Asked for in the welcome tour and Settings, never required.
+    '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />',
     '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
 ]
 missing = [p for p in PERMISSIONS if p.split('"')[1] not in xml]

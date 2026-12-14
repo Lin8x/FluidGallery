@@ -113,6 +113,11 @@ fn parse_config() -> Result<Config, String> {
         } else {
             fluidgallery_server::home_media_folders()
         },
+        find_folders: if std::path::Path::new("/.dockerenv").exists() {
+            fluidgallery_server::folders::Finder::None
+        } else {
+            fluidgallery_server::folders::Finder::Home
+        },
     })
 }
 

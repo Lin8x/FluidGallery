@@ -6,25 +6,24 @@
 //! made fresh at every launch, so other programs and web pages on this device can't use it.
 //! Closing the window quits the app: nothing keeps running in the background.
 
-use fluidgallery_server::{auth, home_media_folders, open, serve, spawn_background, Config};
+use fluidgallery_server::{
+    auth, folders, home_media_folders, open, serve, spawn_background, Config,
+};
 use std::path::PathBuf;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
-/// Where Android keeps the photos and videos people take and save.
-#[cfg(target_os = "android")]
-const ANDROID_MEDIA: [&str; 3] = [
-    "/storage/emulated/0/DCIM",
-    "/storage/emulated/0/Pictures",
-    "/storage/emulated/0/Movies",
-];
-
-/// The folders a library starts with: the usual Pictures and Videos folders (and OneDrive
-/// Pictures on Windows). They show in Settings, where any of them can be removed.
+/// The folders a library starts with: on Android every folder found with photos or videos
+/// in it (Camera, Screenshots, WhatsApp Images…), elsewhere the usual Pictures and Videos
+/// folders (and OneDrive Pictures on Windows). They show in Settings, where any of them can
+/// be removed.
 fn default_folders(app: &tauri::App) -> Vec<PathBuf> {
     #[cfg(target_os = "android")]
     let found: Vec<PathBuf> = {
         let _ = app;
-        ANDROID_MEDIA.iter().map(PathBuf::from).collect()
+        folders::find(folders::Finder::Android)
+            .into_iter()
+            .map(|f| PathBuf::from(f.path))
+            .collect()
     };
     #[cfg(not(target_os = "android"))]
     let found: Vec<PathBuf> = {
@@ -65,6 +64,11 @@ pub fn run() {
                 // tried again at each start until they're added. (Once access is granted,
                 // MainActivity also adds them and scans straight away.)
                 default_folders: default_folders(app),
+                find_folders: if cfg!(target_os = "android") {
+                    folders::Finder::Android
+                } else {
+                    folders::Finder::Home
+                },
             })?;
             let origin = format!("http://{addr}");
             tauri::async_runtime::spawn(async move {
