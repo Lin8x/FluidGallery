@@ -482,7 +482,16 @@ impl Library {
             data.to_vec()
         };
         std::fs::write(&dest, &out)?;
-        self.index_path(&dest)
+        let nid = self.index_path(&dest)?;
+        // Formats that can't carry the date (PNG, WebP, TIFF, AVIF) still sit beside the
+        // original in the timeline, unless every detail was removed.
+        if details != Details::None {
+            self.db().execute(
+                "UPDATE items SET taken=? WHERE id=? AND (taken IS NULL OR taken>=?)",
+                rusqlite::params![it.taken, nid, crate::now() - 120],
+            )?;
+        }
+        Ok(nid)
     }
 
     /// Puts the original back and forgets the edit.

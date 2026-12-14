@@ -41,7 +41,7 @@ addEventListener('hashchange', () => {
 export function toast(text, opt = {}) {
   const t = { id: Math.random(), text, action: opt.action, onAction: opt.onAction, kind: opt.kind || '' };
   app.toasts = [...app.toasts.slice(-2), t];
-  setTimeout(() => (app.toasts = app.toasts.filter((x) => x !== t)), opt.ms || 4200);
+  setTimeout(() => (app.toasts = app.toasts.filter((x) => x.id !== t.id)), opt.ms || 4200);
 }
 
 export function errToast(e) {

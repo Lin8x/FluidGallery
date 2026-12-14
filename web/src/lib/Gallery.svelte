@@ -64,7 +64,11 @@
     const my = token;
     try {
       const r = await api.items({ ...f, limit: PAGE, offset: items.length });
-      if (my === token) items = [...items, ...r.items];
+      if (my === token) {
+        // Items added since the first page shift the pages; skip any already shown.
+        const seen = new Set(items.map((x) => x.id));
+        items = [...items, ...r.items.filter((x) => !seen.has(x.id))];
+      }
     } catch (e) { errToast(e); }
     loading = false;
   }
@@ -79,10 +83,16 @@
   const groups = $derived.by(() => {
     if (mode === 'trash') return [{ key: '', items }];
     const out = [];
+    const used = new Map();
     let cur = null;
     for (const it of items) {
       const [k, l] = groupKey(scale, it.taken);
-      if (!cur || cur.key !== k) out.push((cur = { key: k, label: l, y: new Date(it.taken * 1000).getUTCFullYear(), items: [] }));
+      if (!cur || cur.base !== k) {
+        // A date can show up again when an item was just added out of order; keep keys unique.
+        const n = (used.get(k) || 0) + 1;
+        used.set(k, n);
+        out.push((cur = { key: n > 1 ? `${k}#${n}` : k, base: k, label: l, y: new Date(it.taken * 1000).getUTCFullYear(), items: [] }));
+      }
       cur.items.push(it);
     }
     return out;

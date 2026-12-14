@@ -19,6 +19,10 @@ Phase 3 of building every mockup feature into the app: the editors.
   contrast and saturation, crop to 1:1, 9:16, 16:9, 4:5, 4:3 or free, stabilize, slow zoom,
   captions with timing, a music track with its own volume, mute, and timeline zoom.
 - **Video export**: MP4, MOV, WebM or GIF at the original size, 4K, 1080p, 720p or 480p.
+- **Fixes**: messages at the bottom of the screen now go away on their own instead of
+  staying until three more arrived; copies saved in PNG, WebP, TIFF or AVIF sit next to
+  the original in the timeline; scrolling no longer shows a photo twice when one was just
+  added.
 
 ## [0.5.0] - 2026-12-14
 

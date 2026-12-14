@@ -448,3 +448,4 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
 .editor .modal .btn{background:var(--bg2);color:var(--ink)}.editor .modal .btn.pri{background:var(--acc);color:#fff}
 .editor .modal .chips button{background:var(--bg2);color:var(--ink)}.editor .modal .chips button.on{background:var(--acc);color:#fff}
 .editor .modal .hint{color:var(--ink2)}
+.fmts button,.savemode button{color:var(--ink)}
