@@ -127,8 +127,10 @@ class MainActivity : TauriActivity() {
           ?: return "The download isn't an Android app. Try again."
         val current = packageManager.getPackageInfo(packageName, 0)
         if (update.packageName != packageName) return "The download isn't FluidGallery."
-        if (PackageInfoCompat.getLongVersionCode(update) <= PackageInfoCompat.getLongVersionCode(current)) {
-          return "You already have this version."
+        // The server already made sure the release is newer than this app. Only refuse what
+        // Android would refuse: an older build. (Up to 0.3.1 every APK said version code 1.)
+        if (PackageInfoCompat.getLongVersionCode(update) < PackageInfoCompat.getLongVersionCode(current)) {
+          return "This download is older than the installed app."
         }
         // The installer reads it through the app's file provider, which shares the cache folder.
         val dir = File(cacheDir, "updates").apply { mkdirs() }

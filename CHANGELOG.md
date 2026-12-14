@@ -2,6 +2,15 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Android
+
+- In-app updates install. Every Android build up to 0.3.1 said it was version 1.0 (code 1),
+  so Settings → Updates answered "You already have this version". The APK now carries the
+  release's version, the build checks it, and the app only refuses an older download.
+  Copies on 0.3.1 or older update in-app to the next release.
+
 ## [0.3.1] - 2026-12-13
 
 - Your photos show up without picking folders. A library with no folders starts with the

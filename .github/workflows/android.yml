@@ -61,8 +61,12 @@ jobs:
             npm run tauri -- android init --ci --skip-targets-install
             npm run tauri -- icon icons/icon.png
             python3 ../../scripts/android-prepare.py
+            # tauri.conf.json has no version (the desktop builds take Cargo's), and without one
+            # every APK would be version 1.0, code 1: Android couldn't tell releases apart and
+            # in-app updates would think you already have the newest. Give it VERSION.
+            version="{\"version\":\"$(cat ../../VERSION)\"}"
             # Gradle fetches its plugins from the network; try once more if that fails.
-            build() { npm run tauri -- android build --ci --apk --target aarch64; }
+            build() { npm run tauri -- android build --ci --apk --target aarch64 --config "$version"; }
             build || { echo "Retrying the Android build in 90 seconds…"; sleep 90; build; }
           } 2>&1 | tee "$RUNNER_TEMP/android-build.log"
       - name: Sign
@@ -96,6 +100,15 @@ jobs:
           "$tools/apksigner" sign --ks "$ks" --ks-pass env:KEYSTORE_PASSWORD --ks-key-alias fluidgallery \
             --out "out/$name" aligned.apk
           "$tools/apksigner" verify --print-certs "out/$name"
+          # The APK must carry this release's version, or updates can't install over it.
+          IFS=. read -r major minor patch <<< "$v"
+          code=$((major * 1000000 + minor * 1000 + patch))
+          badging=$("$tools/aapt2" dump badging "out/$name" | head -n 1)
+          echo "$badging"
+          if ! grep -q "versionCode='$code' versionName='$v'" <<< "$badging"; then
+            echo "::error::The APK isn't version $v (code $code): $badging"
+            exit 1
+          fi
           rm -f "$ks"
           ls -l out
       - name: Show why the build failed
