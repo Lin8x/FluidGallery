@@ -6,9 +6,10 @@ in crates/fg-desktop/gen/android (it's not kept in git):
 - plain HTTP to its own library server on 127.0.0.1 (and nowhere else),
 - room for the status and navigation bars,
 - installing its own updates (Settings → Updates hands the checked APK to Android's installer),
-- Android's share sheet for the Share button.
+- Android's share sheet for the Share button,
+- Android's folder picker for adding library folders.
 
-Both hand files to other apps through the template's FileProvider, which serves the cache
+Updates and sharing hand files to other apps through the template's FileProvider, which serves the cache
 folder.
 
 The files it copies in are in crates/fg-desktop/android. Stops with an error if the
