@@ -82,8 +82,13 @@
           const d = await api.item(id);
           if (copy) {
             video?.pause();
-            v.items.splice(at, 0, d.item);
-            index = at;
+            // The library may already have reloaded with the new copy in it.
+            const have = v.items.findIndex((x) => x.id === d.item.id);
+            if (have >= 0) index = have;
+            else {
+              v.items.splice(at, 0, d.item);
+              index = at;
+            }
           } else v.items[at] = d.item;
           details = null;
         } catch (e) { errToast(e); }

@@ -6,7 +6,7 @@
   {#each app.toasts as t (t.id)}
     <div class="toast {t.kind}">
       <span>{t.text}</span>
-      {#if t.action}<button onclick={() => { t.onAction?.(); app.toasts = app.toasts.filter((x) => x !== t); }}>{t.action}</button>{/if}
+      {#if t.action}<button onclick={() => { t.onAction?.(); app.toasts = app.toasts.filter((x) => x.id !== t.id); }}>{t.action}</button>{/if}
     </div>
   {/each}
 </div>

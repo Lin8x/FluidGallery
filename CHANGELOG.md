@@ -2,6 +2,28 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.6.0] - 2026-12-14
+
+Phase 3 of building every mockup feature into the app: the editors.
+
+- **Photo editor layers**: every drawing, text, hidden part and added photo is a layer you
+  can reorder, hide, fade or delete. Add another photo as a layer.
+- **Select tools**: rectangle, ellipse, lasso, magic wand, sky and subject, Select all and
+  Invert. Erase, fill, blur, pixelate, make black and white, brighten or darken a selection.
+- **Brushes and shapes**: pen, pencil, marker, highlighter, spray, calligraphy, neon, chalk
+  and eraser; filled or outlined arrows, lines, boxes and circles; fill bucket; eyedropper.
+- **Effects**: blur, glow, tilt-shift, motion blur, pixelate, light leak and duotone.
+- **Save dialog**: replace or save a copy with its own name; JPEG, WebP, PNG, TIFF or AVIF
+  (with FFmpeg); quality; size; keep all details, all but location, or none; watermark.
+- **Video editor**: speed from 0.25× to 4× (sound keeps its pitch), filters, brightness,
+  contrast and saturation, crop to 1:1, 9:16, 16:9, 4:5, 4:3 or free, stabilize, slow zoom,
+  captions with timing, a music track with its own volume, mute, and timeline zoom.
+- **Video export**: MP4, MOV, WebM or GIF at the original size, 4K, 1080p, 720p or 480p.
+- **Fixes**: messages at the bottom of the screen now go away on their own instead of
+  staying until three more arrived; copies saved in PNG, WebP, TIFF or AVIF sit next to
+  the original in the timeline; scrolling no longer shows a photo twice when one was just
+  added.
+
 ## [0.5.0] - 2026-12-14
 
 Phase 2 of building every mockup feature into the app.
