@@ -54,6 +54,7 @@ export const P = {photos:'<rect x="3" y="3" width="18" height="18" rx="4"/><circ
  link:'<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
  move:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M10 13h6M13 10l3 3-3 3"/>',
  db:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+ music:'<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
  speed:'<path d="M12 14l4-4"/><path d="M3.5 18a9 9 0 1 1 17 0"/>',
  skipb:'<path d="M18 6v12L9 12ZM6 6v12"/>',skipf:'<path d="M6 6v12l9-6ZM18 6v12"/>',
  fb:'<path d="M15 6v12l-7-6Z" fill="currentColor"/><path d="M18 6v12"/>',ff:'<path d="M9 6v12l7-6Z" fill="currentColor"/><path d="M6 6v12"/>',

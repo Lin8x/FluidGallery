@@ -70,11 +70,11 @@ each phase. ✅ built · 🟡 partly · ❌ not yet.
 | Feature | State | Notes |
 | --- | --- | --- |
 | Photo: adjust, filters, crop/straighten, resize, text, draw, hide parts, background | ✅ | |
-| Photo: layers, select (box, ellipse, lasso, wand, subject, sky), 9 brushes, shapes, fill, eyedropper, effects | ❌ | Phase 3 |
-| Photo: Save dialog with formats (HEIC, AVIF, WebP, JXL, PNG, TIFF), quality, size, watermark | 🟡 | Phase 3 |
-| Photo: undo/redo, hold to compare | 🟡 | Phase 3 |
+| Photo: layers, select (box, ellipse, lasso, wand, subject, sky), 9 brushes, shapes, fill, eyedropper, effects | ✅ | 0.6.0 |
+| Photo: Save dialog with formats, quality, size, details, watermark, file name | ✅ | 0.6.0: JPEG, WebP, PNG, TIFF, AVIF. HEIC and JPEG XL aren't offered: no encoder ships with the app |
+| Photo: undo/redo, hold to compare | ✅ | |
 | Video: trim, cut out, split, lossless or exact | ✅ | |
-| Video: speed, text, music track, filters, crop, stabilize, zoom, timeline zoom, export formats | ❌ | Phase 3 |
+| Video: speed, text, music track, filters, crop, stabilize, zoom, timeline zoom, export formats | ✅ | 0.6.0: MP4, MOV, WebM, GIF |
 
 ## Settings and app
 | Feature | State | Notes |
@@ -94,7 +94,7 @@ each phase. ✅ built · 🟡 partly · ❌ not yet.
    offline mode, guest view, reset/export/import settings, larger text and reduce motion,
    command palette and shortcuts.
 2. ✅ **Locks** (0.5.0): app lock, decoy PIN and library, panic PIN, leak check.
-3. **Editors**: the full photo editor toolset and save dialog; video editor tools and export.
+3. ✅ **Editors** (0.6.0): the full photo editor toolset and save dialog; video editor tools and export.
 4. **Smarts and tools**: things and pets, similar and blurry, metadata explorer and rules,
    converter, live photos and stacks, search by everything, map in details.
 5. **Backup and devices at scale**: managers, auto free up space, thumbnail symbols, QR and

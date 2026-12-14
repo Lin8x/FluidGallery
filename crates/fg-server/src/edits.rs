@@ -18,6 +18,7 @@ pub fn router() -> Router<App> {
         .route("/api/items/{id}/edit", post(save))
         .route("/api/items/{id}/revert", post(revert))
         .route("/api/items/{id}/cut", post(cut))
+        .route("/api/edits/upload", post(upload))
         .layer(DefaultBodyLimit::max(512 * 1024 * 1024))
 }
 
@@ -109,6 +110,27 @@ struct CutBody {
     split: bool,
     #[serde(default)]
     exact: bool,
+    /// Speed, crop, color, text, music and export format.
+    #[serde(default)]
+    look: fg_core::video::Look,
+}
+
+#[derive(Deserialize)]
+struct UploadQ {
+    /// "overlay" (the text layer, PNG) or "music".
+    kind: String,
+}
+
+/// Keeps a text layer or music track for the next video save and answers its token.
+async fn upload(State(st): State<App>, Query(q): Query<UploadQ>, body: Bytes) -> R<Json<Value>> {
+    if body.is_empty() || body.len() > 200 * 1024 * 1024 {
+        return Err(bad("that file is empty or too large"));
+    }
+    let st2 = st.clone();
+    let token = tokio::task::spawn_blocking(move || st2.lib.stage_upload(&q.kind, &body))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    Ok(Json(json!({ "token": token })))
 }
 
 /// Keeps parts of a video as a new video (or one per part).
@@ -123,7 +145,7 @@ async fn cut(
     let ids = tokio::task::spawn_blocking(move || {
         let dir = st2.cfg.read_only.then(|| st2.lib.data_dir().join("edited"));
         st2.lib
-            .cut_video(id, &b.parts, b.split, b.exact, dir.as_deref())
+            .edit_video(id, &b.parts, b.split, b.exact, dir.as_deref(), &b.look)
     })
     .await
     .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;

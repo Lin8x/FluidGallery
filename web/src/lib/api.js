@@ -137,6 +137,12 @@ export const api = {
   },
   revertEdit: (id) => req('POST', `/api/items/${id}/revert`),
   cutVideo: (id, b) => req('POST', `/api/items/${id}/cut`, b),
+  editUpload: async (kind, blob) => {
+    const r = await fetch('/api/edits/upload' + qs({ kind }), { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/octet-stream' }, body: blob });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new ApiError(r.status, d.error || r.statusText, d);
+    return d;
+  },
 
   update: (check = false) => req('GET', '/api/update' + (check ? '?check=1' : '')),
   startUpdate: (version) => req('POST', '/api/update', { version }),
