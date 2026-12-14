@@ -166,6 +166,9 @@ impl Target {
     /// Opens the store. For rclone this starts `rclone serve webdav`; it stops when the store
     /// is dropped.
     pub fn open(&self) -> Result<Box<dyn Store>> {
+        if !self.is_folder() && crate::offline() {
+            return Err(Error::Invalid(crate::OFFLINE_MSG.into()));
+        }
         match self.kind.as_str() {
             "s3" => Ok(Box::new(S3::new(self)?)),
             "webdav" => Ok(Box::new(WebDav::new(

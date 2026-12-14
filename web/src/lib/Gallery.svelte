@@ -6,7 +6,7 @@
   import Tile from './Tile.svelte';
   import Memories from './Memories.svelte';
   import { api } from './api.js';
-  import { app, clearSel, errToast, setScale } from './store.svelte.js';
+  import { app, clearSel, errToast, setScale, toast } from './store.svelte.js';
   import { SCALES, COARSE, bytes, groupKey, plural } from './fmt.js';
   import * as act from './actions.js';
 
@@ -136,6 +136,13 @@
     app.selecting = s.size > 0;
   }
   const selItems = $derived(items.filter((x) => app.sel.has(x.id)));
+  function guestView() {
+    const list = selItems.filter((x) => !x.missing);
+    if (!list.length) return;
+    clearSel();
+    app.viewer = { items: list, index: 0, mode: 'guest' };
+    toast(app.status?.lockSet ? 'Guest view: swiping can’t leave these. Your PIN unlocks it.' : 'Guest view. Set a PIN in Settings › Privacy so leaving needs it.');
+  }
   const selBytes = $derived(selItems.reduce((a, x) => a + (x.size || 0), 0));
   const ids = $derived([...app.sel]);
   const allFav = $derived(selItems.length > 0 && selItems.every((x) => x.fav));
@@ -229,7 +236,9 @@
         <button onclick={() => run(act.addToAlbum(ids))}><Icon name="album" />Album</button>
         <button onclick={() => run(act.favorite(ids, !allFav))}><Icon name="heart" />{allFav ? 'Unfavorite' : 'Favorite'}</button>
         <button onclick={() => act.download(selItems)}><Icon name="download" />Download</button>
+        {#if mode !== 'hidden'}<button onclick={guestView} title="Hand your device over showing only these"><Icon name="eye" />Show only these</button>{/if}
         {#if mode === 'album'}<button onclick={() => run(act.removeFromAlbum(filter.album, ids))}><Icon name="x" />Remove</button>{/if}
+        {#if filter.person}<button onclick={() => run(act.notPerson(filter.person, ids))}><Icon name="x" />Not this person</button>{/if}
         {#if mode === 'hidden'}
           <button onclick={() => run(act.hide(ids, false))}><Icon name="eye" />Unhide</button>
         {:else}

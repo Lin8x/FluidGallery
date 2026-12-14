@@ -313,6 +313,7 @@ fn agent(redirects: u32) -> ureq::Agent {
 }
 
 fn get_small(url: &str, limit: u64) -> Result<Vec<u8>, String> {
+    crate::net_check()?;
     let mut r = agent(5)
         .get(url)
         .header(
@@ -370,6 +371,7 @@ pub fn parse_sums(text: &str) -> Vec<(String, String)> {
 
 /// Downloads `url` into `to`, reporting progress, and checks it against `sha256`.
 fn download(url: &str, to: &Path, sha256: &str, size_hint: Option<u64>) -> Result<(), String> {
+    crate::net_check()?;
     let mut r = agent(5)
         .get(url)
         .call()

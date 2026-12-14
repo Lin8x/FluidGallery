@@ -378,6 +378,12 @@ impl Library {
         Ok(())
     }
 
+    pub fn remove_setting(&self, key: &str) -> Result<()> {
+        self.db()
+            .execute("DELETE FROM settings WHERE key=?", [key])?;
+        Ok(())
+    }
+
     pub fn settings(&self) -> Result<serde_json::Map<String, serde_json::Value>> {
         let db = self.db();
         let mut st = db.prepare("SELECT key,value FROM settings")?;

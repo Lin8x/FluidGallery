@@ -1,7 +1,7 @@
 use rusqlite::Connection;
 use std::path::Path;
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 /// Faces and people (see `ai`). Kept even when built without AI, so the catalog is the same.
 const FACES_SCHEMA: &str = r#"
@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS people (
   id      INTEGER PRIMARY KEY,
   name    TEXT,
   cover   INTEGER,             -- a face id
-  created INTEGER NOT NULL
+  created INTEGER NOT NULL,
+  hidden  INTEGER NOT NULL DEFAULT 0 -- left out of People (their photos stay)
 );
 CREATE TABLE IF NOT EXISTS faces (
   id     INTEGER PRIMARY KEY,
@@ -91,8 +92,23 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(FACES_SCHEMA)?;
     crate::sync::init(conn)?;
     let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    // Version 3: people can be hidden.
+    add_column(conn, "people", "hidden", "INTEGER NOT NULL DEFAULT 0")?;
     if v < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION}"))?;
+    }
+    Ok(())
+}
+
+/// Adds a column to a table made by an older version, if it isn't there yet.
+fn add_column(conn: &Connection, table: &str, col: &str, def: &str) -> rusqlite::Result<()> {
+    let has: bool = conn
+        .prepare(&format!("PRAGMA table_info({table})"))?
+        .query_map([], |r| r.get::<_, String>(1))?
+        .filter_map(|c| c.ok())
+        .any(|c| c == col);
+    if !has {
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {def}"))?;
     }
     Ok(())
 }

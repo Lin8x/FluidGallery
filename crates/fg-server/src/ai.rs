@@ -42,7 +42,12 @@ pub fn router() -> Router<App> {
         .route("/api/ai", get(status).post(switch))
         .route("/api/people", get(people))
         .route("/api/people/merge", post(merge))
-        .route("/api/people/{id}", get(person).patch(patch_person))
+        .route("/api/people/hidden", get(hidden_people))
+        .route(
+            "/api/people/{id}",
+            get(person).patch(patch_person).delete(remove_person),
+        )
+        .route("/api/people/{id}/not", post(not_person))
         .route("/api/faces/{id}/thumb", get(face_thumb))
         .route("/api/faces/{id}/unassign", post(unassign))
         .route("/api/items/{id}/faces", get(item_faces))
@@ -112,6 +117,7 @@ async fn prepare(st: &App) {
 
 #[allow(deprecated)]
 fn download(m: &ai::ModelFile, got: &AtomicU64) -> Result<Vec<u8>, String> {
+    crate::net_check()?;
     let tls = ureq::tls::TlsConfig::builder()
         .provider(ureq::tls::TlsProvider::Rustls)
         .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
@@ -313,6 +319,42 @@ async fn people(State(st): State<App>) -> R<Json<Value>> {
     Ok(Json(json!(v)))
 }
 
+async fn hidden_people(State(st): State<App>) -> R<Json<Value>> {
+    need_on(&st)?;
+    let st2 = st.clone();
+    let v = tokio::task::spawn_blocking(move || st2.lib.hidden_people())
+        .await
+        .map_err(internal)??;
+    Ok(Json(json!(v)))
+}
+
+async fn remove_person(State(st): State<App>, Path(id): Path<i64>) -> R<Json<Value>> {
+    need_on(&st)?;
+    let st2 = st.clone();
+    tokio::task::spawn_blocking(move || st2.lib.remove_person(id))
+        .await
+        .map_err(internal)??;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct NotPerson {
+    items: Vec<i64>,
+}
+
+async fn not_person(
+    State(st): State<App>,
+    Path(id): Path<i64>,
+    Json(b): Json<NotPerson>,
+) -> R<Json<Value>> {
+    need_on(&st)?;
+    let st2 = st.clone();
+    let n = tokio::task::spawn_blocking(move || st2.lib.remove_from_person(id, &b.items))
+        .await
+        .map_err(internal)??;
+    Ok(Json(json!({ "removed": n })))
+}
+
 async fn person(State(st): State<App>, Path(id): Path<i64>) -> R<Json<Value>> {
     need_on(&st)?;
     let st2 = st.clone();
@@ -328,6 +370,7 @@ struct PersonPatch {
     #[serde(default, deserialize_with = "some")]
     name: Option<Option<String>>,
     cover: Option<i64>,
+    hidden: Option<bool>,
 }
 
 fn some<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
@@ -352,6 +395,9 @@ async fn patch_person(
         }
         if let Some(c) = b.cover {
             st2.lib.set_person_cover(id, c)?;
+        }
+        if let Some(hd) = b.hidden {
+            st2.lib.hide_person(id, hd)?;
         }
         st2.lib.person(id)
     })
@@ -397,7 +443,8 @@ async fn item_faces(State(st): State<App>, h: HeaderMap, Path(id): Path<i64>) ->
     let st2 = st.clone();
     let faces = tokio::task::spawn_blocking(move || {
         let fs = st2.lib.faces_of(id)?;
-        let people = st2.lib.people()?;
+        let mut people = st2.lib.people()?;
+        people.extend(st2.lib.hidden_people()?);
         Ok::<_, fg_core::Error>(
             fs.into_iter()
                 .map(|f| {

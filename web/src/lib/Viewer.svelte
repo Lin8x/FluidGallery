@@ -1,7 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
   import { api } from './api.js';
-  import { app, ask, errToast, go, prompt, refresh, toast } from './store.svelte.js';
+  import { app, ask, confirm, errToast, go, isOffline, prompt, refresh, secret, toast } from './store.svelte.js';
   import { bytes, coord, dur, fmtDay, fmtFull, fmtTime, timecode } from './fmt.js';
   const fmtDate = fmtDay;
   import * as act from './actions.js';
@@ -54,7 +54,18 @@
     go(`people/${f.person}`);
   }
 
-  const close = () => (app.viewer = null);
+  const close = () => (v?.mode === 'guest' ? leaveGuest() : (app.viewer = null));
+  const guest = $derived(v?.mode === 'guest');
+  $effect(() => { if (guest) info = false; });
+  // Guest view: only the chosen photos, no actions, and leaving needs the PIN when one is set.
+  async function leaveGuest() {
+    if (app.status?.lockSet) {
+      const pin = await secret('Unlock to leave guest view', 'Unlock', 'Type your PIN.');
+      if (pin == null) return;
+      try { await api.unlock(pin); } catch (e) { return errToast(e); }
+    } else if (!(await confirm('Leave guest view?', 'Set a PIN in Settings › Privacy so nobody else can leave it.', 'Leave'))) return;
+    app.viewer = null;
+  }
   const canEdit = $derived(
     !!it && !it.missing && v.mode !== 'trash' &&
       ((it.kind === 'photo' && BROWSER_IMG.test(it.mime) && it.mime !== 'image/svg+xml') || (it.kind === 'video' && !!app.status?.ffmpeg)),
@@ -189,6 +200,7 @@
   function key(e) {
     if (app.dialog || app.editor || e.target.closest('input,textarea,select')) return;
     const k = e.key;
+    if (guest && !['Escape', 'ArrowRight', 'ArrowLeft'].includes(k)) return;
     if (k === 'Escape') close();
     else if (k === 'e' && !e.ctrlKey && !e.metaKey) edit();
     else if (k === 'ArrowRight' && !(it.kind === 'video' && e.target === video)) step(1);
@@ -216,6 +228,9 @@
         <small>{fmtTime(it.taken)} · {it.name}{#if it.missing} · saved preview{/if}</small>
       </div>
       <span class="grow"></span>
+      {#if guest}
+        <span class="guestbar"><Icon name="lock" size={16} />Guest view: only {v.items.length === 1 ? 'this photo' : `these ${v.items.length} photos`}. Unlock to leave.</span>
+      {:else}
       {#if v.mode === 'trash'}
         <button class="btn sm" onclick={restore}><Icon name="undo" size={16} />Restore</button>
         <button class="btn sm dan" onclick={del}>Delete for good</button>
@@ -234,6 +249,7 @@
         <button class="ib show-sm" onclick={more} title="More" aria-label="More"><Icon name="menu" /></button>
       {/if}
       <button class="ib" class:on={info} onclick={toggleInfo} title="Details (I)" aria-pressed={info}><Icon name="info" /></button>
+      {/if}
     </div>
 
     <div class="vstage" role="presentation" onwheel={wheel} onpointerdown={down} onpointermove={move} onpointerup={up} ondblclick={() => (it.kind !== 'video' && ((zoom = zoom > 1 ? 1 : 2.5), (pan = { x: 0, y: 0 })))}>
@@ -284,7 +300,7 @@
             {/if}</div></div>
         {/if}
         {#if it.lat != null}
-          <div class="icard"><Icon name="pin" /><div><b>{coord(it.lat, it.lon)}</b><a class="link" href="https://www.openstreetmap.org/?mlat={it.lat}&mlon={it.lon}#map=15/{it.lat}/{it.lon}" target={isDesktop ? undefined : '_blank'} rel="noreferrer noopener">Open in a map</a> <small class="muted" style="display:inline">(leaves the app)</small></div></div>
+          <div class="icard"><Icon name="pin" /><div><b>{coord(it.lat, it.lon)}</b>{#if !isOffline()}<a class="link" href="https://www.openstreetmap.org/?mlat={it.lat}&mlon={it.lon}#map=15/{it.lat}/{it.lon}" target={isDesktop ? undefined : '_blank'} rel="noreferrer noopener">Open in a map</a> <small class="muted" style="display:inline">(leaves the app)</small>{/if}</div></div>
         {/if}
         {#if faces.length}
           <div class="icard"><Icon name="people" /><div><b>People</b>
