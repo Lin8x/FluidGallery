@@ -19,6 +19,12 @@ Phase 3 of building every mockup feature into the app: the editors.
   contrast and saturation, crop to 1:1, 9:16, 16:9, 4:5, 4:3 or free, stabilize, slow zoom,
   captions with timing, a music track with its own volume, mute, and timeline zoom.
 - **Video export**: MP4, MOV, WebM or GIF at the original size, 4K, 1080p, 720p or 480p.
+- **Android updates install**: every Android build up to 0.3.1 said it was version 1.0
+  (code 1), so Settings › Updates answered "You already have this version". The APK now
+  carries the release's version, the build checks it, and the app only refuses an older
+  download. Copies on 0.3.1 or older update in-app to this release.
+- **Android folder picker**: Add folder in the welcome tour and Settings opens the system
+  folder picker.
 - **Fixes**: messages at the bottom of the screen now go away on their own instead of
   staying until three more arrived; copies saved in PNG, WebP, TIFF or AVIF sit next to
   the original in the timeline; scrolling no longer shows a photo twice when one was just
