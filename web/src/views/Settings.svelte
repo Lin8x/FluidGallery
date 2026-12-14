@@ -93,7 +93,7 @@
     loadStatus();
   }
   // Export, import and reset of preferences. Locks, backups and devices aren't included.
-  const NOT_EXPORTED = /^(lock_|backup_|sync_|ai_)|^(device_id|default_folders|shares|salt)$/;
+  const NOT_EXPORTED = /^(lock_|backup_|sync_|ai_)|^(device_id|default_folders|shares|salt|onboarded)$/;
   function exportSettings() {
     const out = Object.fromEntries(Object.entries(app.settings || {}).filter(([k]) => !NOT_EXPORTED.test(k)));
     const blob = new Blob([JSON.stringify({ fluidgallery: 'settings', version: 1, settings: out }, null, 2)], { type: 'application/json' });
@@ -171,7 +171,7 @@
     <section>
       <h3>Help</h3>
       <div class="rows">
-        <button class="row nav-row" onclick={() => { localStorage.removeItem('fg-onboarded'); sessionStorage.setItem('fg-replay', '1'); location.reload(); }}><span class="stile" style="background:#5b616b"><Icon name="sparkle" size={18} /></span><span class="two"><b>Replay the welcome tour</b><small class="muted">The intro from the first start</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
+        <button class="row nav-row" onclick={async () => { localStorage.removeItem('fg-onboarded'); sessionStorage.setItem('fg-replay', '1'); await setSetting('onboarded', false); location.reload(); }}><span class="stile" style="background:#5b616b"><Icon name="sparkle" size={18} /></span><span class="two"><b>Replay the welcome tour</b><small class="muted">The intro from the first start</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
         {#if st.auth && !isDesktop}<div class="row"><span class="two"><b>Signed in</b><small class="muted">On this browser</small></span><button class="btn sm ghost" onclick={signOut}>Sign out</button></div>{/if}
       </div>
     </section>
