@@ -334,7 +334,12 @@ impl Library {
     }
 
     pub fn add_folder(&self, path: &str) -> Result<()> {
-        let p = std::fs::canonicalize(path)?;
+        let p = std::fs::canonicalize(path).map_err(|e| folder_error(path, e.into()))?;
+        if let Err(e) = std::fs::read_dir(&p) {
+            if p.is_dir() {
+                return Err(folder_error(path, e.into()));
+            }
+        }
         if !p.is_dir() {
             return Err(Error::Invalid(format!("{path} is not a folder")));
         }
@@ -427,5 +432,25 @@ impl Library {
                 })
             },
         )?)
+    }
+}
+
+/// Whether `path` is inside the folder `dir` (not the folder itself).
+pub(crate) fn inside(path: &str, dir: &str) -> bool {
+    let dir = dir.trim_end_matches(std::path::MAIN_SEPARATOR);
+    path.strip_prefix(dir)
+        .is_some_and(|rest| rest.starts_with(std::path::MAIN_SEPARATOR) && rest.len() > 1)
+}
+
+/// Says in words why a library folder can't be used, instead of "os error 13".
+pub(crate) fn folder_error(path: &str, e: Error) -> Error {
+    match &e {
+        Error::Io(io) if io.kind() == std::io::ErrorKind::PermissionDenied => Error::Invalid(format!(
+            "FluidGallery isn't allowed to read {path}. Allow it to read your files, then try again."
+        )),
+        Error::Io(io) if io.kind() == std::io::ErrorKind::NotFound => {
+            Error::Invalid(format!("{path} doesn't exist (anymore)."))
+        }
+        _ => e,
     }
 }

@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.View
@@ -56,12 +57,16 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  // The library reads the phone's photos and videos straight from storage, so it needs
-  // access to them. The first scan runs as the app opens, usually before that's granted:
-  // whenever access turns on (from the prompt or later in Android's settings), add the
-  // usual folders if the library has none and scan again.
+  // The library reads the phone's photos and videos straight from storage, by path, so it
+  // needs access to them. "Photos and videos" access only covers files Android's media index
+  // knows and the photos picked when only some are allowed; anything else answers
+  // "permission denied". "All files" access (Android 11 and later, in Android's settings)
+  // lets it read every folder, which is what a gallery of your own folders needs.
+  // The first scan runs as the app opens, usually before access is given: whenever access
+  // grows (from the prompt or later in Android's settings), add the folders found with photos
+  // in them if the library has none, and scan again.
   private var webView: WebView? = null
-  private var hadAccess = false
+  private var hadAccess = "none"
   private var scanWhenReady = false
 
   override fun onWebViewCreate(webView: WebView) {
@@ -73,9 +78,7 @@ class MainActivity : TauriActivity() {
 
   override fun onResume() {
     super.onResume()
-    val access = hasAccess()
-    if (access && !hadAccess) rescan()
-    hadAccess = access
+    accessChanged()
     // Back from "Install unknown apps" with installs now allowed: carry on with the update.
     val apk = pendingUpdate
     if (apk != null && mayInstall()) {
@@ -168,22 +171,62 @@ class MainActivity : TauriActivity() {
   private fun granted(p: String) =
     ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
 
-  // Android 14 can grant only photos the person picks; that counts too.
-  private fun hasAccess() =
-    wanted().any { granted(it) } ||
-      (Build.VERSION.SDK_INT >= 34 && granted("android.permission.READ_MEDIA_VISUAL_USER_SELECTED"))
+  private fun allFiles() = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+
+  /**
+   * How much of the phone's storage the app may read: "all" (every file), "media" (photos and
+   * videos Android knows about), "partial" (only photos picked on Android 14 and later) or "none".
+   * Before Android 11 there's no "all files" setting, and storage access reads every folder.
+   */
+  private fun access(): String = when {
+    allFiles() -> "all"
+    Build.VERSION.SDK_INT < 30 && granted(Manifest.permission.READ_EXTERNAL_STORAGE) -> "all"
+    wanted().any { granted(it) } -> "media"
+    Build.VERSION.SDK_INT >= 34 && granted("android.permission.READ_MEDIA_VISUAL_USER_SELECTED") -> "partial"
+    else -> "none"
+  }
+
+  private fun hasAccess() = access() != "none"
+
+  private val ranks = listOf("none", "partial", "media", "all")
+
+  // Scans again when access grew, and tells the library page so it can update the folder list.
+  private fun accessChanged() {
+    val now = access()
+    if (ranks.indexOf(now) > ranks.indexOf(hadAccess)) rescan()
+    else if (now != hadAccess) tellPage()
+    hadAccess = now
+  }
+
+  private fun tellPage() {
+    val wv = webView ?: return
+    wv.post { wv.evaluateJavascript("window.dispatchEvent(new Event('fg-access'))", null) }
+  }
+
+  // Android's settings page for "Allow access to manage all files", for this app.
+  private fun openAllFilesSettings() {
+    if (Build.VERSION.SDK_INT < 30) {
+      askForPhotosAndVideos()
+      return
+    }
+    try {
+      startActivity(
+        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
+      )
+    } catch (e: Exception) {
+      // Some phones only have the list of all apps.
+      startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+    }
+  }
 
   private fun askForPhotosAndVideos() {
-    hadAccess = hasAccess()
+    hadAccess = access()
     val ask = wanted().toMutableList()
     // Without this Android hides where photos were taken, and Places stays empty.
     if (Build.VERSION.SDK_INT >= 29) ask += Manifest.permission.ACCESS_MEDIA_LOCATION
     val missing = ask.filter { !granted(it) }
     if (missing.isNotEmpty()) {
-      requestPermissions(missing.toTypedArray()) {
-        if (hasAccess() && !hadAccess) rescan()
-        hadAccess = hasAccess()
-      }
+      requestPermissions(missing.toTypedArray()) { accessChanged() }
     }
   }
 
@@ -200,6 +243,28 @@ class MainActivity : TauriActivity() {
   // Android's WebView has no Web Share API and no folder picker, so the library calls these
   // instead (web/src/lib/desktop.js).
   inner class Bridge {
+    /** How much of the phone's storage the app may read: all, media, partial or none. */
+    @JavascriptInterface
+    fun access(): String = this@MainActivity.access()
+
+    /** Whether Android has an "all files" setting for apps (Android 11 and later). */
+    @JavascriptInterface
+    fun hasAllFilesSetting(): Boolean = Build.VERSION.SDK_INT >= 30
+
+    /**
+     * Asks for access to every folder: opens Android's "All files access" page for this app
+     * (Android 11 and later), or the storage permission prompt on older phones. Coming back
+     * to the app scans again (onResume).
+     */
+    @JavascriptInterface
+    fun allowAllFiles() {
+      runOnUiThread {
+        try {
+          openAllFilesSettings()
+        } catch (e: Exception) {}
+      }
+    }
+
     // Share: copies the files (already cleaned of their details by the library when that's
     // on) into the app's cache and opens Android's share sheet with them.
     @JavascriptInterface
@@ -238,9 +303,8 @@ class MainActivity : TauriActivity() {
   }
 
   // Android's folder picker answers with a document tree, but the library reads folders by
-  // path, as it does the usual DCIM, Pictures and Movies. With access to photos and videos
-  // the app may read them from any folder on the phone or an SD card, so the tree is turned
-  // back into the folder's path.
+  // path, as it does the folders it finds by itself. With "all files" access the app may read
+  // any folder on the phone or an SD card, so the tree is turned back into the folder's path.
   private val pickTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
     val detail = JSONObject()
     if (uri != null) {
@@ -256,7 +320,7 @@ class MainActivity : TauriActivity() {
       }
     }
     folderPicked(detail)
-    // The folder's photos only show once the app may read photos and videos.
+    // The folder's photos only show once the app may read them.
     if (uri != null && !hasAccess()) askForPhotosAndVideos()
   }
 
@@ -350,16 +414,23 @@ class MainActivity : TauriActivity() {
       "com.huawei.appmarket" to "AppGallery",
     )
 
-    // Runs in the library page, which is signed in to the app's own server.
+    // Runs in the library page, which is signed in to the app's own server. A library
+    // without folders gets every folder found with photos in it; any can be unticked later in
+    // Settings › Library and folders. The page hears `fg-access` (update the folder list) and
+    // `fg-scanned` (show what was found).
     private const val RESCAN_JS = """
       (async () => {
         const json = { 'content-type': 'application/json' };
-        const usual = ['/storage/emulated/0/DCIM', '/storage/emulated/0/Pictures', '/storage/emulated/0/Movies'];
+        window.dispatchEvent(new Event('fg-access'));
         const have = await (await fetch('/api/folders')).json();
-        if (!have.some((f) => usual.some((u) => f.startsWith(u)))) {
-          for (const path of usual) {
-            await fetch('/api/folders', { method: 'POST', headers: json, body: JSON.stringify({ path }) });
+        if (!have.length) {
+          const found = await (await fetch('/api/folders/detect')).json();
+          for (const f of found.folders || []) {
+            if (!f.added && !f.within) {
+              await fetch('/api/folders', { method: 'POST', headers: json, body: JSON.stringify({ path: f.path }) });
+            }
           }
+          window.dispatchEvent(new Event('fg-access'));
         }
         await fetch('/api/scan', { method: 'POST' });
         for (let i = 0; i < 600; i++) {
@@ -367,7 +438,7 @@ class MainActivity : TauriActivity() {
           const s = await (await fetch('/api/status')).json();
           if (!s.scanning) break;
         }
-        location.reload();
+        window.dispatchEvent(new Event('fg-scanned'));
       })();
     """
   }

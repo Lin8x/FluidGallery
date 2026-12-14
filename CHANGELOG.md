@@ -2,6 +2,22 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.6.1] - 2026-12-14
+
+- **Android: no more "permission denied (os error 13)"**: the app now asks for *All files
+  access* (in the welcome tour and Settings › Library and folders), which it needs to read
+  folders by path. With only "photos and videos" access Android refuses files its media
+  index leaves out, and every photo you didn't pick when access is limited.
+- **Folders found by themselves**: every folder on the phone or SD card with photos or videos
+  in it (Camera, Screenshots, Pictures, Download, WhatsApp, Telegram…) is listed with how many
+  it holds. Tick the ones you want, untick the rest, and add your own. Linux and Windows offer
+  Pictures, Videos and Downloads. The same checklist, with an **Auto-detect** button, is in
+  Settings › Library and folders.
+- A library folder that can't be read (not allowed, or an SD card that's out) no longer stops
+  the other folders from being scanned, and says why in words.
+- Android: picking a folder that Android's picker won't share (like Download) can be done by
+  typing its path.
+
 ## [0.6.0] - 2026-12-14
 
 Phase 3 of building every mockup feature into the app: the editors.

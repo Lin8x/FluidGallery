@@ -8,6 +8,7 @@ pub mod applock;
 pub mod auth;
 pub mod backups;
 pub mod edits;
+pub mod folders;
 pub mod links;
 pub mod release_sig;
 pub mod shares;
@@ -35,6 +36,8 @@ pub struct Config {
     /// The platform's usual photo and video folders. A library that has no folders gets the
     /// ones that exist, once: if someone removes them later they stay removed.
     pub default_folders: Vec<PathBuf>,
+    /// Where "Auto-detect" looks for photo folders.
+    pub find_folders: folders::Finder,
 }
 
 /// The usual Pictures and Videos folders in the user's home, for the Linux and Windows

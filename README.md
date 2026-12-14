@@ -79,8 +79,9 @@ cd crates/fg-desktop && npx @tauri-apps/cli@2 build --bundles deb
 Install `FluidGallery_<version>_android.apk` from the
 [latest release](https://github.com/Lin8x/FluidGallery/releases/latest) (allow installing
 apps from your browser or file manager when Android asks). It needs Android 7 or newer. On
-first start it asks for access to your photos and videos and includes the Camera, Pictures
-and Movies folders. Like the desktop app, the library runs privately inside the app.
+first start it asks for access to your photos and videos, then lists every folder with photos
+or videos in it (Camera, Screenshots, Download, WhatsApp…) to tick or untick. Allow *All files
+access* when it asks, so it can read every folder you choose. Like the desktop app, the library runs privately inside the app.
 Building it is described in [docs/releasing.md](docs/releasing.md#the-android-app).
 
 ### Docker

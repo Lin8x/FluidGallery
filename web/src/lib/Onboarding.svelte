@@ -3,8 +3,9 @@
   // Every step has a real choice; Skip or Done never shows it again (Settings → Help replays it).
   import Icon from './Icon.svelte';
   import { api } from './api.js';
-  import { app, errToast, LOOKS, prompt, refresh, setSetting, setSettings } from './store.svelte.js';
-  import { isDesktop, isAndroid, pickFolder } from './desktop.js';
+  import { app, LOOKS, setSetting, setSettings } from './store.svelte.js';
+  import FolderChecklist from './FolderChecklist.svelte';
+  import { isDesktop, isAndroid } from './desktop.js';
 
   let { onDone } = $props();
   let i = $state(0);
@@ -15,24 +16,6 @@
   const k = $derived(STEPS[i]);
   const TILES = ['#7fb2ff', '#ffb36b', '#7ad1a8', '#c49bff', '#ff8fa3', '#6fd6e0'];
 
-  async function addFolder() {
-    let p;
-    try { p = await pickFolder(undefined, { android: true }); } catch (e) { return errToast(e); }
-    if (p === undefined) p = await prompt('Add a folder', '', 'Add', isAndroid ? 'Full path of a folder on this phone, like /storage/emulated/0/DCIM' : 'Full path of a folder on the server, like /photos');
-    if (!p) return;
-    try {
-      await api.addFolder(p);
-      folders = await api.folders();
-      refresh();
-    } catch (e) { errToast(e); }
-  }
-  async function removeFolder(f) {
-    try {
-      await api.removeFolder(f);
-      folders = folders.filter((x) => x !== f);
-      refresh();
-    } catch (e) { errToast(e); }
-  }
   const next = () => (i < STEPS.length - 1 ? i++ : onDone());
   function key(e) {
     if (app.dialog) return;
@@ -80,17 +63,10 @@
           </div>
         {:else if k === 'library'}
           <h1>Your library</h1>
-          {#if folders.length}
-            <p>FluidGallery already looks in your usual photo folders. Remove any you don’t want, or add more. Your files stay where they are.</p>
-          {:else if isAndroid}
-            <p>Allow access to photos and videos when Android asks, and your Camera, Pictures and Movies folders are added by themselves. Your files stay where they are.</p>
-          {:else}
-            <p>Pick the folders where your photos and videos are. FluidGallery reads them where they are and never moves your files.</p>
-          {/if}
+          <p>Tick the folders FluidGallery should show and untick the ones you don’t want, or add your own. Your files stay where they are.</p>
           <div class="ob-ctl ob-lib">
-            {#each folders as f}<div class="ob-folder"><Icon name="folder" size={18} /><span>{f}</span><button class="ib sm" onclick={() => removeFolder(f)} aria-label="Remove {f}" title="Remove (nothing on disk is deleted)"><Icon name="x" size={16} /></button></div>{/each}
-            <button class="btn pri" onclick={addFolder}><Icon name="folder" />{folders.length ? 'Add another folder' : 'Choose a folder'}</button>
-            <p class="ob-note muted">You can add or remove folders later in Settings.</p>
+            <FolderChecklist onchange={(f) => (folders = f)} />
+            <p class="ob-note muted">You can change these later in Settings › Library and folders.</p>
           </div>
         {:else if k === 'look'}
           <h1>Make it yours</h1>
@@ -126,10 +102,6 @@
   .ob-text p { font-size: 16px; color: var(--ink2); margin: 0 0 20px; max-width: 440px; }
   .ob-ctl { max-width: 460px; }
   .ob-note { font-size: 13px; margin: 10px 0 0; }
-  .ob-folder { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: var(--bg2); margin-bottom: 8px; font-size: 13px; }
-  .ob-folder span { flex: 1; overflow-wrap: anywhere; }
-  .ob-folder .ib { width: 30px; height: 30px; border-radius: 8px; }
-  .ob-ctl.ob-lib > .btn { margin-top: 8px; }
   .ob-ctl.ob-lib > .ob-note { margin-top: 16px; }
   .ob-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 1040px; width: 100%; margin: 0 auto; padding-top: 6px; }
   .ob-dots2 { display: flex; gap: 7px; }
@@ -169,7 +141,6 @@
     .ob-text h1 { font-size: 26px; }
     .ob-text p { font-size: 15px; margin: 0 auto 16px; max-width: 340px; }
     .ob-ctl { margin: 0 auto; }
-    .ob-ctl > .btn { margin: 0 auto; display: flex; }
     .ob-ctl .swatches { justify-content: center; }
     .ob-foot { display: grid; grid-template-columns: 1fr; justify-items: center; gap: 12px; }
     .ob-foot > .btn.pri { order: -1; width: 100%; max-width: 360px; justify-content: center; height: 48px; }

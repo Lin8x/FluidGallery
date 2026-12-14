@@ -85,6 +85,7 @@ pub fn router(st: App) -> Router {
             "/api/folders",
             get(folders).post(add_folder).delete(remove_folder),
         )
+        .route("/api/folders/detect", get(detect_folders))
         .route("/api/scan", post(scan))
         .route(
             "/api/settings",
@@ -853,6 +854,45 @@ async fn add_folder(State(st): State<App>, Json(b): Json<FolderBody>) -> R<Json<
     blocking(&st, move |l| l.add_folder(&b.path)).await?;
     start_scan(&st);
     Ok(Json(json!({ "ok": true })))
+}
+
+/// The usual photo folders on this device, for the folder checklist. Each says whether it's
+/// in the library, or inside a library folder (and so already included).
+async fn detect_folders(State(st): State<App>) -> R<Json<Value>> {
+    let finder = st.cfg.find_folders;
+    let have = blocking(&st, |l| l.folders()).await?;
+    let found = tokio::task::spawn_blocking(move || crate::folders::find(finder))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let sep = std::path::MAIN_SEPARATOR;
+    let out: Vec<Value> = found
+        .into_iter()
+        .map(|f| {
+            let canon = std::fs::canonicalize(&f.path)
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|_| f.path.clone());
+            let added = have.iter().any(|h| *h == canon || *h == f.path);
+            let within = have.iter().find(|h| {
+                let h = h.trim_end_matches(sep);
+                [&canon, &f.path].iter().any(|p| {
+                    p.strip_prefix(h)
+                        .is_some_and(|r| r.starts_with(sep) && r.len() > 1)
+                })
+            });
+            json!({
+                "path": canon,
+                "name": f.name,
+                "place": f.place,
+                "count": f.count,
+                "more": f.more,
+                "added": added,
+                "within": within,
+            })
+        })
+        .collect();
+    Ok(Json(
+        json!({ "available": finder != crate::folders::Finder::None, "folders": out }),
+    ))
 }
 
 async fn remove_folder(State(st): State<App>, Json(b): Json<FolderBody>) -> R<Json<Value>> {

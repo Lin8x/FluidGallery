@@ -444,3 +444,31 @@ fn removing_a_folder_forgets_its_items_only() {
     assert_eq!(lib.count(&Filter::default()).unwrap(), 0);
     assert!(photos.join("2023/portrait.jpg").exists());
 }
+
+#[test]
+fn a_folder_that_cant_be_read_doesnt_stop_the_scan() {
+    let t = tempfile::tempdir().unwrap();
+    let photos = t.path().join("photos");
+    write_jpeg(&photos.join("a.jpg"), 8, 8, [10, 20, 30], None);
+    write_jpeg(&photos.join("Camera/b.jpg"), 8, 8, [30, 20, 10], None);
+    let gone = t.path().join("card");
+    std::fs::create_dir_all(&gone).unwrap();
+    let lib = Library::open(t.path().join("data")).unwrap();
+    lib.add_folder(&gone.to_string_lossy()).unwrap();
+    lib.add_folder(&photos.to_string_lossy()).unwrap();
+    // A folder inside another one is scanned once, with it.
+    lib.add_folder(&photos.join("Camera").to_string_lossy())
+        .unwrap();
+    std::fs::remove_dir(&gone).unwrap();
+    let r = lib.scan_all(&|_| {}).unwrap();
+    assert_eq!(r.seen, 2);
+    assert_eq!(r.added, 2);
+    assert_eq!(r.errors.len(), 1, "{:?}", r.errors);
+    assert!(r.errors[0].contains("doesn't exist"), "{:?}", r.errors);
+    // Adding a folder that isn't there says so in words.
+    let e = lib
+        .add_folder(&gone.to_string_lossy())
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("doesn't exist"), "{e}");
+}

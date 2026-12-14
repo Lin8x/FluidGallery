@@ -37,6 +37,23 @@ function androidPickFolder() {
   });
 }
 
+/**
+ * How much of the phone's storage the Android app may read: 'all', 'media' (photos and videos
+ * Android's media index knows), 'partial' (only picked photos) or 'none'. Null elsewhere.
+ */
+export function androidAccess() {
+  const b = bridge();
+  return isAndroid && b?.access ? b.access() : null;
+}
+
+/** Whether this phone has Android's "All files access" setting (Android 11 and later). */
+export const androidAllFilesSetting = () => !!bridge()?.hasAllFilesSetting?.();
+
+/** Opens Android's "All files access" page for the app (or its storage prompt on older phones). */
+export function androidAllowAllFiles() {
+  bridge()?.allowAllFiles?.();
+}
+
 /** Whether the file can be shown in the system file manager. */
 export const canReveal = isDesktop && !isAndroid;
 

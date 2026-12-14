@@ -25,8 +25,23 @@ impl Library {
     /// Scans every library folder.
     pub fn scan_all(&self, progress: &dyn Fn(&ScanReport)) -> Result<ScanReport> {
         let mut total = ScanReport::default();
-        for f in self.folders()? {
-            let r = self.scan_folder(Path::new(&f), progress)?;
+        let folders = self.folders()?;
+        for f in &folders {
+            // A folder inside another library folder is scanned with that one.
+            if folders.iter().any(|o| o != f && crate::model::inside(f, o)) {
+                continue;
+            }
+            // One folder that can't be read (not allowed, or an SD card that's out) shouldn't
+            // stop the others from being scanned.
+            let r = match self.scan_folder(Path::new(f), progress) {
+                Ok(r) => r,
+                Err(e) => {
+                    total
+                        .errors
+                        .push(crate::model::folder_error(f, e).to_string());
+                    continue;
+                }
+            };
             total.seen += r.seen;
             total.added += r.added;
             total.updated += r.updated;

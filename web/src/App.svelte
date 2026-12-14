@@ -131,6 +131,12 @@
   setLockedHandler(() => {
     if (app.status && !app.status.appLocked) app.status = { ...app.status, appLocked: true };
   });
+  // The Android app scanned again after it was allowed to read the phone's files.
+  $effect(() => {
+    const done = () => refresh();
+    addEventListener('fg-scanned', done);
+    return () => removeEventListener('fg-scanned', done);
+  });
   // Lock again after being away for the chosen time.
   let away = 0;
   $effect(() => {

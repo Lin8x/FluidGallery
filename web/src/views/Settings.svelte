@@ -4,9 +4,10 @@
   import PrivacyLocks from '../lib/PrivacyLocks.svelte';
   import DecoyBuilder from '../lib/DecoyBuilder.svelte';
   import { api } from '../lib/api.js';
-  import { app, confirm, errToast, go, loadSettings, loadStatus, LOOKS, prompt, refresh, setSetting, setSettings, SURF, toast, isOffline, setOffline } from '../lib/store.svelte.js';
+  import { app, confirm, errToast, go, loadSettings, loadStatus, LOOKS, refresh, setSetting, setSettings, SURF, toast, isOffline, setOffline } from '../lib/store.svelte.js';
   import { bytes, plural } from '../lib/fmt.js';
-  import { isDesktop, isAndroid, pickFolder } from '../lib/desktop.js';
+  import FolderChecklist from '../lib/FolderChecklist.svelte';
+  import { isDesktop, isAndroid } from '../lib/desktop.js';
 
   /** What makes video previews and removes a video's details here, in words for this device. */
   function videoTools(ffmpeg) {
@@ -40,21 +41,6 @@
     api.lock().then((l) => (policy = l.policy)).catch(() => {});
   });
 
-  async function addFolder() {
-    let p;
-    try { p = await pickFolder(undefined, { android: true }); } catch (e) { return errToast(e); }
-    if (p === undefined) p = await prompt('Add a folder', '', 'Add', isAndroid ? 'Full path of a folder on this phone, like /storage/emulated/0/DCIM' : 'Full path of a folder on the server, like /photos');
-    if (!p) return;
-    try {
-      await api.addFolder(p);
-      toast('Folder added. Looking for photos and videos…');
-      refresh();
-    } catch (e) { errToast(e); }
-  }
-  async function removeFolder(f) {
-    if (!(await confirm('Stop including this folder?', `${f}\n\nIts photos leave the library. Nothing on disk is deleted.`, 'Remove folder', true))) return;
-    try { await api.removeFolder(f); refresh(); } catch (e) { errToast(e); }
-  }
   async function scan() {
     try {
       const r = await api.scan();
@@ -252,12 +238,8 @@
     <section>
       <h3>Library</h3>
       <div class="rows">
-        {#each folders as f}
-          <div class="row"><Icon name="folder" /><span class="grow path">{f}</span><button class="btn sm ghost" onclick={() => removeFolder(f)}>Remove</button></div>
-        {/each}
-        {#if !folders.length}<div class="row muted">No folders yet. Add the folders where your photos and videos are.</div>{/if}
+        <div class="row col"><FolderChecklist askRemove onchange={(f) => (folders = f)} /></div>
         <div class="row">
-          <button class="btn sm" onclick={addFolder}><Icon name="plus" size={16} />Add folder</button>
           <button class="btn sm ghost" onclick={scan} disabled={st.scanning}><Icon name="refresh" size={16} />{st.scanning ? 'Checking…' : 'Check for new photos'}</button>
           <span class="grow"></span>
           {#if st.lastScan}<small class="muted">Last check: {plural(st.lastScan.seen, 'file')}{st.lastScan.added ? `, ${st.lastScan.added} new` : ''}{st.lastScan.missing ? `, ${st.lastScan.missing} gone` : ''}</small>{/if}
