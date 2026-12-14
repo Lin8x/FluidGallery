@@ -86,7 +86,8 @@ empty base, and mounts your photos read-only by default.
 
 Unpack `fluidgallery-server-<version>-<system>` from the
 [latest release](https://github.com/Lin8x/FluidGallery/releases/latest) and run
-`./fluidgallery-server --library ~/Pictures`. Keep `fluidgallery-ai` next to it for People
+`./fluidgallery-server --library ~/Pictures`. Run it without `--library` and it starts with
+your Pictures and Videos folders. Keep `fluidgallery-ai` next to it for People
 and background removal, or delete it if you don't want those.
 
 ### Check a download

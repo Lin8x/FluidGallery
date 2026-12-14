@@ -137,7 +137,7 @@
     <section>
       <h3>Help</h3>
       <div class="rows">
-        <button class="row nav-row" onclick={() => { localStorage.removeItem('fg-onboarded'); location.reload(); }} hidden={!!st.stats?.items}><span class="stile" style="background:#5b616b"><Icon name="sparkle" size={18} /></span><span class="two"><b>Replay the welcome tour</b><small class="muted">The intro from the first start</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
+        <button class="row nav-row" onclick={() => { localStorage.removeItem('fg-onboarded'); sessionStorage.setItem('fg-replay', '1'); location.reload(); }}><span class="stile" style="background:#5b616b"><Icon name="sparkle" size={18} /></span><span class="two"><b>Replay the welcome tour</b><small class="muted">The intro from the first start</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
         {#if st.auth && !isDesktop}<div class="row"><span class="two"><b>Signed in</b><small class="muted">On this browser</small></span><button class="btn sm ghost" onclick={signOut}>Sign out</button></div>{/if}
       </div>
     </section>

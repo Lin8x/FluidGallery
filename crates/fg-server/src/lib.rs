@@ -30,6 +30,51 @@ pub struct Config {
     pub allowed_host: Option<String>,
     /// Allow signing in by opening /api/key?k=<password> (the desktop app's per-launch key).
     pub key_login: bool,
+    /// The platform's usual photo and video folders. A library that has no folders gets the
+    /// ones that exist, once: if someone removes them later they stay removed.
+    pub default_folders: Vec<PathBuf>,
+}
+
+/// The usual Pictures and Videos folders in the user's home, for the Linux and Windows
+/// server: XDG user folders on Linux (`~/.config/user-dirs.dirs`), the profile's Pictures,
+/// Videos and OneDrive Pictures on Windows. Only folders that exist are returned.
+pub fn home_media_folders() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        let dirs = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".config"))
+            .join("user-dirs.dirs");
+        let conf = std::fs::read_to_string(dirs).unwrap_or_default();
+        for (key, fallback) in [
+            ("XDG_PICTURES_DIR", "Pictures"),
+            ("XDG_VIDEOS_DIR", "Videos"),
+        ] {
+            let v = conf
+                .lines()
+                .find_map(|l| l.trim().strip_prefix(key)?.trim_start().strip_prefix('='))
+                .map(|v| {
+                    v.trim()
+                        .trim_matches('"')
+                        .replace("$HOME", &home.to_string_lossy())
+                });
+            match v {
+                // "$HOME" alone means the folder is turned off.
+                Some(v) if std::path::Path::new(&v) != home => out.push(PathBuf::from(v)),
+                Some(_) => {}
+                None => out.push(home.join(fallback)),
+            }
+        }
+    }
+    if let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
+        out.push(profile.join("Pictures"));
+        out.push(profile.join("Videos"));
+        if let Some(od) = std::env::var_os("OneDrive").map(PathBuf::from) {
+            out.push(od.join("Pictures"));
+        }
+    }
+    out.dedup();
+    out.into_iter().filter(|d| d.is_dir()).collect()
 }
 
 pub struct State {
@@ -56,6 +101,20 @@ pub fn open(cfg: Config) -> Result<App, String> {
     for l in &cfg.libraries {
         if let Err(e) = lib.add_folder(&l.to_string_lossy()) {
             eprintln!("fluidgallery: skipping library folder {}: {e}", l.display());
+        }
+    }
+    if !cfg.default_folders.is_empty()
+        && lib.setting("default_folders").ok().flatten().is_none()
+        && lib.folders().map(|f| f.is_empty()).unwrap_or(false)
+    {
+        let mut added = false;
+        for d in cfg.default_folders.iter().filter(|d| d.is_dir()) {
+            added |= lib.add_folder(&d.to_string_lossy()).is_ok();
+        }
+        // Remember it only once something was added, so a folder that can't be read yet (on
+        // Android, before photo access is given) is tried again next time.
+        if added {
+            let _ = lib.set_setting("default_folders", "1");
         }
     }
     let salt = match lib.setting("salt") {

@@ -6,7 +6,7 @@
 //! made fresh at every launch, so other programs and web pages on this device can't use it.
 //! Closing the window quits the app: nothing keeps running in the background.
 
-use fluidgallery_server::{auth, open, serve, spawn_background, Config};
+use fluidgallery_server::{auth, home_media_folders, open, serve, spawn_background, Config};
 use std::path::PathBuf;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -18,7 +18,8 @@ const ANDROID_MEDIA: [&str; 3] = [
     "/storage/emulated/0/Movies",
 ];
 
-/// The folders a new library starts with: the usual Pictures and Videos folders.
+/// The folders a library starts with: the usual Pictures and Videos folders (and OneDrive
+/// Pictures on Windows). They show in Settings, where any of them can be removed.
 fn default_folders(app: &tauri::App) -> Vec<PathBuf> {
     #[cfg(target_os = "android")]
     let found: Vec<PathBuf> = {
@@ -26,10 +27,16 @@ fn default_folders(app: &tauri::App) -> Vec<PathBuf> {
         ANDROID_MEDIA.iter().map(PathBuf::from).collect()
     };
     #[cfg(not(target_os = "android"))]
-    let found: Vec<PathBuf> = [app.path().picture_dir(), app.path().video_dir()]
-        .into_iter()
-        .flatten()
-        .collect();
+    let found: Vec<PathBuf> = {
+        let mut v: Vec<PathBuf> = [app.path().picture_dir(), app.path().video_dir()]
+            .into_iter()
+            .flatten()
+            .chain(home_media_folders())
+            .collect();
+        v.sort();
+        v.dedup();
+        v
+    };
     found.into_iter().filter(|d| d.is_dir()).collect()
 }
 
@@ -40,36 +47,25 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let data = app.path().app_data_dir()?;
-            // First run: start with the usual Pictures and Videos folders.
-            let first_run = !data.join("catalog.db").exists();
-            let libraries = if first_run {
-                default_folders(app)
-            } else {
-                Vec::new()
-            };
             let listener =
                 tauri::async_runtime::block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))?;
             let addr = listener.local_addr()?;
             let key = auth::token();
             let state = open(Config {
                 data,
-                libraries,
+                libraries: Vec::new(),
                 bind: addr,
                 password: Some(key.clone()),
                 scan_minutes: 30,
                 read_only: false,
                 allowed_host: Some(addr.to_string()),
                 key_login: true,
+                // A library without folders starts with the usual photo folders, once. On
+                // Android they can look missing until the app may read them, so they are
+                // tried again at each start until they're added. (Once access is granted,
+                // MainActivity also adds them and scans straight away.)
+                default_folders: default_folders(app),
             })?;
-            // On Android the media folders can look missing until the app may read them, so
-            // a library left without folders gets them on the next start. (Once access is
-            // granted, MainActivity also adds them and scans straight away.)
-            #[cfg(target_os = "android")]
-            if state.lib.folders().map(|f| f.is_empty()).unwrap_or(false) {
-                for d in default_folders(app) {
-                    let _ = state.lib.add_folder(&d.to_string_lossy());
-                }
-            }
             let origin = format!("http://{addr}");
             tauri::async_runtime::spawn(async move {
                 spawn_background(&state);

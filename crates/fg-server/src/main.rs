@@ -64,6 +64,7 @@ fn parse_config() -> Result<Config, String> {
             _ => return Err(format!("unknown option {a}\n\n{HELP}")),
         }
     }
+    let libraries_given = !libraries.is_empty();
     let data = data.unwrap_or_else(|| {
         if std::path::Path::new("/.dockerenv").exists() {
             PathBuf::from("/data")
@@ -105,6 +106,13 @@ fn parse_config() -> Result<Config, String> {
         read_only,
         allowed_host: None,
         key_login: false,
+        // A server started with no --library (the Linux or Windows download run by hand)
+        // starts with the user's Pictures and Videos. Docker and NAS setups name theirs.
+        default_folders: if libraries_given || std::path::Path::new("/.dockerenv").exists() {
+            Vec::new()
+        } else {
+            fluidgallery_server::home_media_folders()
+        },
     })
 }
 
