@@ -37,6 +37,9 @@ pub struct Filter {
     pub offset: Option<i64>,
     /// "taken" (newest first, the default), "oldest", "name", "size", "added".
     pub sort: Option<String>,
+    /// Only the decoy library (set by the server for a decoy unlock, never by a client).
+    #[serde(skip)]
+    pub decoy: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -75,7 +78,9 @@ pub struct Cleanup {
     pub large_video_bytes: i64,
 }
 
-const SCREENSHOT: &str = "(lower(name) LIKE 'screenshot%' OR lower(name) LIKE 'screen shot%' OR lower(name) LIKE 'scr\\_%' ESCAPE '\\' OR lower(path) LIKE '%/screenshots/%')";
+pub(crate) const SCREENSHOT: &str = "(lower(name) LIKE 'screenshot%' OR lower(name) LIKE 'screen shot%' OR lower(name) LIKE 'scr\\_%' ESCAPE '\\' OR lower(path) LIKE '%/screenshots/%')";
+/// The decoy library: item ids saved by the server under the setting `lock_decoy_items`.
+pub(crate) const DECOY_IDS: &str = "(SELECT CAST(value AS INTEGER) FROM json_each(COALESCE((SELECT value FROM settings WHERE key='lock_decoy_items'),'[]')))";
 pub const LARGE_VIDEO_BYTES: i64 = 200 * 1024 * 1024;
 
 impl Filter {
@@ -94,6 +99,9 @@ impl Filter {
                     _ => {}
                 }
             }
+        }
+        if self.decoy {
+            w.push(format!("i.id IN {DECOY_IDS}"));
         }
         if let Some(a) = self.album {
             w.push("i.id IN (SELECT item FROM album_items WHERE album=?)".into());

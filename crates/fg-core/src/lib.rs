@@ -13,6 +13,7 @@ mod db;
 pub mod edit;
 pub mod meta;
 mod model;
+pub mod privacy;
 mod query;
 mod scan;
 pub mod sync;

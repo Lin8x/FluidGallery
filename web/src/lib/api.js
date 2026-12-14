@@ -9,6 +9,10 @@ export class ApiError extends Error {
 }
 
 let onUnauthorized = () => {};
+let onLocked = () => {};
+export function setLockedHandler(f) {
+  onLocked = f;
+}
 export function setUnauthorizedHandler(f) {
   onUnauthorized = f;
 }
@@ -23,6 +27,7 @@ async function req(method, path, body) {
   const ct = r.headers.get('content-type') || '';
   const data = ct.includes('json') ? await r.json() : await r.text();
   if (!r.ok) {
+    if (r.status === 423) onLocked();
     if (r.status === 401 && path !== '/api/login' && path !== '/api/lock/unlock' && path !== '/api/lock') onUnauthorized();
     throw new ApiError(r.status, (data && data.error) || r.statusText, data);
   }
@@ -60,6 +65,9 @@ export const api = {
   deleteAlbum: (id) => req('DELETE', `/api/albums/${id}`),
   addToAlbum: (id, ids) => req('POST', `/api/albums/${id}/items`, { ids }),
   removeFromAlbum: (id, ids) => req('DELETE', `/api/albums/${id}/items`, { ids }),
+  albumShare: (id) => req('GET', `/api/albums/${id}/share`),
+  setAlbumShare: (id, p) => req('PUT', `/api/albums/${id}/share`, p),
+  stopAlbumShare: (id) => req('DELETE', `/api/albums/${id}/share`),
   mergeAlbums: (into, from) => req('POST', '/api/albums/merge', { into, from }),
 
   folders: () => req('GET', '/api/folders'),
@@ -68,10 +76,20 @@ export const api = {
   scan: () => req('POST', '/api/scan'),
 
   settings: () => req('GET', '/api/settings'),
+  resetSettings: () => req('DELETE', '/api/settings'),
   saveSettings: (s) => req('PUT', '/api/settings', s),
 
   lock: () => req('GET', '/api/lock'),
   setPin: (pin, current) => req('PUT', '/api/lock', { pin, current }),
+  appState: () => req('GET', '/api/app'),
+  setApp: (p) => req('PUT', '/api/app', p),
+  appUnlock: (pin) => req('POST', '/api/app/unlock', { pin }),
+  appLock: () => req('POST', '/api/app/lock'),
+  setAppPin: (kind, pin) => req('PUT', '/api/app/pin', { kind, pin }),
+  removeAppPin: (kind) => req('DELETE', `/api/app/pin/${kind}`),
+  decoyPreview: (cfg) => req('GET', '/api/app/decoy' + qs({ cfg: JSON.stringify(cfg) })),
+  saveDecoy: (cfg, ids) => req('PUT', '/api/app/decoy', { cfg, ids }),
+  leaks: () => req('GET', '/api/hidden/leaks'),
   unlock: (pin) => req('POST', '/api/lock/unlock', { pin }),
   relock: () => req('POST', '/api/lock/lock'),
 
@@ -97,25 +115,34 @@ export const api = {
   ai: () => req('GET', '/api/ai'),
   setAi: (on, remove = false) => req('POST', '/api/ai', { on, remove }),
   people: () => req('GET', '/api/people'),
+  hiddenPeople: () => req('GET', '/api/people/hidden'),
   patchPerson: (id, p) => req('PATCH', `/api/people/${id}`, p),
+  removePerson: (id) => req('DELETE', `/api/people/${id}`),
+  notPerson: (id, items) => req('POST', `/api/people/${id}/not`, { items }),
   mergePeople: (into, from) => req('POST', '/api/people/merge', { into, from }),
   unassignFace: (id) => req('POST', `/api/faces/${id}/unassign`),
   itemFaces: (id) => req('GET', `/api/items/${id}/faces`),
   faceUrl: (id, s = 240) => `/api/faces/${id}/thumb?s=${s}`,
   maskUrl: (id, v) => `/api/items/${id}/mask` + (v ? `?v=${String(v).slice(0, 8)}` : ''),
 
-  saveEdit: async (id, { mode, type, details, recipe, blob }) => {
+  saveEdit: async (id, { mode, type, details, recipe, blob, name }) => {
     const rj = new TextEncoder().encode(JSON.stringify(recipe || {}));
     const head = new Uint8Array(4);
     new DataView(head.buffer).setUint32(0, rj.length);
     const body = new Blob([head, rj, blob]);
-    const r = await fetch(`/api/items/${id}/edit` + qs({ mode, type, details: details ? 1 : 0 }), { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/octet-stream' }, body });
+    const r = await fetch(`/api/items/${id}/edit` + qs({ mode, type, details: typeof details === 'number' ? details : details ? 1 : 0, name }), { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/octet-stream' }, body });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new ApiError(r.status, d.error || r.statusText, d);
     return d;
   },
   revertEdit: (id) => req('POST', `/api/items/${id}/revert`),
   cutVideo: (id, b) => req('POST', `/api/items/${id}/cut`, b),
+  editUpload: async (kind, blob) => {
+    const r = await fetch('/api/edits/upload' + qs({ kind }), { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/octet-stream' }, body: blob });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new ApiError(r.status, d.error || r.statusText, d);
+    return d;
+  },
 
   update: (check = false) => req('GET', '/api/update' + (check ? '?check=1' : '')),
   startUpdate: (version) => req('POST', '/api/update', { version }),

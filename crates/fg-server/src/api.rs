@@ -3,7 +3,7 @@
 use crate::{auth, web, App};
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -86,7 +86,10 @@ pub fn router(st: App) -> Router {
             get(folders).post(add_folder).delete(remove_folder),
         )
         .route("/api/scan", post(scan))
-        .route("/api/settings", get(settings).put(put_settings))
+        .route(
+            "/api/settings",
+            get(settings).put(put_settings).delete(reset_settings),
+        )
         .route("/api/lock", get(lock_state).put(lock_set))
         .route("/api/lock/unlock", post(lock_unlock))
         .route("/api/lock/lock", post(lock_lock))
@@ -96,6 +99,8 @@ pub fn router(st: App) -> Router {
     api.merge(crate::backups::router())
         .merge(crate::edits::router())
         .merge(crate::links::router())
+        .merge(crate::shares::router())
+        .merge(crate::applock::router())
         .merge(crate::updates::router())
         .layer(middleware::from_fn_with_state(st.clone(), guard))
         .with_state(st)
@@ -146,11 +151,29 @@ async fn guard(State(st): State<App>, req: Request, next: Next) -> Response {
         || p == "/api/status"
         || p == "/api/key"
         || crate::links::is_device_route(p);
-    let mut r = if open || session_ok(&st, req.headers()) {
-        next.run(req).await
+    let access = if open || session_ok(&st, req.headers()) {
+        crate::applock::access(&st, req.headers())
     } else {
-        ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()).into_response()
+        crate::applock::Access::Full
     };
+    let mut r =
+        if access == crate::applock::Access::Locked && !crate::applock::open_when_locked(p) {
+            ApiError(StatusCode::LOCKED, "app locked".into()).into_response()
+        } else if access == crate::applock::Access::Decoy
+            && !crate::applock::decoy_allows(req.method(), p)
+        {
+            match crate::applock::decoy_empty(p).filter(|_| req.method() == Method::GET) {
+                Some(v) => Json(v).into_response(),
+                None => ApiError(StatusCode::FORBIDDEN, "not available right now".into())
+                    .into_response(),
+            }
+        } else if crate::offline() && crate::links::is_device_route(p) {
+            ApiError(StatusCode::SERVICE_UNAVAILABLE, crate::OFFLINE_MSG.into()).into_response()
+        } else if open || session_ok(&st, req.headers()) {
+            next.run(req).await
+        } else {
+            ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()).into_response()
+        };
     web::security_headers(r.headers_mut());
     r.headers_mut()
         .entry(header::CACHE_CONTROL)
@@ -177,9 +200,24 @@ async fn status(State(st): State<App>, h: HeaderMap) -> R<Json<Value>> {
         "auth": st.cfg.password.is_some(),
         "signedIn": signed_in,
     });
+    let access = crate::applock::access(&st, &h);
+    v["appLock"] = json!(crate::applock::app_lock_on(&st));
+    v["appLocked"] = json!(signed_in && access == crate::applock::Access::Locked);
+    if signed_in && access == crate::applock::Access::Locked {
+        return Ok(Json(v));
+    }
+    let decoy = access == crate::applock::Access::Decoy;
     if signed_in {
-        let stats = blocking(&st, |l| l.stats()).await?;
-        let folders = blocking(&st, |l| l.folders()).await?;
+        let stats = if decoy {
+            blocking(&st, |l| l.decoy_stats()).await?
+        } else {
+            blocking(&st, |l| l.stats()).await?
+        };
+        let folders = if decoy {
+            Vec::new()
+        } else {
+            blocking(&st, |l| l.folders()).await?
+        };
         v["stats"] = json!(stats);
         v["folders"] = json!(folders);
         v["scanning"] = json!(st.scanning.load(Ordering::Relaxed));
@@ -193,7 +231,7 @@ async fn status(State(st): State<App>, h: HeaderMap) -> R<Json<Value>> {
             v["aiOn"] = json!(crate::ai::on(&st));
         }
         v["lockSet"] = json!(st.lib.setting("lock_hash")?.is_some());
-        v["unlocked"] = json!(unlocked(&st, &h));
+        v["unlocked"] = json!(!decoy && unlocked(&st, &h));
     }
     Ok(Json(v))
 }
@@ -338,6 +376,7 @@ impl ListQ {
             limit: self.limit,
             offset: self.offset,
             sort: self.sort.clone(),
+            decoy: false,
         })
     }
 }
@@ -350,7 +389,8 @@ fn need_unlock(st: &App, h: &HeaderMap, view: View) -> R<()> {
 }
 
 async fn list(State(st): State<App>, h: HeaderMap, Query(q): Query<ListQ>) -> R<Json<Value>> {
-    let f = q.filter()?;
+    let mut f = q.filter()?;
+    f.decoy = crate::applock::access(&st, &h) == crate::applock::Access::Decoy;
     need_unlock(&st, &h, f.view)?;
     let f2 = f.clone();
     let total = blocking(&st, move |l| l.count(&f2)).await?;
@@ -359,7 +399,8 @@ async fn list(State(st): State<App>, h: HeaderMap, Query(q): Query<ListQ>) -> R<
 }
 
 async fn timeline(State(st): State<App>, h: HeaderMap, Query(q): Query<ListQ>) -> R<Json<Value>> {
-    let f = q.filter()?;
+    let mut f = q.filter()?;
+    f.decoy = crate::applock::access(&st, &h) == crate::applock::Access::Decoy;
     need_unlock(&st, &h, f.view)?;
     let scale = q.scale.clone().unwrap_or_else(|| "month".into());
     Ok(Json(json!(
@@ -383,6 +424,11 @@ async fn cameras(State(st): State<App>) -> R<Json<Value>> {
 /// Loads an item and refuses hidden ones unless unlocked.
 async fn visible_item(st: &App, h: &HeaderMap, id: i64) -> R<fg_core::Item> {
     let it = blocking(st, move |l| l.item(id)).await?;
+    if crate::applock::access(st, h) == crate::applock::Access::Decoy
+        && !blocking(st, move |l| l.in_decoy(id)).await?
+    {
+        return Err(ApiError(StatusCode::NOT_FOUND, "not found".into()));
+    }
     if it.hidden && !unlocked(st, h) {
         return Err(ApiError(StatusCode::FORBIDDEN, "locked".into()));
     }
@@ -473,7 +519,7 @@ struct FileQ {
     original: Option<u8>,
 }
 
-fn disposition(name: &str) -> String {
+pub(crate) fn disposition(name: &str) -> String {
     let ascii: String = name
         .chars()
         .map(|c| {
@@ -576,7 +622,7 @@ async fn file(
 
 /// Removes a video's details with FFmpeg when it's installed, else (as on Android) with the
 /// built-in cleaner for MP4, MOV and 3GP.
-async fn strip_video(st: &App, path: &str, data: Vec<u8>, mime: String) -> R<Vec<u8>> {
+pub(crate) async fn strip_video(st: &App, path: &str, data: Vec<u8>, mime: String) -> R<Vec<u8>> {
     if !fg_core::thumb::ffmpeg_available() {
         return tokio::task::spawn_blocking(move || {
             fg_core::meta::strip(&data, &mime, fg_core::meta::StripOptions::SAFE)
@@ -885,6 +931,8 @@ async fn settings(State(st): State<App>) -> R<Json<Value>> {
             && !k.starts_with("sync_")
             && !k.starts_with("ai_")
             && k != "device_id"
+            && k != "shares"
+            && (!k.starts_with("lock_") || k == "lock_policy")
     });
     Ok(Json(Value::Object(m)))
 }
@@ -900,6 +948,8 @@ async fn put_settings(
             || k.starts_with("sync_")
             || k.starts_with("ai_")
             || k == "device_id"
+            || k == "shares"
+            || (k.starts_with("lock_") && k != "lock_policy")
             || k.len() > 40
             || !k
                 .bytes()
@@ -923,6 +973,30 @@ async fn put_settings(
             };
             l.set_setting(k, &s)?;
         }
+        crate::load_offline(l);
+        Ok(())
+    })
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Settings › Reset: every preference back to its default. Locks, backups, linked devices,
+/// share links, models and the library itself are left alone.
+async fn reset_settings(State(st): State<App>) -> R<Json<Value>> {
+    blocking(&st, |l| {
+        let keys: Vec<String> = l.settings()?.keys().cloned().collect();
+        for k in keys {
+            let keep = RESERVED.contains(&k.as_str())
+                || k.starts_with("lock_")
+                || k.starts_with("backup_")
+                || k.starts_with("sync_")
+                || k.starts_with("ai_")
+                || matches!(k.as_str(), "device_id" | "default_folders" | "shares");
+            if !keep {
+                l.remove_setting(&k)?;
+            }
+        }
+        crate::load_offline(l);
         Ok(())
     })
     .await?;
@@ -986,8 +1060,15 @@ async fn lock_set(State(st): State<App>, Json(b): Json<PinBody>) -> R<Json<Value
         }
         st.throttle.ok("lock");
     }
-    st.lib
-        .set_setting("lock_hash", &auth::hash_secret(&st.salt, &b.pin))?;
+    let new = auth::hash_secret(&st.salt, &b.pin);
+    for other in ["lock_decoy_hash", "lock_panic_hash"] {
+        if st.lib.setting(other)?.is_some_and(|v| auth::eq(&v, &new)) {
+            return Err(bad(
+                "use a PIN that's different from your decoy and panic PINs",
+            ));
+        }
+    }
+    st.lib.set_setting("lock_hash", &new)?;
     st.unlocks.revoke_all();
     Ok(Json(json!({ "ok": true })))
 }
@@ -1002,6 +1083,19 @@ async fn lock_unlock(State(st): State<App>, h: HeaderMap, Json(b): Json<PinBody>
             StatusCode::TOO_MANY_REQUESTS,
             format!("wait {wait} seconds"),
         ));
+    }
+    if matches!(
+        crate::applock::check_pin(&st, &b.pin),
+        crate::applock::Typed::Panic
+    ) {
+        // The panic PIN works at every PIN prompt. Afterwards it looks like a wrong PIN.
+        let st2 = st.clone();
+        let _ = tokio::task::spawn_blocking(move || crate::applock::wipe(&st2)).await;
+        return Ok((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "wrong PIN" })),
+        )
+            .into_response());
     }
     if !auth::eq(&hash, &auth::hash_secret(&st.salt, &b.pin)) {
         let (n, w) = st.throttle.fail("lock", &policy(&st));

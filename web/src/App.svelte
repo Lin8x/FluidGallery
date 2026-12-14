@@ -1,4 +1,5 @@
 <script>
+  import Palette from './lib/Palette.svelte';
   import Icon from './lib/Icon.svelte';
   import Gallery from './lib/Gallery.svelte';
   import Viewer from './lib/Viewer.svelte';
@@ -12,8 +13,8 @@
   import Backups from './views/Backups.svelte';
   import Devices from './views/Devices.svelte';
   import People from './views/People.svelte';
-  import { api, setUnauthorizedHandler } from './lib/api.js';
-  import { app, clearSel, go, loadSettings, loadStatus, toast } from './lib/store.svelte.js';
+  import { api, setLockedHandler, setUnauthorizedHandler } from './lib/api.js';
+  import { app, clearSel, go, loadSettings, loadStatus, isOffline, refresh, setOffline, toast } from './lib/store.svelte.js';
   import { autoCheck } from './lib/updates.svelte.js';
   import { bytes, plural } from './lib/fmt.js';
   import Onboarding from './lib/Onboarding.svelte';
@@ -103,18 +104,85 @@
   $effect(() => {
     if (r.name === 'search') q = r.params.q || '';
   });
+  const canLock = $derived(!!app.status?.appLock || (app.status?.lockSet && app.unlocked));
   async function lockNow() {
+    if (app.status?.appLock) return lockApp();
     await api.relock().catch(() => {});
     app.unlocked = false;
     toast('Hidden items locked');
     loadStatus();
   }
+  // App lock: the whole app behind the PIN.
+  async function lockApp() {
+    await api.appLock().catch(() => {});
+    app.viewer = null;
+    app.editor = null;
+    clearSel();
+    showLock = true; // with "always open in decoy mode" the server alone wouldn't lock
+    await loadStatus();
+  }
+  let showLock = $state(false);
+  async function afterUnlock() {
+    showLock = false;
+    await loadStatus();
+    await loadSettings();
+    refresh();
+  }
+  setLockedHandler(() => {
+    if (app.status && !app.status.appLocked) app.status = { ...app.status, appLocked: true };
+  });
+  // Lock again after being away for the chosen time.
+  let away = 0;
+  $effect(() => {
+    const vis = async () => {
+      if (!app.status?.appLock) return;
+      if (document.hidden) { away = Date.now(); return; }
+      const after = Number((await api.appState().catch(() => null))?.after ?? 60);
+      if (away && after >= 0 && Date.now() - away >= after * 1000) lockApp();
+      away = 0;
+    };
+    document.addEventListener('visibilitychange', vis);
+    return () => document.removeEventListener('visibilitychange', vis);
+  });
   function navTo(k) {
     drawer = false;
     go(k);
   }
+  let pal = $state(null); // 'palette' | 'keys'
+  const commands = $derived([
+    ...NAV.filter((n) => typeof n !== 'string' && shown(n[0])).map((n) => ({ label: `Go to ${n[1]}`, icon: n[2], run: () => go(n[0]) })),
+    ...(canLock ? [{ label: 'Lock now', icon: 'lock', key: 'Ctrl L', run: lockNow }] : []),
+    { label: isOffline() ? 'Turn offline mode off' : 'Turn offline mode on', icon: 'plane', run: () => setOffline(!isOffline()) },
+    { label: 'Select photos', icon: 'check', key: 'S', run: () => { if (!SELECTABLE.has(r.name)) go('library'); app.selecting = true; } },
+    { label: 'Search', icon: 'search', key: '/', run: () => document.getElementById('q')?.focus() },
+    { label: 'New album', icon: 'album', run: () => go('albums') },
+    { label: 'Check for updates', icon: 'update', run: () => go('about') },
+    { label: 'Themes and colors', icon: 'palette', run: () => go('settings/appearance') },
+    { label: 'Text size and motion', icon: 'text', run: () => go('settings/appearance') },
+    { label: 'Privacy and PIN', icon: 'shield', run: () => go('settings/privacy') },
+    { label: 'Library folders', icon: 'folder', run: () => go('settings/library') },
+    { label: 'Export, import or reset settings', icon: 'gear', run: () => go('settings') },
+    { label: 'Link a device', icon: 'qr', run: () => go('devices') },
+    { label: 'Free up space', icon: 'cloudok', run: () => go('backups') },
+    { label: 'Keyboard shortcuts', icon: 'kbd', key: '?', run: () => (pal = 'keys') },
+  ]);
   function globalKey(e) {
-    if (e.target.closest('input,textarea,select') || app.viewer || app.dialog) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 'k' && !app.editor) {
+      e.preventDefault();
+      pal = pal ? null : 'palette';
+      return;
+    }
+    if (mod && e.key.toLowerCase() === 'l' && canLock && app.viewer?.mode !== 'guest') {
+      e.preventDefault();
+      lockNow();
+      return;
+    }
+    if (pal || e.target.closest('input,textarea,select') || app.viewer || app.dialog) return;
+    if (e.key === '?') {
+      pal = 'keys';
+      return;
+    }
     if (e.key === 's' && !e.ctrlKey && !e.metaKey && SELECTABLE.has(r.name)) app.selecting ? clearSel() : (app.selecting = true);
     if (e.key === '/') {
       e.preventDefault();
@@ -124,11 +192,14 @@
 </script>
 
 <svelte:window onkeydown={globalKey} />
+{#if pal}<Palette mode={pal} {commands} onclose={() => (pal = null)} />{/if}
 
 {#if !ready}
   <div class="boot"><span class="spin"></span></div>
 {:else if app.status?.error}
   <div class="boot"><div class="empty"><Icon name="cloud" size={36} /><h3>Can’t reach your library</h3><p>{app.status.error}</p><button class="btn" onclick={() => location.reload()}>Try again</button></div></div>
+{:else if app.status?.appLocked || showLock}
+  <div class="boot"><Lock mode="app" onDone={afterUnlock} /></div>
 {:else if !app.status?.signedIn}
   <form class="login" onsubmit={login}>
     <img src="/icon.svg" alt="" width="56" height="56" />
@@ -153,8 +224,9 @@
       {#if app.status?.scanning}
         <div class="scan-pill"><span class="spin sm"></span> Checking folders{app.status.lastScan ? ` · ${plural(app.status.lastScan.seen, 'file')}` : '…'}</div>
       {/if}
-      {#if app.status?.lockSet && app.unlocked}
-        <button class="offline-pill" onclick={lockNow}><Icon name="lock" /><span><b>Lock now</b><br /><small class="muted">Locks Hidden again</small></span></button>
+      <button class="offline-pill" class:on={isOffline()} onclick={() => setOffline(!isOffline())} aria-pressed={isOffline()}><Icon name="plane" /><span><b>{isOffline() ? 'Offline mode is on' : 'Offline mode'}</b><br /><small class="muted">{isOffline() ? 'No network at all' : 'Kill switch: block all network'}</small></span><i class="sw-dot" class:on={isOffline()}></i></button>
+      {#if canLock}
+        <button class="offline-pill" onclick={lockNow}><Icon name="lock" /><span><b>Lock now</b><br /><small class="muted">{app.status?.appLock ? 'Ctrl+L' : 'Locks Hidden again'}</small></span></button>
       {/if}
     </nav>
     {#if drawer}<button class="drawer-scrim" aria-label="Close menu" onclick={() => (drawer = false)}></button>{/if}
@@ -168,6 +240,7 @@
         <Icon name="search" size={18} />
         <input id="q" bind:value={q} placeholder="Search names, cameras, lenses, folders…" aria-label="Search" />
       </form>
+      <button class="ib hide-sm" onclick={() => (pal = 'palette')} title="Command palette (Ctrl+K)" aria-label="Command palette"><Icon name="kbd" /></button>
       {#if SELECTABLE.has(r.name)}
         <button class="ib" class:on={app.selecting} onclick={() => (app.selecting ? clearSel() : (app.selecting = true))} title="Select (S)" aria-label="Select" aria-pressed={app.selecting}><Icon name="check" /></button>
       {/if}
@@ -175,6 +248,9 @@
 
     <main>
       <div class="pad">
+        {#if isOffline()}
+          <div class="offbanner" role="status"><Icon name="plane" /><span><b>Offline mode is on.</b> FluidGallery won’t touch the network: no backups to other places, sync, sharing links or update checks.</span><button class="btn sm" onclick={() => setOffline(false)}>Turn off</button></div>
+        {/if}
         {#if r.name === 'library'}
           <Gallery filter={{}} memories empty="Your library is empty" emptyHint={app.status?.folders?.length ? (app.status?.scanning ? 'Looking through your folders…' : 'No photos or videos found in your folders yet. You can add more in Settings → Library and folders.') : 'Add a folder in Settings → Library and folders to get started.'} />
         {:else if r.name === 'favorites'}

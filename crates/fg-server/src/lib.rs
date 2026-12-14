@@ -4,11 +4,13 @@
 #[cfg(feature = "ai")]
 pub mod ai;
 pub mod api;
+pub mod applock;
 pub mod auth;
 pub mod backups;
 pub mod edits;
 pub mod links;
 pub mod release_sig;
+pub mod shares;
 pub mod stores;
 pub mod updates;
 pub mod web;
@@ -82,6 +84,7 @@ pub struct State {
     pub cfg: Config,
     pub sessions: auth::Sessions,
     pub unlocks: auth::Unlocks,
+    pub app_tokens: applock::Tokens,
     pub throttle: auth::Throttle,
     pub scanning: AtomicBool,
     pub rescan: AtomicBool,
@@ -94,10 +97,46 @@ pub struct State {
 
 pub type App = Arc<State>;
 
+/// Offline mode: the kill switch for every connection FluidGallery makes by itself (backups to
+/// remote places, device sync, update checks, model downloads). Serving this device's own
+/// app and pages is not affected.
+static OFFLINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn offline() -> bool {
+    OFFLINE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_offline(on: bool) {
+    OFFLINE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub const OFFLINE_MSG: &str =
+    "Offline mode is on, so FluidGallery doesn't use the network. Turn it off in Settings › Privacy.";
+
+/// Call before any outgoing connection.
+pub fn net_check() -> Result<(), String> {
+    if offline() {
+        Err(OFFLINE_MSG.into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Reads the offline setting from the library ("true" as stored by the settings API).
+pub fn load_offline(lib: &fg_core::Library) {
+    let on = lib
+        .setting("offline")
+        .ok()
+        .flatten()
+        .is_some_and(|v| v == "true");
+    set_offline(on);
+}
+
 /// Opens the library and prepares the shared state.
 pub fn open(cfg: Config) -> Result<App, String> {
     let lib = fg_core::Library::open(&cfg.data)
         .map_err(|e| format!("can't open the library in {}: {e}", cfg.data.display()))?;
+    load_offline(&lib);
     for l in &cfg.libraries {
         if let Err(e) = lib.add_folder(&l.to_string_lossy()) {
             eprintln!("fluidgallery: skipping library folder {}: {e}", l.display());
@@ -129,6 +168,7 @@ pub fn open(cfg: Config) -> Result<App, String> {
         lib,
         sessions: auth::Sessions::new(),
         unlocks: auth::Unlocks::new(),
+        app_tokens: applock::Tokens::default(),
         throttle: auth::Throttle::new(),
         scanning: AtomicBool::new(false),
         rescan: AtomicBool::new(false),
@@ -179,7 +219,9 @@ pub fn spawn_background(state: &App) {
 
 /// The whole HTTP app: API plus the embedded web app.
 pub fn router(state: &App) -> axum::Router {
-    let r = api::router(state.clone()).fallback(web::serve);
+    let r = api::router(state.clone())
+        .merge(shares::public(state.clone()))
+        .fallback(web::serve);
     match state.cfg.allowed_host.clone() {
         Some(h) => r.layer(axum::middleware::from_fn(
             move |req: axum::extract::Request, next: axum::middleware::Next| {

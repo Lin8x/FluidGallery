@@ -2,14 +2,76 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-14
 
-### Android
+Phase 3 of building every mockup feature into the app: the editors.
 
-- In-app updates install. Every Android build up to 0.3.1 said it was version 1.0 (code 1),
-  so Settings → Updates answered "You already have this version". The APK now carries the
-  release's version, the build checks it, and the app only refuses an older download.
-  Copies on 0.3.1 or older update in-app to the next release.
+- **Photo editor layers**: every drawing, text, hidden part and added photo is a layer you
+  can reorder, hide, fade or delete. Add another photo as a layer.
+- **Select tools**: rectangle, ellipse, lasso, magic wand, sky and subject, Select all and
+  Invert. Erase, fill, blur, pixelate, make black and white, brighten or darken a selection.
+- **Brushes and shapes**: pen, pencil, marker, highlighter, spray, calligraphy, neon, chalk
+  and eraser; filled or outlined arrows, lines, boxes and circles; fill bucket; eyedropper.
+- **Effects**: blur, glow, tilt-shift, motion blur, pixelate, light leak and duotone.
+- **Save dialog**: replace or save a copy with its own name; JPEG, WebP, PNG, TIFF or AVIF
+  (with FFmpeg); quality; size; keep all details, all but location, or none; watermark.
+- **Video editor**: speed from 0.25× to 4× (sound keeps its pitch), filters, brightness,
+  contrast and saturation, crop to 1:1, 9:16, 16:9, 4:5, 4:3 or free, stabilize, slow zoom,
+  captions with timing, a music track with its own volume, mute, and timeline zoom.
+- **Video export**: MP4, MOV, WebM or GIF at the original size, 4K, 1080p, 720p or 480p.
+- **Android updates install**: every Android build up to 0.3.1 said it was version 1.0
+  (code 1), so Settings › Updates answered "You already have this version". The APK now
+  carries the release's version, the build checks it, and the app only refuses an older
+  download. Copies on 0.3.1 or older update in-app to this release.
+- **Android folder picker**: Add folder in the welcome tour and Settings opens the system
+  folder picker.
+- **Fixes**: messages at the bottom of the screen now go away on their own instead of
+  staying until three more arrived; copies saved in PNG, WebP, TIFF or AVIF sit next to
+  the original in the timeline; scrolling no longer shows a photo twice when one was just
+  added.
+
+## [0.5.0] - 2026-12-14
+
+Phase 2 of building every mockup feature into the app.
+
+- **App lock**: Settings › Privacy can lock the whole app behind your PIN. It asks when the
+  app opens and again after you've been away (right away, 1, 5 or 15 minutes, or only at
+  start). Lock now in the menu, or Ctrl+L. The server enforces it, not just the screen.
+- **Decoy PIN**: opens a normal-looking library made only of photos you choose. Hidden,
+  albums, people, places, backups and devices look empty, and nothing can be changed. Decoy
+  photos builds it from random safe photos (no faces, no screenshots, between two dates, how
+  many, new ones each time if you like) or ones you pick, with a preview. It can also open in
+  decoy mode without a PIN; your real PIN gets you to your real library.
+- **Panic PIN**: typed at any PIN prompt, it silently erases the library on this device:
+  catalog, albums, people, previews, edit history, settings, backup settings and linked
+  devices. Photo files stay unless you also turn on deleting hidden files. Optionally erase
+  after 5 to 30 wrong PINs in a row, with a warning 3 tries before.
+- **Hidden leak check**: shows where hidden items could still be seen. It says plainly that
+  hidden items are still files in your folders that other apps can open.
+
+## [0.4.0] - 2026-12-14
+
+Phase 1 of building every mockup feature into the app (see docs/mockup-coverage.md).
+
+- **People**: Known and Unknown sections, Select to merge, hide or remove several at once,
+  Hide and Remove on each person, "Not a face" and "It's someone I know…" for unnamed faces,
+  a Hidden people list to show them again, and "Not this person" for several photos at once
+  from the selection bar.
+- **Albums**: Separate an album into new ones by month, year, type, camera or folder, and
+  Share with people: a link to a simple page with the album, set to view or view and download,
+  with an expiry, an optional password and location removed from downloads. Hidden and
+  deleted photos never show. Links come from the server web app; the desktop and phone apps
+  offer Send to apps instead, since nobody else can reach them.
+- **Offline mode**: a kill switch in the menu and in Settings › Privacy. It stops backups to
+  servers and cloud services, device sync, share links, model downloads and update checks
+  until you turn it off, with a banner while it's on.
+- **Guest view**: select photos and choose Show only these to hand your device over. Swiping
+  can't leave them, and leaving needs your PIN when one is set.
+- **Settings**: export your settings to a file, import them on another device, or reset them
+  (photos, PIN, backups and linked devices stay). Text size (Normal, Large, Larger) and
+  Reduce motion in Appearance.
+- **Command palette** (Ctrl+K or the keyboard button) and a keyboard shortcuts list (?).
+  Ctrl+L locks Hidden again.
 
 ## [0.3.1] - 2026-12-13
 

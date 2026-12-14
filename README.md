@@ -15,7 +15,16 @@ clickable mockup in [`mockups/gallery/`](mockups/gallery/).
   lens or folder.
 - **Viewer** with zoom, swipe, full details and every metadata field, and a video player
   with frame-by-frame stepping and playback speed.
-- **Albums**: create, rename, combine, add to and remove from; deleting an album keeps its photos.
+- **Albums**: create, rename, combine, separate by month, year, type, camera or folder, add to and
+  remove from; deleting an album keeps its photos. **Share links** from the server: view or
+  download, expiry, optional password, location removed, hidden photos never shown.
+- **Offline mode**: one switch stops every connection the app makes by itself (backups to
+  services, sync, share links, model downloads, update checks).
+- **Guest view**: show only the photos you picked; leaving needs your PIN.
+- **App lock** with a **decoy PIN** (opens only photos you choose) and a **panic PIN** (erases the
+  library on the device), enforced by the server, plus a hidden-photos leak check.
+- **Command palette** (Ctrl+K), shortcuts list (?), text size and reduce motion, and settings
+  export, import and reset.
 - **Places** from photo locations, drawn offline. Nothing is looked up online.
 - **Favorites, Videos, Clean up** (exact duplicates, screenshots, large videos).
 - **Hidden** with an optional PIN, enforced by the server, with a growing wait after wrong tries
@@ -29,9 +38,13 @@ clickable mockup in [`mockups/gallery/`](mockups/gallery/).
   WebDAV, or through rclone Google Drive, OneDrive, Dropbox, SFTP, SMB and FTP, on a schedule, copying only what changed, with
   checking and restore that brings back albums, favorites and hidden items.
   See [docs/backups.md](docs/backups.md).
-- **Photo editor**: adjust, filters, crop and straighten, resize, text, drawing and hiding
-  parts. The original is always kept, and every edit can be changed or reverted later.
-- **Video editor**: trim, cut parts out and split, losslessly or frame-exact (needs FFmpeg).
+- **Photo editor**: adjust, filters, crop and straighten, resize, text, nine brushes and
+  shapes, hiding parts, select tools (lasso, magic wand, sky, subject), effects and layers.
+  Save as JPEG, WebP, PNG, TIFF or AVIF with your own size, details and watermark. The
+  original is always kept, and every edit can be changed or reverted later.
+- **Video editor**: trim, cut parts out and split, losslessly or frame-exact; speed, filters,
+  crop, stabilize, slow zoom, captions and a music track; save as MP4, MOV, WebM or GIF
+  (needs FFmpeg).
   See [docs/editors.md](docs/editors.md).
 - **Linked devices**: link with a one-time code. Favorites, hidden items, albums, date fixes and
   Recently deleted stay the same on every device. Photos and videos can be copied between

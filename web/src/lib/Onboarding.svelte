@@ -16,7 +16,8 @@
   const TILES = ['#7fb2ff', '#ffb36b', '#7ad1a8', '#c49bff', '#ff8fa3', '#6fd6e0'];
 
   async function addFolder() {
-    let p = isDesktop ? await pickFolder() : undefined;
+    let p;
+    try { p = await pickFolder(undefined, { android: true }); } catch (e) { return errToast(e); }
     if (p === undefined) p = await prompt('Add a folder', '', 'Add', isAndroid ? 'Full path of a folder on this phone, like /storage/emulated/0/DCIM' : 'Full path of a folder on the server, like /photos');
     if (!p) return;
     try {
@@ -169,6 +170,7 @@
     .ob-text p { font-size: 15px; margin: 0 auto 16px; max-width: 340px; }
     .ob-ctl { margin: 0 auto; }
     .ob-ctl > .btn { margin: 0 auto; display: flex; }
+    .ob-ctl .swatches { justify-content: center; }
     .ob-foot { display: grid; grid-template-columns: 1fr; justify-items: center; gap: 12px; }
     .ob-foot > .btn.pri { order: -1; width: 100%; max-width: 360px; justify-content: center; height: 48px; }
     .ob-foot > .btn.ghost { order: 2; }

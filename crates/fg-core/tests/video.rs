@@ -135,6 +135,163 @@ fn cut_join_split_and_exact() {
 }
 
 #[test]
+fn speed_crop_text_music_and_formats() {
+    if !has_ffmpeg() {
+        eprintln!("skipped: no FFmpeg");
+        return;
+    }
+    use fg_core::video::Look;
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path().join("videos");
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("clip.mp4");
+    let ff = |args: &[&str], out: &std::path::Path| {
+        assert!(Command::new("ffmpeg")
+            .args(["-v", "error", "-y"])
+            .args(args)
+            .arg(out)
+            .status()
+            .unwrap()
+            .success())
+    };
+    ff(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=160x120:rate=25",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440",
+            "-t",
+            "4",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+        ],
+        &src,
+    );
+    let music = t.path().join("m.wav");
+    ff(
+        &["-f", "lavfi", "-i", "sine=frequency=880", "-t", "1"],
+        &music,
+    );
+    let lib = Library::open(t.path().join("data")).unwrap();
+    lib.add_folder(dir.to_str().unwrap()).unwrap();
+    lib.scan_all(&|_| {}).unwrap();
+    let id = lib.list(&Default::default()).unwrap()[0].id;
+    let all = [Part {
+        start: 0.0,
+        end: 4.0,
+    }];
+
+    // Twice as fast, cropped to the left half, in black and white: about 2 s at 80x120.
+    let look = Look {
+        speed: 2.0,
+        crop: Some([0.0, 0.0, 0.5, 1.0]),
+        filter: "bw".into(),
+        stabilize: true,
+        ..Default::default()
+    };
+    let ids = lib.edit_video(id, &all, false, false, None, &look).unwrap();
+    let it = lib.item(ids[0]).unwrap();
+    assert!(
+        (1.8..2.3).contains(&it.duration.unwrap()),
+        "{:?}",
+        it.duration
+    );
+    assert_eq!((it.width, it.height), (Some(80), Some(120)));
+
+    // Text over the first second, music under the sound, smaller, as WebM.
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(10, 10, image::Rgba([255, 0, 0, 128]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let overlay = lib.stage_upload("overlay", &png.into_inner()).unwrap();
+    let mu = lib
+        .stage_upload("music", &std::fs::read(&music).unwrap())
+        .unwrap();
+    let look = Look {
+        overlay: Some(overlay.clone()),
+        overlay_to: Some(1.0),
+        music: Some(mu.clone()),
+        music_volume: Some(0.5),
+        height: 60,
+        format: "webm".into(),
+        zoom: true,
+        ..Default::default()
+    };
+    let parts = [
+        Part {
+            start: 0.0,
+            end: 1.0,
+        },
+        Part {
+            start: 2.0,
+            end: 4.0,
+        },
+    ];
+    let ids = lib
+        .edit_video(id, &parts, false, false, None, &look)
+        .unwrap();
+    let it = lib.item(ids[0]).unwrap();
+    assert_eq!(it.name, "clip (edited).webm");
+    // WebM details come from FFmpeg here; the scanner reads MP4 and MOV.
+    let info = Command::new("ffmpeg")
+        .args(["-hide_banner", "-i", &it.path])
+        .output()
+        .unwrap();
+    let info = String::from_utf8_lossy(&info.stderr);
+    assert!(
+        info.contains("vp9") && info.contains("80x60") && info.contains("opus"),
+        "{info}"
+    );
+    assert!(
+        info.contains("Duration: 00:00:03") || info.contains("Duration: 00:00:02.9"),
+        "{info}"
+    );
+    // Uploads are used once.
+    assert!(lib.edit_video(id, &all, false, false, None, &look).is_err());
+
+    // GIF, muted.
+    let look = Look {
+        format: "gif".into(),
+        volume: Some(0.0),
+        ..Default::default()
+    };
+    let ids = lib.edit_video(id, &all, false, false, None, &look).unwrap();
+    assert_eq!(lib.item(ids[0]).unwrap().name, "clip (trimmed).gif");
+
+    // Out-of-range settings are refused.
+    for bad in [
+        Look {
+            speed: 9.0,
+            ..Default::default()
+        },
+        Look {
+            crop: Some([0.8, 0.0, 0.5, 1.0]),
+            ..Default::default()
+        },
+        Look {
+            filter: "nope".into(),
+            ..Default::default()
+        },
+        Look {
+            music: Some("../../etc/passwd".into()),
+            ..Default::default()
+        },
+    ] {
+        assert!(lib.edit_video(id, &all, false, false, None, &bad).is_err());
+    }
+    assert!(lib.stage_upload("overlay", b"not a png").is_err());
+}
+
+#[test]
 fn videos_lose_their_details_without_ffmpeg() {
     if !has_ffmpeg() {
         eprintln!("skipped: no FFmpeg to make the sample");

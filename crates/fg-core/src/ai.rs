@@ -131,6 +131,8 @@ pub struct Person {
     /// A face (in a visible photo) to show for this person.
     pub cover: Option<i64>,
     pub count: i64,
+    /// Left out of People; their photos stay in the library.
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -265,16 +267,26 @@ impl Library {
     }
 
     /// People with at least one visible photo, named people first, then by photo count.
+    /// Hidden people are left out (see `hidden_people`).
     pub fn people(&self) -> Result<Vec<Person>> {
+        self.people_where("p.hidden=0")
+    }
+
+    /// People someone hid from People.
+    pub fn hidden_people(&self) -> Result<Vec<Person>> {
+        self.people_where("p.hidden=1")
+    }
+
+    fn people_where(&self, cond: &str) -> Result<Vec<Person>> {
         let db = self.db();
         let mut st = db.prepare(&format!(
             "SELECT p.id, p.name,
                (SELECT f2.id FROM faces f2 JOIN items i2 ON i2.id=f2.item
                  WHERE f2.person=p.id AND i2.hidden=0 AND i2.deleted IS NULL
                  ORDER BY f2.id=p.cover DESC, f2.w*f2.h DESC LIMIT 1),
-               COUNT(DISTINCT f.item) n FROM people p
+               COUNT(DISTINCT f.item) n, p.hidden FROM people p
              JOIN faces f ON f.person=p.id JOIN items i ON i.id=f.item
-             WHERE {VISIBLE} GROUP BY p.id
+             WHERE {VISIBLE} AND {cond} GROUP BY p.id
              ORDER BY p.name IS NULL, n DESC, p.id"
         ))?;
         let rows = st.query_map([], |r| {
@@ -283,13 +295,14 @@ impl Library {
                 name: r.get(1)?,
                 cover: r.get(2)?,
                 count: r.get(3)?,
+                hidden: r.get::<_, i64>(4)? != 0,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn person(&self, id: i64) -> Result<Person> {
-        self.people()?
+        self.people_where("1")?
             .into_iter()
             .find(|p| p.id == id)
             .ok_or(Error::NotFound)
@@ -349,6 +362,50 @@ impl Library {
             return Err(Error::NotFound);
         }
         self.group_faces()
+    }
+
+    /// "Not this person" for several photos at once: their faces leave the person and are
+    /// not grouped into anyone again by themselves.
+    pub fn remove_from_person(&self, person: i64, items: &[i64]) -> Result<usize> {
+        let mut n = 0;
+        {
+            let db = self.db();
+            let mut st =
+                db.prepare("UPDATE faces SET person=NULL, manual=1 WHERE person=? AND item=?")?;
+            for it in items {
+                n += st.execute(params![person, it])?;
+            }
+        }
+        self.group_faces()?;
+        Ok(n)
+    }
+
+    /// Hides or shows a person in People. Their photos stay in the library either way.
+    pub fn hide_person(&self, id: i64, hidden: bool) -> Result<()> {
+        let n = self.db().execute(
+            "UPDATE people SET hidden=? WHERE id=?",
+            params![hidden as i64, id],
+        )?;
+        if n == 0 {
+            return Err(Error::NotFound);
+        }
+        Ok(())
+    }
+
+    /// Removes a person: their faces are let go and never grouped again. Photos stay.
+    pub fn remove_person(&self, id: i64) -> Result<()> {
+        let db = self.db();
+        let tx = db.unchecked_transaction()?;
+        tx.execute(
+            "UPDATE faces SET person=NULL, manual=1 WHERE person=?",
+            [id],
+        )?;
+        let n = tx.execute("DELETE FROM people WHERE id=?", [id])?;
+        tx.commit()?;
+        if n == 0 {
+            return Err(Error::NotFound);
+        }
+        Ok(())
     }
 
     pub fn set_person_cover(&self, id: i64, face: i64) -> Result<()> {

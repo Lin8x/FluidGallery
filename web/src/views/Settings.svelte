@@ -1,8 +1,10 @@
 <script>
   import Icon from '../lib/Icon.svelte';
   import Lock from '../lib/Lock.svelte';
+  import PrivacyLocks from '../lib/PrivacyLocks.svelte';
+  import DecoyBuilder from '../lib/DecoyBuilder.svelte';
   import { api } from '../lib/api.js';
-  import { app, confirm, errToast, go, loadStatus, LOOKS, prompt, refresh, setSetting, setSettings, SURF, toast } from '../lib/store.svelte.js';
+  import { app, confirm, errToast, go, loadSettings, loadStatus, LOOKS, prompt, refresh, setSetting, setSettings, SURF, toast, isOffline, setOffline } from '../lib/store.svelte.js';
   import { bytes, plural } from '../lib/fmt.js';
   import { isDesktop, isAndroid, pickFolder } from '../lib/desktop.js';
 
@@ -15,7 +17,7 @@
   }
 
   let { sub = null } = $props();
-  const TITLES = { appearance: 'Appearance and themes', library: 'Library and folders', smart: 'Smart features', privacy: 'Privacy and security' };
+  const TITLES = { appearance: 'Appearance and themes', library: 'Library and folders', smart: 'Smart features', privacy: 'Privacy and security', decoy: 'Decoy photos' };
   const SWATCH = ['#0b62f5', '#0e8fa3', '#12a383', '#1f8a4c', '#c27c00', '#e0603a', '#e5484d', '#d14b7f', '#7b4fe0', '#4b5563'];
   const lookSwatch = (l) => (l[3] === 'oled' ? '#000' : l[3] === 'tinted' ? `color-mix(in srgb,${l[2]} 18%,#fff)` : SURF[l[3]] ? `color-mix(in srgb,${SURF[l[3]]} 22%,#fff)` : '#eef0f3');
   function pickLook(l) {
@@ -39,7 +41,8 @@
   });
 
   async function addFolder() {
-    let p = isDesktop ? await pickFolder() : undefined;
+    let p;
+    try { p = await pickFolder(undefined, { android: true }); } catch (e) { return errToast(e); }
     if (p === undefined) p = await prompt('Add a folder', '', 'Add', isAndroid ? 'Full path of a folder on this phone, like /storage/emulated/0/DCIM' : 'Full path of a folder on the server, like /photos');
     if (!p) return;
     try {
@@ -103,6 +106,43 @@
     toast('Hidden items locked');
     loadStatus();
   }
+  // Export, import and reset of preferences. Locks, backups and devices aren't included.
+  const NOT_EXPORTED = /^(lock_|backup_|sync_|ai_)|^(device_id|default_folders|shares|salt)$/;
+  function exportSettings() {
+    const out = Object.fromEntries(Object.entries(app.settings || {}).filter(([k]) => !NOT_EXPORTED.test(k)));
+    const blob = new Blob([JSON.stringify({ fluidgallery: 'settings', version: 1, settings: out }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'fluidgallery-settings.json';
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast('Settings exported');
+  }
+  async function importSettings(e) {
+    const f = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!f) return;
+    try {
+      const j = JSON.parse(await f.text());
+      const p = j?.fluidgallery === 'settings' ? j.settings : null;
+      if (!p || typeof p !== 'object') return toast('That file isn’t a FluidGallery settings file');
+      const clean = Object.fromEntries(Object.entries(p).filter(([k]) => /^[a-z0-9_]{1,40}$/.test(k) && !NOT_EXPORTED.test(k)));
+      if (!(await confirm('Import these settings?', `${Object.keys(clean).length} settings from the file replace the ones here.`, 'Import'))) return;
+      await setSettings(clean);
+      toast('Settings imported');
+    } catch (err) { errToast(err); }
+  }
+  async function resetAll() {
+    if (!(await confirm('Reset all settings?', 'Looks, layout and preferences go back to how they were at the start. Your photos, albums, people, PIN, backups and linked devices stay.', 'Reset', true))) return;
+    try {
+      await api.resetSettings();
+      await loadSettings();
+      localStorage.removeItem('fg-info');
+      toast('Settings reset');
+    } catch (err) { errToast(err); }
+  }
 </script>
 
 {#snippet nav(href, color, icon, title, small)}
@@ -135,6 +175,14 @@
       </div>
     </section>
     <section>
+      <h3>Your settings</h3>
+      <div class="rows">
+        <button class="row nav-row" onclick={exportSettings}><span class="stile" style="background:#0b62f5"><Icon name="download" size={18} /></span><span class="two"><b>Export settings</b><small class="muted">A small file with your look, layout and preferences. No PINs, passwords or keys.</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
+        <label class="row nav-row"><span class="stile" style="background:#1f9d55"><Icon name="upload" size={18} /></span><span class="two"><b>Import settings</b><small class="muted">From a file exported on another device</small></span><span class="chev"><Icon name="right" size={18} /></span><input type="file" accept=".json,application/json" hidden onchange={importSettings} /></label>
+        <button class="row nav-row" onclick={resetAll}><span class="stile" style="background:#e5484d"><Icon name="refresh" size={18} /></span><span class="two"><b>Reset settings</b><small class="muted">Everything back to how it was at the start. Your photos, albums, people, PIN, backups and linked devices stay.</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
+      </div>
+    </section>
+    <section>
       <h3>Help</h3>
       <div class="rows">
         <button class="row nav-row" onclick={() => { localStorage.removeItem('fg-onboarded'); sessionStorage.setItem('fg-replay', '1'); location.reload(); }}><span class="stile" style="background:#5b616b"><Icon name="sparkle" size={18} /></span><span class="two"><b>Replay the welcome tour</b><small class="muted">The intro from the first start</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
@@ -144,7 +192,7 @@
   </div>
 {:else}
   <div class="settings narrow">
-    <div><button class="btn ghost back" onclick={() => go('settings')}><Icon name="left" /> Settings</button><h2 class="sub-t">{TITLES[sub] || 'Settings'}</h2></div>
+    <div><button class="btn ghost back" onclick={() => go(sub === 'decoy' ? 'settings/privacy' : 'settings')}><Icon name="left" /> {sub === 'decoy' ? 'Privacy and security' : 'Settings'}</button><h2 class="sub-t">{TITLES[sub] || 'Settings'}</h2></div>
 
   {#if sub === 'appearance'}
     <section>
@@ -184,6 +232,19 @@
         <label class="row"><span class="two grow"><b>Corner roundness</b><small class="muted">{s.radius === '' || s.radius == null ? 14 : s.radius}px</small></span>
           <input type="range" min="0" max="24" value={s.radius === '' || s.radius == null ? 14 : s.radius} oninput={(e) => setSetting('radius', Number(e.target.value))} style="max-width:200px" /></label>
         <div class="row"><span class="grow muted">Back to the FluidGallery look</span><button class="btn sm ghost" onclick={resetLook}>Reset to defaults</button></div>
+      </div>
+    </section>
+    <section>
+      <h3>Accessibility</h3>
+      <div class="rows">
+        <div class="row"><span class="two grow"><b>Text size</b><small class="muted">Makes text, buttons and thumbnails bigger together</small></span>
+          <div class="seg">
+            {#each [['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']] as [k, l]}<button class:on={(s.text_size || 'normal') === k} onclick={() => setSetting('text_size', k)}>{l}</button>{/each}
+          </div></div>
+        <div class="row"><span class="two grow"><b>Motion</b><small class="muted">Reduce turns off animations and smooth scrolling</small></span>
+          <div class="seg">
+            {#each [['system', 'Like my device'], ['reduce', 'Reduce'], ['full', 'Full']] as [k, l]}<button class:on={(s.motion || 'system') === k} onclick={() => setSetting('motion', k)}>{l}</button>{/each}
+          </div></div>
       </div>
     </section>
 
@@ -228,6 +289,13 @@
 
   {:else if sub === 'privacy'}
     <section>
+      <h3>Network</h3>
+      <div class="rows">
+        <label class="row"><span class="grow">Offline mode (kill switch)<br /><small class="muted">Blocks every connection FluidGallery makes by itself: backups to servers and cloud services, device sync, model downloads and update checks. Backups to folders on this device keep working.</small></span>
+          <input type="checkbox" class="sw" checked={isOffline()} onchange={(e) => setOffline(e.target.checked)} /></label>
+      </div>
+    </section>
+    <section>
       <h3>Privacy</h3>
       <div class="rows">
         <label class="row"><span class="grow">Remove location, camera and dates when sharing or downloading<br /><small class="muted">Pixels aren’t changed. Rotation and colors are kept.</small></span>
@@ -251,6 +319,11 @@
         {/if}
       </div>
     </section>
+
+    <PrivacyLocks />
+
+  {:else if sub === 'decoy'}
+    <DecoyBuilder />
 
   {:else if sub === 'smart'}
     {#if !st.ai || !ai}
