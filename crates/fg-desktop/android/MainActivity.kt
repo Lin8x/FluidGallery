@@ -9,11 +9,13 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
@@ -65,7 +67,7 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     this.webView = webView
     webView.addJavascriptInterface(Updates(), "FluidGalleryAndroid")
-    webView.addJavascriptInterface(Sharer(), "FluidAndroid")
+    webView.addJavascriptInterface(Bridge(), "FluidAndroid")
     if (scanWhenReady) rescan()
   }
 
@@ -193,10 +195,11 @@ class MainActivity : TauriActivity() {
     wv.post { wv.evaluateJavascript(RESCAN_JS, null) }
   }
 
-  // Android's WebView has no Web Share API, so the library's Share button calls this
-  // instead: it copies the files (already cleaned of their details by the library when
-  // that's on) into the app's cache and opens Android's share sheet with them.
-  inner class Sharer {
+  // Android's WebView has no Web Share API and no folder picker, so the library calls these
+  // instead (web/src/lib/desktop.js).
+  inner class Bridge {
+    // Share: copies the files (already cleaned of their details by the library when that's
+    // on) into the app's cache and opens Android's share sheet with them.
     @JavascriptInterface
     fun share(json: String) {
       val wv = webView ?: return
@@ -217,6 +220,65 @@ class MainActivity : TauriActivity() {
         }
       }.start()
     }
+
+    // "Choose a folder" (welcome tour) and "Add folder" (Settings): opens Android's folder
+    // picker and answers with an `fg-folder` event that carries the folder's path.
+    @JavascriptInterface
+    fun pickFolder() {
+      runOnUiThread {
+        try {
+          pickTree.launch(null)
+        } catch (e: Exception) {
+          folderPicked(JSONObject().put("error", "Couldn't open Android's folder picker: ${e.message}"))
+        }
+      }
+    }
+  }
+
+  // Android's folder picker answers with a document tree, but the library reads folders by
+  // path, as it does the usual DCIM, Pictures and Movies. With access to photos and videos
+  // the app may read them from any folder on the phone or an SD card, so the tree is turned
+  // back into the folder's path.
+  private val pickTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    val detail = JSONObject()
+    if (uri != null) {
+      val path = treePath(uri)
+      if (path == null) {
+        detail.put("error", "FluidGallery can only add folders on this phone or its SD card. Choose a folder from there.")
+      } else {
+        detail.put("path", path)
+        // Keeps the picked folder readable across restarts too, where Android allows it.
+        try {
+          contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (e: Exception) {}
+      }
+    }
+    folderPicked(detail)
+    // The folder's photos only show once the app may read photos and videos.
+    if (uri != null && !hasAccess()) askForPhotosAndVideos()
+  }
+
+  private fun folderPicked(detail: JSONObject) {
+    val wv = webView ?: return
+    wv.post {
+      wv.evaluateJavascript("window.dispatchEvent(new CustomEvent('fg-folder', { detail: $detail }))", null)
+    }
+  }
+
+  // content://com.android.externalstorage.documents/tree/primary:DCIM/Camera is
+  // /storage/emulated/0/DCIM/Camera; an SD card's trees start with its id, like 1A2B-3C4D:.
+  private fun treePath(uri: Uri): String? {
+    val id = try { DocumentsContract.getTreeDocumentId(uri) } catch (e: Exception) { return null }
+    if (uri.authority == "com.android.providers.downloads.documents") {
+      return if (id.startsWith("raw:/")) id.removePrefix("raw:") else if (id == "downloads") "/storage/emulated/0/Download" else null
+    }
+    if (uri.authority != "com.android.externalstorage.documents") return null
+    val colon = id.indexOf(':')
+    if (colon < 0) return null
+    val volume = id.substring(0, colon)
+    val rest = id.substring(colon + 1).trim('/')
+    val root = if (volume.equals("primary", ignoreCase = true)) "/storage/emulated/0" else "/storage/$volume"
+    return if (rest.isEmpty()) root else "$root/$rest"
   }
 
   private fun prepare(items: JSONArray, page: String?): List<Pair<File, String>> {

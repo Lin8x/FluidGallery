@@ -39,7 +39,8 @@
   });
 
   async function addFolder() {
-    let p = isDesktop ? await pickFolder() : undefined;
+    let p;
+    try { p = await pickFolder(undefined, { android: true }); } catch (e) { return errToast(e); }
     if (p === undefined) p = await prompt('Add a folder', '', 'Add', isAndroid ? 'Full path of a folder on this phone, like /storage/emulated/0/DCIM' : 'Full path of a folder on the server, like /photos');
     if (!p) return;
     try {
