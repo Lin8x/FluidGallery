@@ -4,6 +4,7 @@
 #[cfg(feature = "ai")]
 pub mod ai;
 pub mod api;
+pub mod applock;
 pub mod auth;
 pub mod backups;
 pub mod edits;
@@ -83,6 +84,7 @@ pub struct State {
     pub cfg: Config,
     pub sessions: auth::Sessions,
     pub unlocks: auth::Unlocks,
+    pub app_tokens: applock::Tokens,
     pub throttle: auth::Throttle,
     pub scanning: AtomicBool,
     pub rescan: AtomicBool,
@@ -166,6 +168,7 @@ pub fn open(cfg: Config) -> Result<App, String> {
         lib,
         sessions: auth::Sessions::new(),
         unlocks: auth::Unlocks::new(),
+        app_tokens: applock::Tokens::default(),
         throttle: auth::Throttle::new(),
         scanning: AtomicBool::new(false),
         rescan: AtomicBool::new(false),
