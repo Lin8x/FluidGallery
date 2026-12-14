@@ -21,6 +21,8 @@ clickable mockup in [`mockups/gallery/`](mockups/gallery/).
 - **Offline mode**: one switch stops every connection the app makes by itself (backups to
   services, sync, share links, model downloads, update checks).
 - **Guest view**: show only the photos you picked; leaving needs your PIN.
+- **App lock** with a **decoy PIN** (opens only photos you choose) and a **panic PIN** (erases the
+  library on the device), enforced by the server, plus a hidden-photos leak check.
 - **Command palette** (Ctrl+K), shortcuts list (?), text size and reduce motion, and settings
   export, import and reset.
 - **Places** from photo locations, drawn offline. Nothing is looked up online.

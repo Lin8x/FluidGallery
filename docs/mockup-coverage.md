@@ -42,12 +42,14 @@ each phase. ✅ built · 🟡 partly · ❌ not yet.
 | Hidden with PIN, wrong-try waits | ✅ | |
 | Strip location/camera/dates when sharing | ✅ | |
 | Recently deleted | ✅ | |
-| App lock (whole app), Lock now, fingerprint | ❌ | Phase 2 |
-| Decoy PIN and decoy library builder, always-open decoy | ❌ | Phase 2 |
-| Panic PIN | ❌ | Phase 2 |
+| App lock (whole app), Lock now, lock again after leaving | ✅ | 0.5.0 |
+| Fingerprint / face unlock | ❌ | needs an Android and Windows Hello bridge; later |
+| Decoy PIN and decoy library builder, always-open decoy | ✅ | 0.5.0, enforced by the server |
+| Panic PIN, erase after N wrong tries | ✅ | 0.5.0. Erases the library on the device; deleting hidden files is an opt-in |
 | Offline mode (kill switch) | ✅ | 0.4.0 |
 | Guest view (Show only these) | ✅ | 0.4.0 |
-| Hidden-photos leak check | ❌ | Phase 2 |
+| Hidden-photos leak check | ✅ | 0.5.0. Reports honestly that hidden items are still files other apps can open |
+| Encrypted Hidden vault (hidden files moved out of your folders) | ❌ | later |
 | Blur other faces when sharing, sensitive photo suggestions, auto-hide | ❌ | Phase 4 |
 | Network log, Tor routing | ❌ | Phase 5 |
 
@@ -91,7 +93,7 @@ each phase. ✅ built · 🟡 partly · ❌ not yet.
 1. ✅ **Quick wins on what the app already has** (0.4.0): albums split/share, People known/unknown/hide,
    offline mode, guest view, reset/export/import settings, larger text and reduce motion,
    command palette and shortcuts.
-2. **Locks**: app lock, decoy PIN and library, panic PIN, leak check.
+2. ✅ **Locks** (0.5.0): app lock, decoy PIN and library, panic PIN, leak check.
 3. **Editors**: the full photo editor toolset and save dialog; video editor tools and export.
 4. **Smarts and tools**: things and pets, similar and blurry, metadata explorer and rules,
    converter, live photos and stacks, search by everything, map in details.

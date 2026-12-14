@@ -2,6 +2,25 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.5.0] - 2026-12-14
+
+Phase 2 of building every mockup feature into the app.
+
+- **App lock**: Settings › Privacy can lock the whole app behind your PIN. It asks when the
+  app opens and again after you've been away (right away, 1, 5 or 15 minutes, or only at
+  start). Lock now in the menu, or Ctrl+L. The server enforces it, not just the screen.
+- **Decoy PIN**: opens a normal-looking library made only of photos you choose. Hidden,
+  albums, people, places, backups and devices look empty, and nothing can be changed. Decoy
+  photos builds it from random safe photos (no faces, no screenshots, between two dates, how
+  many, new ones each time if you like) or ones you pick, with a preview. It can also open in
+  decoy mode without a PIN; your real PIN gets you to your real library.
+- **Panic PIN**: typed at any PIN prompt, it silently erases the library on this device:
+  catalog, albums, people, previews, edit history, settings, backup settings and linked
+  devices. Photo files stay unless you also turn on deleting hidden files. Optionally erase
+  after 5 to 30 wrong PINs in a row, with a warning 3 tries before.
+- **Hidden leak check**: shows where hidden items could still be seen. It says plainly that
+  hidden items are still files in your folders that other apps can open.
+
 ## [0.4.0] - 2026-12-14
 
 Phase 1 of building every mockup feature into the app (see docs/mockup-coverage.md).

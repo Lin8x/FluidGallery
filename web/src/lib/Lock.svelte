@@ -4,12 +4,13 @@
   import { untrack } from 'svelte';
   import { app, loadStatus, refresh } from './store.svelte.js';
 
-  /** mode: unlock | set */
+  /** mode: unlock (Hidden) | app (the whole app) | set */
   let { mode = 'unlock', onDone = () => {}, onCancel = null } = $props();
   let pin = $state('');
   let first = $state('');
   let current = $state('');
   let stage = $state(untrack(() => (mode === 'set' && app.status?.lockSet ? 'current' : mode === 'set' ? 'new' : 'unlock')));
+  const isApp = untrack(() => mode === 'app');
   let msg = $state('');
   let wait = $state(0);
   let busy = $state(false);
@@ -42,7 +43,10 @@
     if (pin.length < 4) return (msg = 'Use at least 4 digits');
     busy = true;
     try {
-      if (stage === 'unlock') {
+      if (stage === 'unlock' && isApp) {
+        await api.appUnlock(pin);
+        onDone();
+      } else if (stage === 'unlock') {
         await api.unlock(pin);
         app.unlocked = true;
         refresh();
@@ -69,6 +73,7 @@
       const m = /wait (\d+)/.exec(e.message);
       if (m) countdown(+m[1]);
       msg = e.status === 401 ? (b.tries ? `Wrong PIN (${b.tries} ${b.tries === 1 ? 'try' : 'tries'})` : 'Wrong PIN') : e.message;
+      if (b.eraseIn) msg += `. ${b.eraseIn} more wrong ${b.eraseIn === 1 ? 'try erases' : 'tries erase'} this library.`;
       if (stage === 'new' || stage === 'confirm') stage = app.status?.lockSet ? 'current' : 'new';
     }
     pin = '';
@@ -86,8 +91,8 @@
 
 <svelte:window onkeydown={key} />
 
-<div class="lock">
-  <Icon name="lock" size={34} />
+<div class="lock" class:applock={isApp}>
+  {#if isApp}<img src="/icon.svg" alt="" width="48" height="48" /><b class="lk-brand">FluidGallery</b>{:else}<Icon name="lock" size={34} />{/if}
   <h2>{title}</h2>
   <div class="dots" aria-label="{pin.length} digits entered">
     {#each Array(Math.max(4, pin.length)) as _, i}<i class:on={i < pin.length}></i>{/each}

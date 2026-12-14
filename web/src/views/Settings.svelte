@@ -1,6 +1,8 @@
 <script>
   import Icon from '../lib/Icon.svelte';
   import Lock from '../lib/Lock.svelte';
+  import PrivacyLocks from '../lib/PrivacyLocks.svelte';
+  import DecoyBuilder from '../lib/DecoyBuilder.svelte';
   import { api } from '../lib/api.js';
   import { app, confirm, errToast, go, loadSettings, loadStatus, LOOKS, prompt, refresh, setSetting, setSettings, SURF, toast, isOffline, setOffline } from '../lib/store.svelte.js';
   import { bytes, plural } from '../lib/fmt.js';
@@ -15,7 +17,7 @@
   }
 
   let { sub = null } = $props();
-  const TITLES = { appearance: 'Appearance and themes', library: 'Library and folders', smart: 'Smart features', privacy: 'Privacy and security' };
+  const TITLES = { appearance: 'Appearance and themes', library: 'Library and folders', smart: 'Smart features', privacy: 'Privacy and security', decoy: 'Decoy photos' };
   const SWATCH = ['#0b62f5', '#0e8fa3', '#12a383', '#1f8a4c', '#c27c00', '#e0603a', '#e5484d', '#d14b7f', '#7b4fe0', '#4b5563'];
   const lookSwatch = (l) => (l[3] === 'oled' ? '#000' : l[3] === 'tinted' ? `color-mix(in srgb,${l[2]} 18%,#fff)` : SURF[l[3]] ? `color-mix(in srgb,${SURF[l[3]]} 22%,#fff)` : '#eef0f3');
   function pickLook(l) {
@@ -189,7 +191,7 @@
   </div>
 {:else}
   <div class="settings narrow">
-    <div><button class="btn ghost back" onclick={() => go('settings')}><Icon name="left" /> Settings</button><h2 class="sub-t">{TITLES[sub] || 'Settings'}</h2></div>
+    <div><button class="btn ghost back" onclick={() => go(sub === 'decoy' ? 'settings/privacy' : 'settings')}><Icon name="left" /> {sub === 'decoy' ? 'Privacy and security' : 'Settings'}</button><h2 class="sub-t">{TITLES[sub] || 'Settings'}</h2></div>
 
   {#if sub === 'appearance'}
     <section>
@@ -316,6 +318,11 @@
         {/if}
       </div>
     </section>
+
+    <PrivacyLocks />
+
+  {:else if sub === 'decoy'}
+    <DecoyBuilder />
 
   {:else if sub === 'smart'}
     {#if !st.ai || !ai}

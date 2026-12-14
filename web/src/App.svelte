@@ -13,8 +13,8 @@
   import Backups from './views/Backups.svelte';
   import Devices from './views/Devices.svelte';
   import People from './views/People.svelte';
-  import { api, setUnauthorizedHandler } from './lib/api.js';
-  import { app, clearSel, go, loadSettings, loadStatus, isOffline, setOffline, toast } from './lib/store.svelte.js';
+  import { api, setLockedHandler, setUnauthorizedHandler } from './lib/api.js';
+  import { app, clearSel, go, loadSettings, loadStatus, isOffline, refresh, setOffline, toast } from './lib/store.svelte.js';
   import { autoCheck } from './lib/updates.svelte.js';
   import { bytes, plural } from './lib/fmt.js';
   import Onboarding from './lib/Onboarding.svelte';
@@ -104,12 +104,46 @@
   $effect(() => {
     if (r.name === 'search') q = r.params.q || '';
   });
+  const canLock = $derived(!!app.status?.appLock || (app.status?.lockSet && app.unlocked));
   async function lockNow() {
+    if (app.status?.appLock) return lockApp();
     await api.relock().catch(() => {});
     app.unlocked = false;
     toast('Hidden items locked');
     loadStatus();
   }
+  // App lock: the whole app behind the PIN.
+  async function lockApp() {
+    await api.appLock().catch(() => {});
+    app.viewer = null;
+    app.editor = null;
+    clearSel();
+    showLock = true; // with "always open in decoy mode" the server alone wouldn't lock
+    await loadStatus();
+  }
+  let showLock = $state(false);
+  async function afterUnlock() {
+    showLock = false;
+    await loadStatus();
+    await loadSettings();
+    refresh();
+  }
+  setLockedHandler(() => {
+    if (app.status && !app.status.appLocked) app.status = { ...app.status, appLocked: true };
+  });
+  // Lock again after being away for the chosen time.
+  let away = 0;
+  $effect(() => {
+    const vis = async () => {
+      if (!app.status?.appLock) return;
+      if (document.hidden) { away = Date.now(); return; }
+      const after = Number((await api.appState().catch(() => null))?.after ?? 60);
+      if (away && after >= 0 && Date.now() - away >= after * 1000) lockApp();
+      away = 0;
+    };
+    document.addEventListener('visibilitychange', vis);
+    return () => document.removeEventListener('visibilitychange', vis);
+  });
   function navTo(k) {
     drawer = false;
     go(k);
@@ -117,7 +151,7 @@
   let pal = $state(null); // 'palette' | 'keys'
   const commands = $derived([
     ...NAV.filter((n) => typeof n !== 'string' && shown(n[0])).map((n) => ({ label: `Go to ${n[1]}`, icon: n[2], run: () => go(n[0]) })),
-    ...(app.status?.lockSet && app.unlocked ? [{ label: 'Lock now', icon: 'lock', key: 'Ctrl L', run: lockNow }] : []),
+    ...(canLock ? [{ label: 'Lock now', icon: 'lock', key: 'Ctrl L', run: lockNow }] : []),
     { label: isOffline() ? 'Turn offline mode off' : 'Turn offline mode on', icon: 'plane', run: () => setOffline(!isOffline()) },
     { label: 'Select photos', icon: 'check', key: 'S', run: () => { if (!SELECTABLE.has(r.name)) go('library'); app.selecting = true; } },
     { label: 'Search', icon: 'search', key: '/', run: () => document.getElementById('q')?.focus() },
@@ -139,7 +173,7 @@
       pal = pal ? null : 'palette';
       return;
     }
-    if (mod && e.key.toLowerCase() === 'l' && app.status?.lockSet && app.unlocked && app.viewer?.mode !== 'guest') {
+    if (mod && e.key.toLowerCase() === 'l' && canLock && app.viewer?.mode !== 'guest') {
       e.preventDefault();
       lockNow();
       return;
@@ -164,6 +198,8 @@
   <div class="boot"><span class="spin"></span></div>
 {:else if app.status?.error}
   <div class="boot"><div class="empty"><Icon name="cloud" size={36} /><h3>Can’t reach your library</h3><p>{app.status.error}</p><button class="btn" onclick={() => location.reload()}>Try again</button></div></div>
+{:else if app.status?.appLocked || showLock}
+  <div class="boot"><Lock mode="app" onDone={afterUnlock} /></div>
 {:else if !app.status?.signedIn}
   <form class="login" onsubmit={login}>
     <img src="/icon.svg" alt="" width="56" height="56" />
@@ -189,8 +225,8 @@
         <div class="scan-pill"><span class="spin sm"></span> Checking folders{app.status.lastScan ? ` · ${plural(app.status.lastScan.seen, 'file')}` : '…'}</div>
       {/if}
       <button class="offline-pill" class:on={isOffline()} onclick={() => setOffline(!isOffline())} aria-pressed={isOffline()}><Icon name="plane" /><span><b>{isOffline() ? 'Offline mode is on' : 'Offline mode'}</b><br /><small class="muted">{isOffline() ? 'No network at all' : 'Kill switch: block all network'}</small></span><i class="sw-dot" class:on={isOffline()}></i></button>
-      {#if app.status?.lockSet && app.unlocked}
-        <button class="offline-pill" onclick={lockNow}><Icon name="lock" /><span><b>Lock now</b><br /><small class="muted">Locks Hidden again</small></span></button>
+      {#if canLock}
+        <button class="offline-pill" onclick={lockNow}><Icon name="lock" /><span><b>Lock now</b><br /><small class="muted">{app.status?.appLock ? 'Ctrl+L' : 'Locks Hidden again'}</small></span></button>
       {/if}
     </nav>
     {#if drawer}<button class="drawer-scrim" aria-label="Close menu" onclick={() => (drawer = false)}></button>{/if}

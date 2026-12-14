@@ -9,6 +9,10 @@ export class ApiError extends Error {
 }
 
 let onUnauthorized = () => {};
+let onLocked = () => {};
+export function setLockedHandler(f) {
+  onLocked = f;
+}
 export function setUnauthorizedHandler(f) {
   onUnauthorized = f;
 }
@@ -23,6 +27,7 @@ async function req(method, path, body) {
   const ct = r.headers.get('content-type') || '';
   const data = ct.includes('json') ? await r.json() : await r.text();
   if (!r.ok) {
+    if (r.status === 423) onLocked();
     if (r.status === 401 && path !== '/api/login' && path !== '/api/lock/unlock' && path !== '/api/lock') onUnauthorized();
     throw new ApiError(r.status, (data && data.error) || r.statusText, data);
   }
@@ -76,6 +81,15 @@ export const api = {
 
   lock: () => req('GET', '/api/lock'),
   setPin: (pin, current) => req('PUT', '/api/lock', { pin, current }),
+  appState: () => req('GET', '/api/app'),
+  setApp: (p) => req('PUT', '/api/app', p),
+  appUnlock: (pin) => req('POST', '/api/app/unlock', { pin }),
+  appLock: () => req('POST', '/api/app/lock'),
+  setAppPin: (kind, pin) => req('PUT', '/api/app/pin', { kind, pin }),
+  removeAppPin: (kind) => req('DELETE', `/api/app/pin/${kind}`),
+  decoyPreview: (cfg) => req('GET', '/api/app/decoy' + qs({ cfg: JSON.stringify(cfg) })),
+  saveDecoy: (cfg, ids) => req('PUT', '/api/app/decoy', { cfg, ids }),
+  leaks: () => req('GET', '/api/hidden/leaks'),
   unlock: (pin) => req('POST', '/api/lock/unlock', { pin }),
   relock: () => req('POST', '/api/lock/lock'),
 
