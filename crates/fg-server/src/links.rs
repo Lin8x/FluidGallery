@@ -370,6 +370,7 @@ fn agent() -> ureq::Agent {
 }
 
 fn post_json(url: &str, body: &Value) -> Result<Value, String> {
+    crate::net_check()?;
     let mut r = agent()
         .post(url)
         .header("content-type", "application/json")
@@ -923,6 +924,7 @@ fn call(
     head["t"] = json!(fg_core::now());
     let mut body = format!("{me}\n").into_bytes();
     body.extend(frame(key, b"link-files-req", &head, data));
+    crate::net_check()?;
     let mut r = agent()
         .post(&format!("{url}/api/link/files"))
         .header("content-type", "application/octet-stream")

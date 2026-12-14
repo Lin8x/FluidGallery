@@ -2,6 +2,30 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.4.0] - 2026-12-14
+
+Phase 1 of building every mockup feature into the app (see docs/mockup-coverage.md).
+
+- **People**: Known and Unknown sections, Select to merge, hide or remove several at once,
+  Hide and Remove on each person, "Not a face" and "It's someone I know…" for unnamed faces,
+  a Hidden people list to show them again, and "Not this person" for several photos at once
+  from the selection bar.
+- **Albums**: Separate an album into new ones by month, year, type, camera or folder, and
+  Share with people: a link to a simple page with the album, set to view or view and download,
+  with an expiry, an optional password and location removed from downloads. Hidden and
+  deleted photos never show. Links come from the server web app; the desktop and phone apps
+  offer Send to apps instead, since nobody else can reach them.
+- **Offline mode**: a kill switch in the menu and in Settings › Privacy. It stops backups to
+  servers and cloud services, device sync, share links, model downloads and update checks
+  until you turn it off, with a banner while it's on.
+- **Guest view**: select photos and choose Show only these to hand your device over. Swiping
+  can't leave them, and leaving needs your PIN when one is set.
+- **Settings**: export your settings to a file, import them on another device, or reset them
+  (photos, PIN, backups and linked devices stay). Text size (Normal, Large, Larger) and
+  Reduce motion in Appearance.
+- **Command palette** (Ctrl+K or the keyboard button) and a keyboard shortcuts list (?).
+  Ctrl+L locks Hidden again.
+
 ## [0.3.1] - 2026-12-13
 
 - Your photos show up without picking folders. A library with no folders starts with the

@@ -393,3 +393,28 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
   .vbar .ib.show-sm{display:grid}
   .vbar{overflow-x:visible}
 }
+.pnote{display:flex;align-items:center;gap:8px;margin:0 0 14px;padding:10px 12px;border-radius:var(--r);background:var(--panel2,var(--panel));color:var(--ink2);font-size:13px}
+.small-note{font-size:13px;margin-top:20px}
+.modal.wide{width:min(560px,100%)}
+.seg.wrap{flex-wrap:wrap}
+.split-pv{max-height:300px;overflow:auto}
+.krow{display:flex;align-items:center;gap:12px}
+.sharelink{display:flex;gap:8px}.sharelink .inp{flex:1;min-width:0}
+.modal .rows small{display:block;color:var(--ink2)}
+.offline-pill.on{background:color-mix(in srgb,var(--warn) 18%,var(--bg2))}
+.sw-dot{flex:none;width:34px;height:20px;border-radius:99px;background:var(--bg3);position:relative}
+.sw-dot::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .15s}
+.sw-dot.on{background:var(--acc)}.sw-dot.on::after{transform:translateX(14px)}
+.offbanner{display:flex;align-items:center;gap:10px;padding:10px 14px;margin:0 0 14px;border-radius:var(--r);background:color-mix(in srgb,var(--warn) 16%,var(--bg));border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);font-size:14px}
+.offbanner span{flex:1}
+.guestbar{display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:99px;background:rgba(255,255,255,.12);color:#fff;font-size:13px}
+.reduce-motion *:not(.spin),.reduce-motion *::before,.reduce-motion *::after{transition:none!important;animation-duration:.001ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}
+.modal.pal{width:min(560px,100%);align-self:start;margin-top:10vh;padding:0;gap:0}
+.pal input{border:0;border-bottom:1px solid var(--line);height:54px;width:100%;padding:0 18px;font-size:17px;background:none;color:var(--ink);outline:0}
+.pal-list{max-height:60vh;overflow:auto;padding:6px 0}
+.pal .it{padding:10px 18px;display:flex;gap:12px;align-items:center;width:100%;text-align:left;font-size:14px}
+.pal .it.on{background:var(--bg2)}
+.pal kbd,.keys kbd{margin-left:auto;font:12px ui-monospace,monospace;background:var(--bg2);border:1px solid var(--line);border-radius:6px;padding:2px 6px}
+.keys{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px;font-size:14px}
+.keys div{display:flex;gap:8px;padding:4px 0}
+@container (max-width:600px){.keys{grid-template-columns:1fr}}

@@ -1,6 +1,8 @@
 <script>
   import Icon from '../lib/Icon.svelte';
   import Gallery from '../lib/Gallery.svelte';
+  import AlbumSplit from '../lib/AlbumSplit.svelte';
+  import AlbumShare from '../lib/AlbumShare.svelte';
   import { api } from '../lib/api.js';
   import { app, ask, confirm, errToast, go, prompt, refresh, toast } from '../lib/store.svelte.js';
   import { plural } from '../lib/fmt.js';
@@ -10,6 +12,8 @@
   let loading = $state(true);
   let picking = $state(false);
   let picked = $state(new Set());
+  let splitting = $state(null);
+  let sharing = $state(null);
 
   $effect(() => {
     void app.rev;
@@ -75,6 +79,8 @@
       <button class="ib" onclick={() => go('albums')} aria-label="Back to albums"><Icon name="left" /></button>
       <h2>{album.name}</h2>
       <span class="grow"></span>
+      <button class="btn sm ghost" onclick={() => (sharing = album)}><Icon name="link" size={16} />Share with people</button>
+      <button class="btn sm ghost" disabled={album.count < 2} onclick={() => (splitting = album)}><Icon name="split" size={16} />Separate</button>
       <button class="btn sm ghost" onclick={rename}><Icon name="edit" size={16} />Rename</button>
       <button class="btn sm ghost" onclick={remove}><Icon name="trash" size={16} />Delete album</button>
     </div>
@@ -85,7 +91,7 @@
 {:else}
   <div class="gal-bar">
     <span class="muted grow">{albums.length ? plural(albums.length, 'album') : ''}</span>
-    {#if albums.length > 1}
+    {#if albums.length}
       <button class="btn sm ghost" onclick={() => { picking = !picking; picked = new Set(); }}>{picking ? 'Done' : 'Select'}</button>
     {/if}
     <button class="btn sm pri" onclick={create}><Icon name="plus" size={16} />New album</button>
@@ -106,7 +112,11 @@
     <div class="selbar">
       <b>{picked.size} selected</b><span class="grow"></span>
       <button class="btn sm" disabled={picked.size < 2} onclick={combine}><Icon name="merge" size={16} />Combine</button>
+      <button class="btn sm" disabled={picked.size !== 1} onclick={() => (splitting = albums.find((a) => picked.has(a.id)))}><Icon name="split" size={16} />Separate</button>
+      <button class="btn sm" disabled={picked.size !== 1} onclick={() => (sharing = albums.find((a) => picked.has(a.id)))}><Icon name="link" size={16} />Share</button>
       <button class="btn sm dan" onclick={deletePicked}><Icon name="trash" size={16} />Delete</button>
     </div>
   {/if}
 {/if}
+{#if splitting}<AlbumSplit album={splitting} onclose={() => { splitting = null; picking = false; picked = new Set(); }} />{/if}
+{#if sharing}<AlbumShare album={sharing} onclose={() => (sharing = null)} />{/if}

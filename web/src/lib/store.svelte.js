@@ -101,6 +101,14 @@ export async function loadSettings() {
   applyTheme();
 }
 
+/** Offline mode: FluidGallery makes no connections of its own. */
+export const isOffline = () => app.settings?.offline === true || app.settings?.offline === 'true';
+
+export async function setOffline(on) {
+  await setSetting('offline', on);
+  toast(on ? 'Offline mode is on. No backups to other places, sync or update checks.' : 'Offline mode is off');
+}
+
 export async function setSetting(k, v) {
   app.settings = { ...app.settings, [k]: v };
   applyTheme();
@@ -130,6 +138,11 @@ export function applyTheme() {
   for (const k of ['--acc', '--r', '--bg', '--bg2', '--bg3', '--line']) r.removeProperty(k);
   if (acc) r.setProperty('--acc', acc);
   if (s.radius != null && s.radius !== '') r.setProperty('--r', `${Number(s.radius)}px`);
+  // Larger text (and everything with it) and reduce motion.
+  const z = { large: 1.12, larger: 1.25 }[s.text_size];
+  if (z) r.zoom = String(z); else r.removeProperty('zoom');
+  const rm = s.motion === 'reduce' || (s.motion !== 'full' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  root.classList.toggle('reduce-motion', rm);
   const surf = s.surface || 'neutral';
   const tint = surf === 'tinted' ? acc || '#0b62f5' : SURF[surf];
   const oled = !!s.oled;

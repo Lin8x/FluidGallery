@@ -86,7 +86,10 @@ pub fn router(st: App) -> Router {
             get(folders).post(add_folder).delete(remove_folder),
         )
         .route("/api/scan", post(scan))
-        .route("/api/settings", get(settings).put(put_settings))
+        .route(
+            "/api/settings",
+            get(settings).put(put_settings).delete(reset_settings),
+        )
         .route("/api/lock", get(lock_state).put(lock_set))
         .route("/api/lock/unlock", post(lock_unlock))
         .route("/api/lock/lock", post(lock_lock))
@@ -96,6 +99,7 @@ pub fn router(st: App) -> Router {
     api.merge(crate::backups::router())
         .merge(crate::edits::router())
         .merge(crate::links::router())
+        .merge(crate::shares::router())
         .merge(crate::updates::router())
         .layer(middleware::from_fn_with_state(st.clone(), guard))
         .with_state(st)
@@ -146,7 +150,9 @@ async fn guard(State(st): State<App>, req: Request, next: Next) -> Response {
         || p == "/api/status"
         || p == "/api/key"
         || crate::links::is_device_route(p);
-    let mut r = if open || session_ok(&st, req.headers()) {
+    let mut r = if crate::offline() && crate::links::is_device_route(p) {
+        ApiError(StatusCode::SERVICE_UNAVAILABLE, crate::OFFLINE_MSG.into()).into_response()
+    } else if open || session_ok(&st, req.headers()) {
         next.run(req).await
     } else {
         ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()).into_response()
@@ -473,7 +479,7 @@ struct FileQ {
     original: Option<u8>,
 }
 
-fn disposition(name: &str) -> String {
+pub(crate) fn disposition(name: &str) -> String {
     let ascii: String = name
         .chars()
         .map(|c| {
@@ -576,7 +582,7 @@ async fn file(
 
 /// Removes a video's details with FFmpeg when it's installed, else (as on Android) with the
 /// built-in cleaner for MP4, MOV and 3GP.
-async fn strip_video(st: &App, path: &str, data: Vec<u8>, mime: String) -> R<Vec<u8>> {
+pub(crate) async fn strip_video(st: &App, path: &str, data: Vec<u8>, mime: String) -> R<Vec<u8>> {
     if !fg_core::thumb::ffmpeg_available() {
         return tokio::task::spawn_blocking(move || {
             fg_core::meta::strip(&data, &mime, fg_core::meta::StripOptions::SAFE)
@@ -885,6 +891,7 @@ async fn settings(State(st): State<App>) -> R<Json<Value>> {
             && !k.starts_with("sync_")
             && !k.starts_with("ai_")
             && k != "device_id"
+            && k != "shares"
     });
     Ok(Json(Value::Object(m)))
 }
@@ -900,6 +907,7 @@ async fn put_settings(
             || k.starts_with("sync_")
             || k.starts_with("ai_")
             || k == "device_id"
+            || k == "shares"
             || k.len() > 40
             || !k
                 .bytes()
@@ -923,6 +931,30 @@ async fn put_settings(
             };
             l.set_setting(k, &s)?;
         }
+        crate::load_offline(l);
+        Ok(())
+    })
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Settings › Reset: every preference back to its default. Locks, backups, linked devices,
+/// share links, models and the library itself are left alone.
+async fn reset_settings(State(st): State<App>) -> R<Json<Value>> {
+    blocking(&st, |l| {
+        let keys: Vec<String> = l.settings()?.keys().cloned().collect();
+        for k in keys {
+            let keep = RESERVED.contains(&k.as_str())
+                || k.starts_with("lock_")
+                || k.starts_with("backup_")
+                || k.starts_with("sync_")
+                || k.starts_with("ai_")
+                || matches!(k.as_str(), "device_id" | "default_folders" | "shares");
+            if !keep {
+                l.remove_setting(&k)?;
+            }
+        }
+        crate::load_offline(l);
         Ok(())
     })
     .await?;

@@ -4,7 +4,7 @@
 // GitHub, downloads the release file, and checks it against the release's signed checksums
 // before anything changes. On Android it then hands the APK to Android's installer.
 import { api } from './api.js';
-import { ask, go, toast } from './store.svelte.js';
+import { ask, go, isOffline, toast } from './store.svelte.js';
 import { isAndroid } from './desktop.js';
 
 const DAY = 24 * 3600 * 1000;
@@ -64,7 +64,7 @@ export async function check(manual = true) {
 
 /** Once a day while the app is open, unless turned off: offers a new version once. */
 export async function autoCheck() {
-  if (!updates.auto || androidStore() || Date.now() - updates.last < DAY) return;
+  if (!updates.auto || isOffline() || androidStore() || Date.now() - updates.last < DAY) return;
   const p = await check(false);
   if (!p?.available || localStorage.getItem(PROMPTED) === p.latest) return;
   localStorage.setItem(PROMPTED, p.latest);

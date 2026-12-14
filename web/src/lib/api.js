@@ -60,6 +60,9 @@ export const api = {
   deleteAlbum: (id) => req('DELETE', `/api/albums/${id}`),
   addToAlbum: (id, ids) => req('POST', `/api/albums/${id}/items`, { ids }),
   removeFromAlbum: (id, ids) => req('DELETE', `/api/albums/${id}/items`, { ids }),
+  albumShare: (id) => req('GET', `/api/albums/${id}/share`),
+  setAlbumShare: (id, p) => req('PUT', `/api/albums/${id}/share`, p),
+  stopAlbumShare: (id) => req('DELETE', `/api/albums/${id}/share`),
   mergeAlbums: (into, from) => req('POST', '/api/albums/merge', { into, from }),
 
   folders: () => req('GET', '/api/folders'),
@@ -68,6 +71,7 @@ export const api = {
   scan: () => req('POST', '/api/scan'),
 
   settings: () => req('GET', '/api/settings'),
+  resetSettings: () => req('DELETE', '/api/settings'),
   saveSettings: (s) => req('PUT', '/api/settings', s),
 
   lock: () => req('GET', '/api/lock'),
@@ -97,7 +101,10 @@ export const api = {
   ai: () => req('GET', '/api/ai'),
   setAi: (on, remove = false) => req('POST', '/api/ai', { on, remove }),
   people: () => req('GET', '/api/people'),
+  hiddenPeople: () => req('GET', '/api/people/hidden'),
   patchPerson: (id, p) => req('PATCH', `/api/people/${id}`, p),
+  removePerson: (id) => req('DELETE', `/api/people/${id}`),
+  notPerson: (id, items) => req('POST', `/api/people/${id}/not`, { items }),
   mergePeople: (into, from) => req('POST', '/api/people/merge', { into, from }),
   unassignFace: (id) => req('POST', `/api/faces/${id}/unassign`),
   itemFaces: (id) => req('GET', `/api/items/${id}/faces`),

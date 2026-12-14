@@ -15,7 +15,14 @@ clickable mockup in [`mockups/gallery/`](mockups/gallery/).
   lens or folder.
 - **Viewer** with zoom, swipe, full details and every metadata field, and a video player
   with frame-by-frame stepping and playback speed.
-- **Albums**: create, rename, combine, add to and remove from; deleting an album keeps its photos.
+- **Albums**: create, rename, combine, separate by month, year, type, camera or folder, add to and
+  remove from; deleting an album keeps its photos. **Share links** from the server: view or
+  download, expiry, optional password, location removed, hidden photos never shown.
+- **Offline mode**: one switch stops every connection the app makes by itself (backups to
+  services, sync, share links, model downloads, update checks).
+- **Guest view**: show only the photos you picked; leaving needs your PIN.
+- **Command palette** (Ctrl+K), shortcuts list (?), text size and reduce motion, and settings
+  export, import and reset.
 - **Places** from photo locations, drawn offline. Nothing is looked up online.
 - **Favorites, Videos, Clean up** (exact duplicates, screenshots, large videos).
 - **Hidden** with an optional PIN, enforced by the server, with a growing wait after wrong tries

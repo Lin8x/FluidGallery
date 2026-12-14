@@ -84,6 +84,14 @@ export async function removeFromAlbum(album, ids) {
   } catch (e) { errToast(e); }
 }
 
+export async function notPerson(person, ids) {
+  try {
+    const r = await api.notPerson(person, ids);
+    toast(r.removed ? `Removed from this person in ${n(ids)}. Photos stay in your library.` : 'Those photos weren’t matched to this person');
+    refresh();
+  } catch (e) { errToast(e); }
+}
+
 function fire(url) {
   const a = document.createElement('a');
   a.href = url;
