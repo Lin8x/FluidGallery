@@ -86,7 +86,7 @@
           {:else}
             <p>Pick the folders where your photos and videos are. FluidGallery reads them where they are and never moves your files.</p>
           {/if}
-          <div class="ob-ctl">
+          <div class="ob-ctl ob-lib">
             {#each folders as f}<div class="ob-folder"><Icon name="folder" size={18} /><span>{f}</span><button class="ib sm" onclick={() => removeFolder(f)} aria-label="Remove {f}" title="Remove (nothing on disk is deleted)"><Icon name="x" size={16} /></button></div>{/each}
             <button class="btn pri" onclick={addFolder}><Icon name="folder" />{folders.length ? 'Add another folder' : 'Choose a folder'}</button>
             <p class="ob-note muted">You can add or remove folders later in Settings.</p>
@@ -128,6 +128,8 @@
   .ob-folder { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: var(--bg2); margin-bottom: 8px; font-size: 13px; }
   .ob-folder span { flex: 1; overflow-wrap: anywhere; }
   .ob-folder .ib { width: 30px; height: 30px; border-radius: 8px; }
+  .ob-ctl.ob-lib > .btn { margin-top: 8px; }
+  .ob-ctl.ob-lib > .ob-note { margin-top: 16px; }
   .ob-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 1040px; width: 100%; margin: 0 auto; padding-top: 6px; }
   .ob-dots2 { display: flex; gap: 7px; }
   .ob-dots2 button { width: 8px; height: 8px; border-radius: 8px; background: var(--line); padding: 0; transition: width 0.25s, background 0.25s; }
@@ -159,8 +161,9 @@
   @keyframes obStep { from { opacity: 0.4; transform: translateX(16px); } }
   @container (max-width: 760px) {
     .onb { padding-inline: 16px; }
-    .ob-body { display: flex; flex-direction: column; gap: 14px; align-items: stretch; }
+    .ob-body { display: flex; flex-direction: column; gap: 14px; align-items: stretch; flex: 1 0 auto; }
     .obv { height: min(260px, 36vh); flex: none; }
+    .ob-grid { width: min(260px, 36vh, 100%); }
     .ob-text { text-align: center; }
     .ob-text h1 { font-size: 26px; }
     .ob-text p { font-size: 15px; margin: 0 auto 16px; max-width: 340px; }
