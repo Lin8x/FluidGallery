@@ -14,7 +14,7 @@
   import Devices from './views/Devices.svelte';
   import People from './views/People.svelte';
   import { api, setLockedHandler, setUnauthorizedHandler } from './lib/api.js';
-  import { app, clearSel, go, loadSettings, loadStatus, isOffline, refresh, setOffline, toast } from './lib/store.svelte.js';
+  import { app, clearSel, go, loadSettings, loadStatus, isOffline, refresh, setOffline, setSetting, toast } from './lib/store.svelte.js';
   import { autoCheck } from './lib/updates.svelte.js';
   import { bytes, plural } from './lib/fmt.js';
   import Onboarding from './lib/Onboarding.svelte';
@@ -22,6 +22,9 @@
   import Explore from './views/Explore.svelte';
 
   let ready = $state(false);
+  // Finishing or skipping the tour is kept in the library's settings: the desktop and Android
+  // apps serve the library on a new port at every launch, and the browser keeps localStorage
+  // per port, so a flag kept only there was forgotten and the tour came back each time.
   let onboarded = $state(!!localStorage.getItem('fg-onboarded'));
   // The tour shows on a first start: an empty library when the app opens (the usual photo
   // folders may already be added and still being read).
@@ -36,6 +39,8 @@
   (async () => {
     await loadStatus();
     if (app.status?.signedIn) await loadSettings();
+    const done = app.settings?.onboarded;
+    if (done === true || done === 'true') onboarded = true;
     firstStart = app.status?.stats?.items === 0 || sessionStorage.getItem('fg-replay') === '1';
     ready = true;
   })();
@@ -319,6 +324,6 @@
     {#await app.editor.item.kind === 'video' ? import('./lib/VideoEditor.svelte') : import('./lib/Editor.svelte') then M}<M.default />{/await}
   {/if}
 {/if}
-{#if ready && onboard}<Onboarding onDone={() => { localStorage.setItem('fg-onboarded', '1'); sessionStorage.removeItem('fg-replay'); onboarded = true; }} />{/if}
+{#if ready && onboard}<Onboarding onDone={() => { localStorage.setItem('fg-onboarded', '1'); sessionStorage.removeItem('fg-replay'); onboarded = true; setSetting('onboarded', true); }} />{/if}
 <Dialog />
 <Toasts />

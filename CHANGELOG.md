@@ -17,6 +17,8 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
   the other folders from being scanned, and says why in words.
 - Android: picking a folder that Android's picker won't share (like Download) can be done by
   typing its path.
+- **The welcome tour no longer comes back at every start** of the desktop and Android apps:
+  finishing or skipping it is now kept in the library's settings.
 
 ## [0.6.0] - 2026-12-14
 

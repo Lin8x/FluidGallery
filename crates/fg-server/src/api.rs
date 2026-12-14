@@ -1031,7 +1031,10 @@ async fn reset_settings(State(st): State<App>) -> R<Json<Value>> {
                 || k.starts_with("backup_")
                 || k.starts_with("sync_")
                 || k.starts_with("ai_")
-                || matches!(k.as_str(), "device_id" | "default_folders" | "shares");
+                || matches!(
+                    k.as_str(),
+                    "device_id" | "default_folders" | "shares" | "onboarded"
+                );
             if !keep {
                 l.remove_setting(&k)?;
             }
