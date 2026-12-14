@@ -13,6 +13,7 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
 - The welcome tour lists those folders, with a button to remove each one, instead of asking
   you to choose a folder. It shows on any start with an empty library, and Settings → Help
   can replay it.
+- The note under Add another folder in the welcome tour no longer sits right against the button.
 
 ## [0.3.0] - 2026-12-13
 

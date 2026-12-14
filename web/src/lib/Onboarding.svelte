@@ -124,7 +124,9 @@
   .ob-text h1 { font-size: 34px; line-height: 1.15; margin: 0 0 10px; letter-spacing: -0.02em; }
   .ob-text p { font-size: 16px; color: var(--ink2); margin: 0 0 20px; max-width: 440px; }
   .ob-ctl { max-width: 460px; }
-  .ob-note { font-size: 13px; margin: 10px 0 0; }
+  /* .ob-text p sets its own margins; this needs the extra specificity to sit clear of the button. */
+  .ob-text .ob-note { font-size: 13px; margin: 16px 0 0; }
+  .ob-ctl > .btn + .ob-note { margin-top: 16px; }
   .ob-folder { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: var(--bg2); margin-bottom: 8px; font-size: 13px; }
   .ob-folder span { flex: 1; overflow-wrap: anywhere; }
   .ob-folder .ib { width: 30px; height: 30px; border-radius: 8px; }
