@@ -28,9 +28,11 @@ struct SaveQ {
     /// image/jpeg, image/png or image/webp.
     #[serde(rename = "type")]
     mime: String,
-    /// Keep camera, date and location details (JPEG).
+    /// Camera, date and location details (JPEG): 0 none, 1 all, 2 all but location.
     #[serde(default)]
     details: u8,
+    /// File name for a copy, without extension.
+    name: Option<String>,
 }
 
 async fn save(
@@ -49,7 +51,15 @@ async fn save(
         return Err(bad("bad request"));
     }
     let recipe: Value = serde_json::from_slice(&body[4..4 + n]).map_err(|_| bad("bad recipe"))?;
-    let data = body.slice(4 + n..);
+    let mut data = body.slice(4 + n..);
+    // TIFF and AVIF arrive as an exact PNG and are made here.
+    if q.mime == "image/tiff" || q.mime == "image/avif" {
+        let (png, mime) = (data.clone(), q.mime.clone());
+        let out = tokio::task::spawn_blocking(move || fg_core::edit::convert_png(&png, &mime))
+            .await
+            .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+        data = Bytes::from(out);
+    }
     let copy = match q.mode.as_str() {
         "copy" => true,
         "save" if st.cfg.read_only => {
@@ -63,12 +73,13 @@ async fn save(
     };
     let st2 = st.clone();
     let nid = tokio::task::spawn_blocking(move || {
-        let keep = q.details == 1;
+        let d = fg_core::edit::Details::from_query(q.details);
         if copy {
             let dir = st2.cfg.read_only.then(|| st2.lib.data_dir().join("edited"));
-            st2.lib.save_copy(id, &data, &q.mime, keep, dir.as_deref())
+            st2.lib
+                .save_copy_with(id, &data, &q.mime, d, dir.as_deref(), q.name.as_deref())
         } else {
-            st2.lib.save_edit(id, &data, &q.mime, &recipe, keep)
+            st2.lib.save_edit_with(id, &data, &q.mime, &recipe, d)
         }
     })
     .await

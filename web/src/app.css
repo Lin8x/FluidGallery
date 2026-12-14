@@ -428,3 +428,20 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
 .dt.on{outline:3px solid var(--acc);outline-offset:-3px}
 .dt .pk{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;background:var(--acc);color:#fff;display:grid;place-items:center}
 .dx{position:absolute;top:4px;right:4px;width:24px;height:24px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center}
+.savedlg .fld{display:grid;gap:6px}
+.savemode{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.savemode button{display:grid;gap:4px;justify-items:start;text-align:left;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
+.savemode button.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.savemode button:disabled{opacity:.5}
+.savemode small,.fmts small{color:var(--ink2);font-size:12px}
+.fmts{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px}
+.fmts button{display:grid;gap:2px;justify-items:start;text-align:left;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+.fmts button.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.fmts button:disabled{opacity:.5}
+.more summary{cursor:pointer;color:var(--ink2);font-size:14px}
+.more[open]{display:grid;gap:8px}
+.llist{display:grid;gap:2px;margin:8px 0}
+.lrow{display:flex;align-items:center;gap:4px;padding:4px 6px;border-radius:8px;font-size:13px;cursor:pointer}
+.lrow.on{background:var(--bg2)}
+.ib.sm{width:28px;height:28px}
+@container (max-width:600px){.savemode{grid-template-columns:1fr}}

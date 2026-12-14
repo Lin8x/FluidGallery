@@ -32,6 +32,8 @@ fn ext_for(mime: &str) -> Option<&'static str> {
         "image/jpeg" => "jpg",
         "image/png" => "png",
         "image/webp" => "webp",
+        "image/tiff" => "tif",
+        "image/avif" => "avif",
         _ => return None,
     })
 }
@@ -84,11 +86,103 @@ fn upright(tiff: &mut [u8]) {
     }
 }
 
+/// Which of the original's details (EXIF) an edited JPEG keeps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Details {
+    None,
+    All,
+    /// Camera and dates, but no location.
+    NoLocation,
+}
+
+impl Details {
+    pub fn from_query(v: u8) -> Self {
+        match v {
+            1 => Details::All,
+            2 => Details::NoLocation,
+            _ => Details::None,
+        }
+    }
+}
+
+/// Removes the GPS block from a TIFF (EXIF) block in place: its entries and the values they
+/// point to are zeroed and the block is left empty.
+fn strip_gps(tiff: &mut [u8]) {
+    let le = match tiff.get(..2) {
+        Some(b"II") => true,
+        Some(b"MM") => false,
+        _ => return,
+    };
+    let rd16 = |b: &[u8], i: usize| -> Option<u16> {
+        let s: [u8; 2] = b.get(i..i + 2)?.try_into().ok()?;
+        Some(if le {
+            u16::from_le_bytes(s)
+        } else {
+            u16::from_be_bytes(s)
+        })
+    };
+    let rd32 = |b: &[u8], i: usize| -> Option<u32> {
+        let s: [u8; 4] = b.get(i..i + 4)?.try_into().ok()?;
+        Some(if le {
+            u32::from_le_bytes(s)
+        } else {
+            u32::from_be_bytes(s)
+        })
+    };
+    let Some(ifd) = rd32(tiff, 4).map(|v| v as usize) else {
+        return;
+    };
+    let Some(n) = rd16(tiff, ifd) else { return };
+    let mut gps = None;
+    for k in 0..n as usize {
+        let e = ifd + 2 + k * 12;
+        if rd16(tiff, e) == Some(0x8825) {
+            gps = rd32(tiff, e + 8).map(|v| v as usize);
+        }
+    }
+    let Some(g) = gps else { return };
+    let Some(gn) = rd16(tiff, g) else { return };
+    for k in 0..gn as usize {
+        let e = g + 2 + k * 12;
+        let (Some(ty), Some(cnt)) = (rd16(tiff, e + 2), rd32(tiff, e + 4)) else {
+            break;
+        };
+        let size = match ty {
+            1 | 2 | 6 | 7 => 1,
+            3 | 8 => 2,
+            4 | 9 | 11 => 4,
+            5 | 10 | 12 => 8,
+            _ => 1,
+        } * cnt as usize;
+        if size > 4 {
+            if let Some(off) = rd32(tiff, e + 8).map(|v| v as usize) {
+                if let Some(v) = tiff.get_mut(off..off + size) {
+                    v.fill(0);
+                }
+            }
+        }
+        if let Some(v) = tiff.get_mut(e..e + 12) {
+            v.fill(0);
+        }
+    }
+    if let Some(v) = tiff.get_mut(g..g + 2) {
+        v.fill(0);
+    }
+}
+
 /// Copies the original's EXIF (camera, dates, location) into the edited JPEG.
-fn carry_metadata(original: &[u8], edited: &[u8]) -> Option<Vec<u8>> {
+fn carry_metadata(original: &[u8], edited: &[u8], d: Details) -> Option<Vec<u8>> {
+    if d == Details::None {
+        return None;
+    }
     let src = img_parts::jpeg::Jpeg::from_bytes(Bytes::copy_from_slice(original)).ok()?;
     let mut exif = src.exif()?.to_vec();
     upright(&mut exif);
+    if d == Details::NoLocation {
+        // img-parts hands the block with its "Exif\0\0" header when present.
+        let start = if exif.starts_with(b"Exif\0\0") { 6 } else { 0 };
+        strip_gps(&mut exif[start..]);
+    }
     let mut out = img_parts::jpeg::Jpeg::from_bytes(Bytes::copy_from_slice(edited)).ok()?;
     out.set_exif(Some(Bytes::from(exif)));
     Some(out.encoder().bytes().to_vec())
@@ -108,12 +202,83 @@ fn write_atomic(dest: &Path, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Makes TIFF or AVIF from the editor's exact PNG.
+pub fn convert_png(png: &[u8], mime: &str) -> Result<Vec<u8>> {
+    match mime {
+        "image/tiff" => {
+            let img = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+                .map_err(|_| Error::Invalid("that isn't a valid image".into()))?;
+            let mut out = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut out, image::ImageFormat::Tiff)
+                .map_err(|e| Error::Invalid(format!("couldn't make the TIFF: {e}")))?;
+            Ok(out.into_inner())
+        }
+        "image/avif" => {
+            if !crate::thumb::ffmpeg_available() {
+                return Err(Error::Invalid("AVIF needs FFmpeg".into()));
+            }
+            let dir = tempfile_dir()?;
+            let (inp, outp) = (dir.join("in.png"), dir.join("out.avif"));
+            std::fs::write(&inp, png)?;
+            let mut ok = false;
+            for codec in [
+                ["-c:v", "libaom-av1", "-crf", "28"],
+                ["-c:v", "libsvtav1", "-crf", "30"],
+            ] {
+                let st = std::process::Command::new(crate::thumb::ffmpeg_bin())
+                    .args(["-v", "error", "-y", "-i"])
+                    .arg(&inp)
+                    .args(codec)
+                    .args(["-still-picture", "1", "-pix_fmt", "yuv420p"])
+                    .arg(&outp)
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status();
+                if st.map(|s| s.success()).unwrap_or(false) && outp.exists() {
+                    ok = true;
+                    break;
+                }
+            }
+            let data = std::fs::read(&outp).ok();
+            let _ = std::fs::remove_dir_all(&dir);
+            match data {
+                Some(d) if ok => Ok(d),
+                _ => Err(Error::Invalid(
+                    "this copy of FFmpeg can't make AVIF; choose another format".into(),
+                )),
+            }
+        }
+        _ => Ok(png.to_vec()),
+    }
+}
+
+fn tempfile_dir() -> Result<PathBuf> {
+    let d = std::env::temp_dir().join(format!("fg-conv-{}-{}", std::process::id(), crate::now()));
+    std::fs::create_dir_all(&d)?;
+    Ok(d)
+}
+
 fn check_image(data: &[u8], mime: &str) -> Result<()> {
+    if mime == "image/avif" {
+        return if data
+            .get(4..12)
+            .is_some_and(|b| b == b"ftypavif" || b == b"ftypavis")
+        {
+            Ok(())
+        } else {
+            Err(Error::Invalid("that isn't a valid image".into()))
+        };
+    }
     let fmt = match mime {
         "image/jpeg" => image::ImageFormat::Jpeg,
         "image/png" => image::ImageFormat::Png,
         "image/webp" => image::ImageFormat::WebP,
-        _ => return Err(Error::Invalid("save as JPEG, PNG or WebP".into())),
+        "image/tiff" => image::ImageFormat::Tiff,
+        _ => {
+            return Err(Error::Invalid(
+                "save as JPEG, PNG, WebP, TIFF or AVIF".into(),
+            ))
+        }
     };
     // Only the header: enough to refuse anything that isn't an image of that kind.
     image::ImageReader::with_format(std::io::Cursor::new(data), fmt)
@@ -161,6 +326,22 @@ impl Library {
         recipe: &serde_json::Value,
         keep_details: bool,
     ) -> Result<i64> {
+        let d = if keep_details {
+            Details::All
+        } else {
+            Details::None
+        };
+        self.save_edit_with(id, data, mime, recipe, d)
+    }
+
+    pub fn save_edit_with(
+        &self,
+        id: i64,
+        data: &[u8],
+        mime: &str,
+        recipe: &serde_json::Value,
+        details: Details,
+    ) -> Result<i64> {
         check_image(data, mime)?;
         let it = self.item(id)?;
         let path = PathBuf::from(&it.path);
@@ -187,10 +368,10 @@ impl Library {
                 keep
             }
         };
-        let out = if keep_details && mime == "image/jpeg" {
+        let out = if mime == "image/jpeg" {
             std::fs::read(&original)
                 .ok()
-                .and_then(|o| carry_metadata(&o, data))
+                .and_then(|o| carry_metadata(&o, data, details))
                 .unwrap_or_else(|| data.to_vec())
         } else {
             data.to_vec()
@@ -220,6 +401,24 @@ impl Library {
         keep_details: bool,
         dir: Option<&Path>,
     ) -> Result<i64> {
+        let d = if keep_details {
+            Details::All
+        } else {
+            Details::None
+        };
+        self.save_copy_with(id, data, mime, d, dir, None)
+    }
+
+    /// Like [`Library::save_copy`], with a choice of details and a file name (no extension).
+    pub fn save_copy_with(
+        &self,
+        id: i64,
+        data: &[u8],
+        mime: &str,
+        details: Details,
+        dir: Option<&Path>,
+        name: Option<&str>,
+    ) -> Result<i64> {
         check_image(data, mime)?;
         let it = self.item(id)?;
         let src = PathBuf::from(&it.path);
@@ -246,16 +445,38 @@ impl Library {
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "photo".into());
-        let mut dest = dir.join(format!("{stem} (edited).{ext}"));
+        // A chosen name: no folders, no hidden files, nothing a file system would refuse.
+        let chosen: Option<String> = name
+            .map(|n| {
+                n.chars()
+                    .filter(|c| {
+                        !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+                            && !c.is_control()
+                    })
+                    .collect::<String>()
+                    .trim()
+                    .trim_start_matches('.')
+                    .chars()
+                    .take(120)
+                    .collect::<String>()
+            })
+            .filter(|n| !n.is_empty());
+        let mut dest = match &chosen {
+            Some(n) => dir.join(format!("{n}.{ext}")),
+            None => dir.join(format!("{stem} (edited).{ext}")),
+        };
         let mut n = 2;
         while dest.exists() {
-            dest = dir.join(format!("{stem} (edited {n}).{ext}"));
+            dest = match &chosen {
+                Some(c) => dir.join(format!("{c} ({n}).{ext}")),
+                None => dir.join(format!("{stem} (edited {n}).{ext}")),
+            };
             n += 1;
         }
-        let out = if keep_details && mime == "image/jpeg" {
+        let out = if mime == "image/jpeg" {
             std::fs::read(&src)
                 .ok()
-                .and_then(|o| carry_metadata(&o, data))
+                .and_then(|o| carry_metadata(&o, data, details))
                 .unwrap_or_else(|| data.to_vec())
         } else {
             data.to_vec()
@@ -283,5 +504,63 @@ impl Library {
             .edit_info(id)?
             .map(|e| e.original)
             .filter(|p| p.exists()))
+    }
+}
+
+#[cfg(test)]
+mod details_tests {
+    use super::*;
+
+    /// TIFF with one GPS pointer whose block holds a latitude (3 rationals, 24 bytes).
+    fn tiff_with_gps() -> Vec<u8> {
+        let mut t = b"II*\0".to_vec();
+        t.extend(8u32.to_le_bytes());
+        // IFD0 at 8: one entry, GPS pointer to 26
+        t.extend(1u16.to_le_bytes());
+        t.extend(0x8825u16.to_le_bytes());
+        t.extend(4u16.to_le_bytes());
+        t.extend(1u32.to_le_bytes());
+        t.extend(26u32.to_le_bytes());
+        t.extend(0u32.to_le_bytes());
+        // GPS IFD at 26: GPSLatitude, RATIONAL x3 at 44
+        t.extend(1u16.to_le_bytes());
+        t.extend(2u16.to_le_bytes());
+        t.extend(5u16.to_le_bytes());
+        t.extend(3u32.to_le_bytes());
+        t.extend(44u32.to_le_bytes());
+        t.extend(0u32.to_le_bytes());
+        for v in [40u32, 1, 26, 1, 46, 1] {
+            t.extend(v.to_le_bytes());
+        }
+        t
+    }
+
+    #[test]
+    fn strip_gps_clears_location() {
+        let mut t = tiff_with_gps();
+        assert_eq!(t.len(), 68);
+        strip_gps(&mut t);
+        assert_eq!(&t[26..28], &[0, 0], "GPS block is empty");
+        assert!(t[44..].iter().all(|b| *b == 0), "coordinates are zeroed");
+        assert_eq!(&t[10..12], &0x8825u16.to_le_bytes(), "IFD0 is untouched");
+    }
+
+    #[test]
+    fn strip_gps_ignores_junk() {
+        let mut j = b"nope".to_vec();
+        strip_gps(&mut j);
+        let mut short = b"II*\0\xff\xff\xff\xff".to_vec();
+        strip_gps(&mut short);
+    }
+
+    #[test]
+    fn png_to_tiff() {
+        let img = image::RgbImage::from_pixel(4, 3, image::Rgb([10, 20, 30]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let tif = convert_png(&png.into_inner(), "image/tiff").unwrap();
+        let back = image::load_from_memory_with_format(&tif, image::ImageFormat::Tiff).unwrap();
+        assert_eq!((back.width(), back.height()), (4, 3));
+        assert!(convert_png(b"junk", "image/tiff").is_err());
     }
 }

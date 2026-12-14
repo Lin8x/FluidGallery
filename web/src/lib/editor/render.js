@@ -5,6 +5,8 @@
 // → redactions → drawing → text → resize. The same code draws the small preview and the
 // full-size file that gets saved.
 
+import { applySelection, brush, bucket, effects } from './extra.js';
+
 export const ADJ = [
   // key, label, min, max
   ['exposure', 'Exposure', -100, 100],
@@ -52,6 +54,7 @@ export function blankRecipe() {
     size: null, // {w,h} output pixels, or null for natural size
     bg: null, // background: {mode: 'remove'|'color'|'blur', color, blur}; needs the subject mask
     layers: [],
+    fx: {}, // effects: blur, glow, tilt, motion, pixelate, leak, duotone (0..100), duoA, duoB
   };
 }
 
@@ -69,7 +72,7 @@ export function effective(r) {
 export function isBlank(r) {
   const a = effective(r);
   return (
-    Object.values(a).every((v) => !v) && !r.rotate && !r.flipH && !r.flipV && !r.straighten && !r.crop && !r.size && !r.bg && !r.layers.length
+    Object.values(a).every((v) => !v) && !r.rotate && !r.flipH && !r.flipV && !r.straighten && !r.crop && !r.size && !r.bg && !r.layers.length && !Object.entries(r.fx || {}).some(([k, v]) => typeof v === 'number' && v)
   );
 }
 
@@ -283,71 +286,94 @@ export const FONTS = {
 };
 
 /** Draws redactions, strokes and text on `c` (in place). Returns text boxes for hit tests. */
-export function drawLayers(c, layers) {
+/**
+ * Draws the layers in order, bottom first. `assets` holds loaded pictures (photo layers by
+ * id, selection masks by their data URL); `subject` is the subject mask lined up with the
+ * canvas, for "Select subject". Returns hit boxes for text and photo layers.
+ */
+export function drawLayers(c, layers, assets = {}, subject = null) {
   const x = c.getContext('2d');
   const W = c.width, H = c.height;
   const unit = Math.min(W, H) / 1000; // sizes are in thousandths of the short side
   const boxes = [];
-  // Redactions see the photo underneath.
-  for (const l of layers) {
-    if (l.t !== 'redact') continue;
-    const rx = Math.round(l.x * W), ry = Math.round(l.y * H);
-    const rw = Math.max(1, Math.round(l.w * W)), rh = Math.max(1, Math.round(l.h * H));
-    if (l.mode === 'black') {
-      x.fillStyle = '#000';
-      x.fillRect(rx, ry, rw, rh);
-    } else {
-      const block = Math.max(4, Math.round((l.mode === 'blur' ? 24 : 14) * unit));
-      const sw = Math.max(1, Math.round(rw / block)), sh = Math.max(1, Math.round(rh / block));
-      const t = canvas(sw, sh);
-      const tx = t.getContext('2d');
-      tx.imageSmoothingQuality = 'high';
-      tx.drawImage(c, rx, ry, rw, rh, 0, 0, sw, sh);
-      x.save();
-      x.imageSmoothingEnabled = l.mode === 'blur';
-      x.imageSmoothingQuality = 'high';
-      x.drawImage(t, 0, 0, sw, sh, rx, ry, rw, rh);
-      x.restore();
-    }
-  }
-  // Strokes go on their own sheet so the eraser only removes drawing.
-  const strokes = layers.filter((l) => l.t === 'draw');
-  if (strokes.length) {
-    const s = canvas(W, H);
-    const sx = s.getContext('2d');
-    for (const l of strokes) stroke(sx, l, W, H, unit);
-    x.drawImage(s, 0, 0);
-  }
+  let sheet = null; // consecutive drawing shares a sheet so the eraser only removes drawing
+  const flush = () => {
+    if (sheet) x.drawImage(sheet, 0, 0);
+    sheet = null;
+  };
   layers.forEach((l, i) => {
-    if (l.t !== 'text' || !l.text) return;
-    const size = l.size * unit;
+    if (l.hidden) return;
+    if (l.t === 'draw') {
+      if (!sheet) sheet = canvas(W, H);
+      const sx = sheet.getContext('2d');
+      sx.save();
+      sx.globalAlpha = l.o ?? 1;
+      stroke(sx, l, W, H, unit);
+      sx.restore();
+      return;
+    }
+    flush();
     x.save();
-    x.font = `${l.bold ? 700 : 500} ${size}px ${FONTS[l.font] || FONTS.sans}`;
-    x.textAlign = 'center';
-    x.textBaseline = 'middle';
-    const lines = String(l.text).split('\n');
-    const lh = size * 1.2;
-    const tw = Math.max(...lines.map((t) => x.measureText(t).width));
-    const cx = l.x * W, cy = l.y * H;
-    const top = cy - (lh * lines.length) / 2;
-    if (l.bg) {
-      x.fillStyle = l.bg;
-      const p = size * 0.3;
-      x.beginPath();
-      x.roundRect?.(cx - tw / 2 - p, top - p * 0.6, tw + 2 * p, lh * lines.length + p * 1.2, p);
-      x.roundRect ? x.fill() : x.fillRect(cx - tw / 2 - p, top - p * 0.6, tw + 2 * p, lh * lines.length + p * 1.2);
-    }
-    if (l.shadow) {
-      x.shadowColor = 'rgba(0,0,0,.55)';
-      x.shadowBlur = size * 0.15;
-      x.shadowOffsetY = size * 0.04;
-    }
-    x.fillStyle = l.color;
-    lines.forEach((t, k) => x.fillText(t, cx, top + lh * (k + 0.5)));
+    x.globalAlpha = l.o ?? 1;
+    if (l.t === 'redact') redact(c, x, l, W, H, unit);
+    else if (l.t === 'sel') applySelection(c, l, assets, subject);
+    else if (l.t === 'fill') bucket(c, l);
+    else if (l.t === 'image' && assets[l.id]) {
+      const im = assets[l.id];
+      const w = l.w * W, h = (w * im.height) / im.width;
+      x.drawImage(im, l.x * W - w / 2, l.y * H - h / 2, w, h);
+      boxes.push({ i, x: l.x - w / W / 2, y: l.y - h / H / 2, w: w / W, h: h / H });
+    } else if (l.t === 'text' && l.text) boxes.push(text(x, l, i, W, H, unit));
     x.restore();
-    boxes.push({ i, x: (cx - tw / 2) / W, y: top / H, w: tw / W, h: (lh * lines.length) / H });
   });
+  flush();
   return boxes;
+}
+
+function redact(c, x, l, W, H, unit) {
+  const rx = Math.round(l.x * W), ry = Math.round(l.y * H);
+  const rw = Math.max(1, Math.round(l.w * W)), rh = Math.max(1, Math.round(l.h * H));
+  if (l.mode === 'black') {
+    x.fillStyle = '#000';
+    x.fillRect(rx, ry, rw, rh);
+    return;
+  }
+  const block = Math.max(4, Math.round((l.mode === 'blur' ? 24 : 14) * unit));
+  const sw = Math.max(1, Math.round(rw / block)), sh = Math.max(1, Math.round(rh / block));
+  const t = canvas(sw, sh);
+  const tx = t.getContext('2d');
+  tx.imageSmoothingQuality = 'high';
+  tx.drawImage(c, rx, ry, rw, rh, 0, 0, sw, sh);
+  x.imageSmoothingEnabled = l.mode === 'blur';
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(t, 0, 0, sw, sh, rx, ry, rw, rh);
+}
+
+function text(x, l, i, W, H, unit) {
+  const size = l.size * unit;
+  x.font = `${l.bold ? 700 : 500} ${size}px ${FONTS[l.font] || FONTS.sans}`;
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  const lines = String(l.text).split('\n');
+  const lh = size * 1.2;
+  const tw = Math.max(...lines.map((t) => x.measureText(t).width));
+  const cx = l.x * W, cy = l.y * H;
+  const top = cy - (lh * lines.length) / 2;
+  if (l.bg) {
+    x.fillStyle = l.bg;
+    const p = size * 0.3;
+    x.beginPath();
+    x.roundRect?.(cx - tw / 2 - p, top - p * 0.6, tw + 2 * p, lh * lines.length + p * 1.2, p);
+    x.roundRect ? x.fill() : x.fillRect(cx - tw / 2 - p, top - p * 0.6, tw + 2 * p, lh * lines.length + p * 1.2);
+  }
+  if (l.shadow) {
+    x.shadowColor = 'rgba(0,0,0,.55)';
+    x.shadowBlur = size * 0.15;
+    x.shadowOffsetY = size * 0.04;
+  }
+  x.fillStyle = l.color;
+  lines.forEach((t, k) => x.fillText(t, cx, top + lh * (k + 0.5)));
+  return { i, x: (cx - tw / 2) / W, y: top / H, w: tw / W, h: (lh * lines.length) / H };
 }
 
 function stroke(x, l, W, H, unit) {
@@ -364,6 +390,10 @@ function stroke(x, l, W, H, unit) {
     x.globalCompositeOperation = 'destination-out';
     x.globalAlpha = 1;
   }
+  if (brush(x, l, W, H, unit)) {
+    x.restore();
+    return;
+  }
   if (l.tool === 'arrow' || l.tool === 'line' || l.tool === 'rect' || l.tool === 'ellipse') {
     const [a, b] = [p[0], p[p.length - 1]];
     const ax = a[0] * W, ay = a[1] * H, bx = b[0] * W, by = b[1] * H;
@@ -374,7 +404,8 @@ function stroke(x, l, W, H, unit) {
       x.moveTo(ax, ay);
       x.lineTo(bx, by);
     }
-    x.stroke();
+    if (l.fill && (l.tool === 'rect' || l.tool === 'ellipse')) x.fill();
+    else x.stroke();
     if (l.tool === 'arrow') {
       const ang = Math.atan2(by - ay, bx - ax), hl = x.lineWidth * 4;
       x.beginPath();
@@ -426,14 +457,16 @@ export function renderBaseFrom(oriented, r) {
   const a = effective(r);
   // Pixel sizes of sharpen and grain scale with the image; fine for a preview.
   adjust(c, a);
+  effects(c, r.fx);
   return c;
 }
 
 /** Full-size output as a Blob. */
-export async function renderFull(src, r, type = 'image/jpeg', quality = 0.92) {
+export async function renderFull(src, r, type = 'image/jpeg', quality = 0.92, opt = {}) {
   let c = renderBase(src, r, 1);
-  drawLayers(c, r.layers);
-  c = resizeTo(c, r.size);
+  drawLayers(c, r.layers, opt.assets || {}, opt.subject ? subjectFor(opt.subject, r) : null);
+  c = resizeTo(c, opt.size || r.size);
+  if (opt.watermark) watermark(c, opt.watermark);
   if (type === 'image/jpeg') {
     // JPEG has no transparency: put it on white.
     const o = canvas(c.width, c.height);
@@ -444,4 +477,28 @@ export async function renderFull(src, r, type = 'image/jpeg', quality = 0.92) {
     c = o;
   }
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Could not make the image'))), type, quality));
+}
+
+/** The subject mask lined up with the edited picture (rotated, flipped, straightened, cropped). */
+export function subjectFor(mask, r) {
+  return cropTo(orient(mask, r, 1), r.crop);
+}
+
+/** A small text mark in a corner. */
+export function watermark(c, w) {
+  const x = c.getContext('2d');
+  const size = Math.max(12, Math.min(c.width, c.height) * 0.035);
+  x.save();
+  x.font = `600 ${size}px ${FONTS.sans}`;
+  x.textBaseline = 'bottom';
+  const pad = size * 0.8;
+  const tw = x.measureText(w.text).width;
+  const right = w.pos !== 'left';
+  x.textAlign = right ? 'right' : 'left';
+  x.shadowColor = 'rgba(0,0,0,.5)';
+  x.shadowBlur = size * 0.2;
+  x.fillStyle = 'rgba(255,255,255,.85)';
+  x.fillText(w.text, right ? c.width - pad : pad, c.height - pad);
+  x.restore();
+  return tw;
 }

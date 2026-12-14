@@ -125,12 +125,12 @@ export const api = {
   faceUrl: (id, s = 240) => `/api/faces/${id}/thumb?s=${s}`,
   maskUrl: (id, v) => `/api/items/${id}/mask` + (v ? `?v=${String(v).slice(0, 8)}` : ''),
 
-  saveEdit: async (id, { mode, type, details, recipe, blob }) => {
+  saveEdit: async (id, { mode, type, details, recipe, blob, name }) => {
     const rj = new TextEncoder().encode(JSON.stringify(recipe || {}));
     const head = new Uint8Array(4);
     new DataView(head.buffer).setUint32(0, rj.length);
     const body = new Blob([head, rj, blob]);
-    const r = await fetch(`/api/items/${id}/edit` + qs({ mode, type, details: details ? 1 : 0 }), { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/octet-stream' }, body });
+    const r = await fetch(`/api/items/${id}/edit` + qs({ mode, type, details: typeof details === 'number' ? details : details ? 1 : 0, name }), { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/octet-stream' }, body });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new ApiError(r.status, d.error || r.statusText, d);
     return d;
