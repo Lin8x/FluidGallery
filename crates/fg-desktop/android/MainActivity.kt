@@ -3,6 +3,7 @@ package io.github.lin8x.fluidgallery
 
 import android.Manifest
 import android.content.ClipData
+import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -10,11 +11,15 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Process
 import android.provider.DocumentsContract
+import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.MimeTypeMap
 import android.webkit.WebView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -24,16 +29,27 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.File
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     keepClearOfSystemBars()
     askForPhotosAndVideos()
+    // Not when Android recreates the app: that photo was already opened.
+    if (savedInstanceState == null) openFromOtherApp(intent)
+  }
+
+  // The app runs as one task (singleTask): "Open with" and the rest while it's open arrive here.
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    openFromOtherApp(intent)
   }
 
   // Newer Android draws apps under the status and navigation bars. Pad the app so nothing
@@ -74,7 +90,144 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(Updates(), "FluidGalleryAndroid")
     webView.addJavascriptInterface(Bridge(), "FluidAndroid")
     if (scanWhenReady) rescan()
+    if (pendingOpen != null) tellOpened()
   }
+
+  // "Open with", "Edit with" and Share from other apps (the intent filters that
+  // scripts/android-prepare.py adds). Each photo or video is opened by its path when it has
+  // one the app may read: the library then works on the file itself, so saving an edit changes
+  // that file (the original is kept, as for any edit) and a copy goes next to it. Files from
+  // another app's own storage have no such path: they are copied into this app's folder on the
+  // phone and opened from there. When the other app allowed changing its file, saving writes
+  // the edited photo back to it as well (Bridge.saveBack).
+  // The library page takes what was opened (Bridge.takeOpened) when it's ready, or at once
+  // when it hears `fg-open`.
+  private class Opened(val source: Uri?, val writable: Boolean)
+
+  private val opened = ConcurrentHashMap<String, Opened>()
+  @Volatile private var pendingOpen: JSONObject? = null
+  private var openCount = 0
+
+  private fun openFromOtherApp(intent: Intent?) {
+    val mode = when (intent?.action) {
+      Intent.ACTION_EDIT -> "edit"
+      Intent.ACTION_VIEW, Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> "view"
+      else -> return
+    }
+    val uris = incomingUris(intent).take(MAX_OPEN)
+    if (uris.isEmpty()) return
+    val type = intent.type
+    val batch = ++openCount
+    // Copying a long video takes a while: off the main thread, while the other app's
+    // permission to read it still holds.
+    Thread {
+      val files = JSONArray()
+      var error = ""
+      uris.forEachIndexed { i, uri ->
+        try {
+          val writable = uri.scheme == "content" &&
+            checkUriPermission(uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION) ==
+            PackageManager.PERMISSION_GRANTED
+          val path = realPath(uri)?.takeIf { File(it).canRead() }
+          val token = "$batch-$i"
+          if (path != null) {
+            opened[token] = Opened(null, false)
+            files.put(JSONObject().put("path", path).put("token", token).put("writable", false))
+          } else {
+            val copy = copyIn(uri, type, batch, i)
+            opened[token] = Opened(uri, writable)
+            files.put(JSONObject().put("path", copy.path).put("token", token).put("writable", writable).put("copy", true))
+          }
+        } catch (e: Exception) {
+          error = "Couldn't open a file from the other app: ${e.message}"
+        }
+      }
+      pendingOpen = JSONObject().put("mode", mode).put("files", files).put("error", error)
+      tellOpened()
+    }.start()
+  }
+
+  private fun tellOpened() {
+    val wv = webView ?: return
+    wv.post { wv.evaluateJavascript("window.dispatchEvent(new Event('fg-open'))", null) }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun incomingUris(intent: Intent): List<Uri> {
+    val v = mutableListOf<Uri>()
+    when (intent.action) {
+      Intent.ACTION_SEND -> intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { v += it }
+      Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { v += it }
+      else -> intent.data?.let { v += it }
+    }
+    if (v.isEmpty()) {
+      val clip = intent.clipData
+      if (clip != null) for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { v += it }
+    }
+    return v.filter { it.scheme == "content" || it.scheme == "file" }.distinct()
+  }
+
+  /** The file's path on the phone, when the link says where it is; null otherwise. */
+  private fun realPath(uri: Uri): String? = try {
+    when {
+      uri.scheme == "file" -> uri.path
+      DocumentsContract.isDocumentUri(this, uri) -> {
+        val id = DocumentsContract.getDocumentId(uri)
+        when (uri.authority) {
+          "com.android.externalstorage.documents" -> storagePath(id)
+          "com.android.providers.downloads.documents" -> if (id.startsWith("raw:/")) id.removePrefix("raw:") else null
+          "com.android.providers.media.documents" -> {
+            val parts = id.split(':', limit = 2)
+            val base = when (parts[0]) {
+              "image" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+              "video" -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+              else -> null
+            }
+            val n = parts.getOrNull(1)?.toLongOrNull()
+            if (base != null && n != null) dataColumn(ContentUris.withAppendedId(base, n)) else null
+          }
+          else -> null
+        }
+      }
+      uri.authority == MediaStore.AUTHORITY -> dataColumn(uri)
+      else -> null
+    }
+  } catch (e: Exception) {
+    null
+  }
+
+  @Suppress("DEPRECATION")
+  private fun dataColumn(uri: Uri): String? =
+    contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use {
+      if (it.moveToFirst()) it.getString(0) else null
+    }
+
+  /** Copies a file another app handed over into Android/data/…/files/Opened on the phone. */
+  private fun copyIn(uri: Uri, type: String?, batch: Int, i: Int): File {
+    val shown = try {
+      contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+        if (it.moveToFirst()) it.getString(0) else null
+      }
+    } catch (e: Exception) {
+      null
+    }
+    var name = safeName(shown ?: uri.lastPathSegment ?: "photo")
+    // The library tells photos from videos by the file's extension.
+    val mime = contentResolver.getType(uri) ?: type
+    val ext = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+    if (ext != null && MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) == null) {
+      name = "$name.$ext"
+    }
+    val root = getExternalFilesDir(null) ?: filesDir
+    val dir = File(root, "Opened/${System.currentTimeMillis()}-$batch-$i").apply { mkdirs() }
+    val out = File(dir, name)
+    val input = contentResolver.openInputStream(uri) ?: throw IllegalStateException("the other app sent nothing")
+    input.use { inp -> out.outputStream().use { inp.copyTo(it) } }
+    return out
+  }
+
+  private fun safeName(n: String) =
+    n.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").trimStart('.').ifBlank { "photo" }
 
   override fun onResume() {
     super.onResume()
@@ -288,6 +441,57 @@ class MainActivity : TauriActivity() {
       }.start()
     }
 
+    /**
+     * What other apps handed over since the last call ("Open with", "Edit with", Share), as
+     * JSON: { mode: "view" | "edit", files: [{ path, token, writable, copy }], error }, or ""
+     * when nothing is waiting.
+     */
+    @JavascriptInterface
+    fun takeOpened(): String {
+      val p = pendingOpen ?: return ""
+      pendingOpen = null
+      return p.toString()
+    }
+
+    /**
+     * An edit of an opened file was saved over it: writes the saved file ([url], the library's
+     * own) back to the other app's file too, when that app allowed it. Answers with an
+     * `fg-saved-back` event that carries what went wrong, or "".
+     */
+    @JavascriptInterface
+    fun saveBack(token: String, url: String) {
+      val wv = webView ?: return
+      val o = opened[token]
+      Thread {
+        val error = try {
+          val source = o?.takeIf { it.writable }?.source
+          if (source == null) throw IllegalStateException("the other app didn't allow changing its file")
+          val page = java.util.concurrent.FutureTask<String?> { wv.url }.also { wv.post(it) }.get()
+          val out = try {
+            contentResolver.openOutputStream(source, "wt")
+          } catch (e: Exception) {
+            contentResolver.openOutputStream(source, "w")
+          } ?: throw IllegalStateException("the other app's file can't be written")
+          out.use { download(url, page, it) }
+          ""
+        } catch (e: Exception) {
+          e.message ?: "couldn't save to the other app"
+        }
+        wv.post {
+          wv.evaluateJavascript(
+            "window.dispatchEvent(new CustomEvent('fg-saved-back', { detail: ${JSONObject.quote(error)} }))",
+            null
+          )
+        }
+      }.start()
+    }
+
+    /** Done with what another app opened: back to that app, as its back button would. */
+    @JavascriptInterface
+    fun leave() {
+      runOnUiThread { moveTaskToBack(true) }
+    }
+
     // "Choose a folder" (welcome tour) and "Add folder" (Settings): opens Android's folder
     // picker and answers with an `fg-folder` event that carries the folder's path.
     @JavascriptInterface
@@ -339,6 +543,10 @@ class MainActivity : TauriActivity() {
       return if (id.startsWith("raw:/")) id.removePrefix("raw:") else if (id == "downloads") "/storage/emulated/0/Download" else null
     }
     if (uri.authority != "com.android.externalstorage.documents") return null
+    return storagePath(id)
+  }
+
+  private fun storagePath(id: String): String? {
     val colon = id.indexOf(':')
     if (colon < 0) return null
     val volume = id.substring(0, colon)
@@ -355,26 +563,37 @@ class MainActivity : TauriActivity() {
     val cookies = CookieManager.getInstance().getCookie(origin.toString())
     return (0 until items.length()).map { i ->
       val item = items.getJSONObject(i)
-      val url = URL(origin, item.getString("url"))
-      if (url.protocol != origin.protocol || url.host != origin.host || url.port != origin.port) {
-        throw SecurityException("only the library's own files can be shared")
+      // Each file in its own folder, so two with the same name both arrive.
+      val name = item.getString("name").replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").trimStart('.').ifBlank { "file" }
+      val out = File(File(dir, "$i").apply { mkdirs() }, name)
+      out.outputStream().use { download(item.getString("url"), page, it, cookies) }
+      out to item.optString("mime").ifEmpty { "application/octet-stream" }
+    }
+  }
+
+  /** Reads one of the library's own files ([path] on the page's server) into [out]. */
+  private fun download(
+    path: String,
+    page: String?,
+    out: OutputStream,
+    cookies: String? = page?.let { CookieManager.getInstance().getCookie(URL(it).toString()) },
+  ) {
+    val origin = page?.let { URL(it) } ?: throw IllegalStateException("the library isn't open yet")
+    val url = URL(origin, path)
+    if (url.protocol != origin.protocol || url.host != origin.host || url.port != origin.port) {
+      throw SecurityException("only the library's own files can be shared")
+    }
+    val con = url.openConnection() as HttpURLConnection
+    if (cookies != null) con.setRequestProperty("Cookie", cookies)
+    try {
+      if (con.responseCode !in 200..299) {
+        val body = con.errorStream?.bufferedReader()?.readText().orEmpty()
+        val msg = runCatching { JSONObject(body).optString("error") }.getOrNull()
+        throw IllegalStateException(msg?.ifEmpty { null } ?: "couldn't read the file from the library")
       }
-      val con = url.openConnection() as HttpURLConnection
-      if (cookies != null) con.setRequestProperty("Cookie", cookies)
-      try {
-        if (con.responseCode !in 200..299) {
-          val body = con.errorStream?.bufferedReader()?.readText().orEmpty()
-          val msg = runCatching { JSONObject(body).optString("error") }.getOrNull()
-          throw IllegalStateException(msg?.ifEmpty { null } ?: "couldn't prepare ${item.getString("name")}")
-        }
-        // Each file in its own folder, so two with the same name both arrive.
-        val name = item.getString("name").replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").trimStart('.').ifBlank { "file" }
-        val out = File(File(dir, "$i").apply { mkdirs() }, name)
-        con.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } }
-        out to item.optString("mime").ifEmpty { "application/octet-stream" }
-      } finally {
-        con.disconnect()
-      }
+      con.inputStream.use { it.copyTo(out) }
+    } finally {
+      con.disconnect()
     }
   }
 
@@ -400,6 +619,9 @@ class MainActivity : TauriActivity() {
   }
 
   companion object {
+    // At most this many files from one Share.
+    private const val MAX_OPEN = 50
+
     // Stores that keep their apps up to date themselves (FluidMessages' list).
     private val STORES = mapOf(
       "com.android.vending" to "Google Play",

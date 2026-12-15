@@ -82,6 +82,8 @@ apps from your browser or file manager when Android asks). It needs Android 7 or
 first start it asks for access to your photos and videos, then lists every folder with photos
 or videos in it (Camera, Screenshots, Download, WhatsApp…) to tick or untick. Allow *All files
 access* when it asks, so it can read every folder you choose. Like the desktop app, the library runs privately inside the app.
+FluidGallery also shows up in other apps' "Open with", "Edit with" and share menus for photos
+and videos, opening them in its viewer or editors.
 Building it is described in [docs/releasing.md](docs/releasing.md#the-android-app).
 
 ### Docker

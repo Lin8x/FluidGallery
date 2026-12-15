@@ -324,7 +324,9 @@
     if (exporting) return (exporting = false);
     if (dirty && !(await confirm('Leave without saving?', 'Your changes will be lost.', 'Leave', true))) return;
     pickMusic(null);
+    const cb = app.editor?.onDone;
     app.editor = null;
+    cb?.();
   }
   function key(e) {
     if (app.dialog || e.target.closest('input,textarea,select')) return;

@@ -48,6 +48,8 @@ export const api = {
 
   items: (f) => req('GET', '/api/items' + qs(f)),
   item: (id) => req('GET', `/api/items/${id}`),
+  /** The desktop and Android apps: the item for a file another app opened (added if new). */
+  openPath: (path) => req('POST', '/api/open', { path }),
   patch: (ids, p) => req('PATCH', '/api/items', { ids, ...p }),
   trash: (ids) => req('POST', '/api/items/trash', { ids }),
   restore: (ids) => req('POST', '/api/items/restore', { ids }),
