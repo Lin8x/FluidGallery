@@ -49,6 +49,16 @@ export function androidAccess() {
 /** Whether this phone has Android's "All files access" setting (Android 11 and later). */
 export const androidAllFilesSetting = () => !!bridge()?.hasAllFilesSetting?.();
 
+/**
+ * "Allow access" on Android: the photos and videos prompt when the app has none (or the app's
+ * page in Android's settings once Android stops asking), else the "All files access" page.
+ */
+export function androidAskAccess() {
+  const b = bridge();
+  if (b?.askAccess) b.askAccess();
+  else b?.allowAllFiles?.();
+}
+
 /** Opens Android's "All files access" page for the app (or its storage prompt on older phones). */
 export function androidAllowAllFiles() {
   bridge()?.allowAllFiles?.();
