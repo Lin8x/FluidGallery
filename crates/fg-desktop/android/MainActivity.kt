@@ -40,7 +40,15 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     keepClearOfSystemBars()
-    askForPhotosAndVideos()
+    hadAccess = access()
+    // Asked once, on the first start. After that only when the person taps "Allow access" in
+    // the app: asking at every start kept showing Android's prompt to people who had already
+    // answered it, or who gave "All files" access instead (which needs no prompt).
+    val prefs = getSharedPreferences("access", MODE_PRIVATE)
+    if (!prefs.getBoolean("asked", false)) {
+      prefs.edit().putBoolean("asked", true).apply()
+      if (!allFiles()) askForPhotosAndVideos()
+    }
     // Not when Android recreates the app: that photo was already opened.
     if (savedInstanceState == null) openFromOtherApp(intent)
   }
@@ -383,6 +391,26 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  // "Allow access" in the app. Without photo access: Android's prompt, or, once Android stops
+  // showing it (after "Don't allow" twice), the app's page in Android's settings. With photo
+  // and video access already: the "All files access" page, for files Android's media index
+  // leaves out.
+  private fun askForAccess() {
+    when (access()) {
+      "none", "partial" -> {
+        val prefs = getSharedPreferences("access", MODE_PRIVATE)
+        val canPrompt = wanted().any { shouldShowRequestPermissionRationale(it) } || !prefs.getBoolean("asked", false)
+        if (canPrompt) {
+          prefs.edit().putBoolean("asked", true).apply()
+          askForPhotosAndVideos()
+        } else {
+          startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+      }
+      else -> openAllFilesSettings()
+    }
+  }
+
   private fun rescan() {
     val wv = webView
     if (wv == null) {
@@ -409,6 +437,16 @@ class MainActivity : TauriActivity() {
      * (Android 11 and later), or the storage permission prompt on older phones. Coming back
      * to the app scans again (onResume).
      */
+    /** "Allow access": whatever gets the app further (see askForAccess). */
+    @JavascriptInterface
+    fun askAccess() {
+      runOnUiThread {
+        try {
+          askForAccess()
+        } catch (e: Exception) {}
+      }
+    }
+
     @JavascriptInterface
     fun allowAllFiles() {
       runOnUiThread {

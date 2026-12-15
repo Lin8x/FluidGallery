@@ -2,6 +2,20 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.6.3] - 2026-12-15
+
+- **Android stops asking for access again and again**: Android's photos and videos prompt
+  shows once, on the first start, and after that only when you tap **Allow access**. Once
+  Android won't show the prompt any more, that button opens the app's page in Android's
+  settings instead.
+- Photos and videos access is enough now: the "can only see some of your photos" card no
+  longer shows when you allowed it. *All files access* is only offered when Android really
+  refused some files during a check.
+- The access card notices changes made in Android's settings within a couple of seconds.
+- **Smoother folder checklist** in the welcome tour and Settings: ticking a folder no longer
+  searches the whole phone again, so it responds right away. The list says it's looking
+  while Auto-detect runs.
+
 ## [0.6.2] - 2026-12-15
 
 - **Android: FluidGallery is now a photo and video viewer and editor for other apps.** It's
