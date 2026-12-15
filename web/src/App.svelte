@@ -20,6 +20,7 @@
   import Onboarding from './lib/Onboarding.svelte';
   import About from './views/About.svelte';
   import Explore from './views/Explore.svelte';
+  import { androidLeave, androidSaveBack, androidTakeOpened } from './lib/desktop.js';
 
   let ready = $state(false);
   // Finishing or skipping the tour is kept in the library's settings: the desktop and Android
@@ -100,7 +101,7 @@
   const stats = $derived(app.status?.stats || {});
   const counts = $derived({ library: stats.items, favorites: stats.favorites, videos: stats.videos, albums: stats.albums, trash: stats.trash, missing: stats.missing });
   const sub = $derived(r.name === 'library' && stats.items ? `${plural(stats.items, 'item')}${stats.bytes ? ` · ${bytes(stats.bytes)}` : ''}` : '');
-  const onboard = $derived(!onboarded && app.status?.signedIn && firstStart);
+  const onboard = $derived(!onboarded && app.status?.signedIn && firstStart && !opened);
 
   function search(e) {
     e.preventDefault();
@@ -141,6 +142,61 @@
     const done = () => refresh();
     addEventListener('fg-scanned', done);
     return () => removeEventListener('fg-scanned', done);
+  });
+  // Android: photos and videos another app opened with FluidGallery ("Open with", "Edit with",
+  // Share) open in the viewer, or straight in the editor for "Edit with". Saving an edit over
+  // a file the other app let us change writes it back to that app too. When the viewer closes,
+  // or the editor for "Edit with", the phone goes back to the other app.
+  let opened = $state.raw(null); // { mode, tokens: Map<item id, file> }
+  async function takeOpened() {
+    const o = androidTakeOpened();
+    if (!o) return;
+    if (o.error) errToast(new Error(o.error));
+    const items = [];
+    const tokens = new Map();
+    for (const f of o.files || []) {
+      try {
+        const r = await api.openPath(f.path);
+        items.push(r.item);
+        tokens.set(r.item.id, f);
+      } catch (e) { errToast(e); }
+    }
+    if (!items.length) return;
+    app.editor = null;
+    clearSel();
+    opened = { mode: o.mode, tokens };
+    app.viewer = { items, index: 0, mode: 'normal', edit: o.mode === 'edit', onEdited };
+    refresh();
+  }
+  async function onEdited(src, item, copy) {
+    const o = opened;
+    if (!o) return;
+    const f = o.tokens.get(src.id);
+    if (item && f) {
+      o.tokens.set(item.id, f);
+      if (!copy && f.writable) {
+        try {
+          await androidSaveBack(f.token, `/api/items/${item.id}/file`);
+        } catch (e) {
+          errToast(new Error(`Saved in FluidGallery, but not in the other app: ${e.message}`));
+        }
+      } else if (!copy && f.copy) {
+        toast('Saved in FluidGallery. The other app didn’t allow changing its file.');
+      }
+    }
+    if (o.mode === 'edit' && opened === o) app.viewer = null;
+  }
+  $effect(() => {
+    if (!ready || !app.status?.signedIn || app.status?.appLocked || showLock) return;
+    takeOpened();
+    addEventListener('fg-open', takeOpened);
+    return () => removeEventListener('fg-open', takeOpened);
+  });
+  $effect(() => {
+    if (opened && !app.viewer && !app.editor) {
+      opened = null;
+      androidLeave();
+    }
   });
   // Lock again after being away for the chosen time.
   let away = 0;

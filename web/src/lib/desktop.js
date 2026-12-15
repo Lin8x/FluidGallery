@@ -54,6 +54,43 @@ export function androidAllowAllFiles() {
   bridge()?.allowAllFiles?.();
 }
 
+/**
+ * Photos and videos other apps handed to the Android app ("Open with", "Edit with", Share)
+ * since the last call: { mode: 'view' | 'edit', files: [{ path, token, writable, copy }], error },
+ * or null. The page hears `fg-open` when more arrive.
+ */
+export function androidTakeOpened() {
+  const s = bridge()?.takeOpened?.();
+  if (!s) return null;
+  try {
+    return JSON.parse(s);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Writes the library's saved file (`url`) back to the other app's file that `token` came
+ * from. Resolves once written; rejects with what went wrong.
+ */
+export function androidSaveBack(token, url) {
+  const b = bridge();
+  if (!b?.saveBack) return Promise.reject(new Error('not in the Android app'));
+  return new Promise((resolve, reject) => {
+    const done = (e) => {
+      window.removeEventListener('fg-saved-back', done);
+      e.detail ? reject(new Error(e.detail)) : resolve();
+    };
+    window.addEventListener('fg-saved-back', done);
+    b.saveBack(token, url);
+  });
+}
+
+/** Done with what another app opened: back to that app. */
+export function androidLeave() {
+  bridge()?.leave?.();
+}
+
 /** Whether the file can be shown in the system file manager. */
 export const canReveal = isDesktop && !isAndroid;
 

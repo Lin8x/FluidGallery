@@ -33,7 +33,8 @@ It's the desktop app's Tauri project built for Android (`.github/workflows/andro
 one APK for 64-bit ARM (walkdir 3 does not build for 32-bit Android yet). The Android Studio project in
 `crates/fg-desktop/gen/android` isn't kept in git: the workflow makes it with
 `tauri android init`, then `scripts/android-prepare.py` adds media access, plain HTTP to
-the app's own server on `127.0.0.1` only, and room for the system bars (the files it copies
+the app's own server on `127.0.0.1` only, room for the system bars, and the "Open with",
+"Edit with" and Share intent filters for photos and videos (the files it copies
 are in `crates/fg-desktop/android/`). Pull requests build a test APK signed with a
 throwaway key, attached to the workflow run.
 

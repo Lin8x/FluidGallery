@@ -2,6 +2,16 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.6.2] - 2026-12-15
+
+- **Android: FluidGallery is now a photo and video viewer and editor for other apps.** It's
+  offered in "Open with", "Edit with" and the share sheet for photos and videos. "Open with"
+  and Share open them in FluidGallery's viewer; "Edit with" goes straight to the photo or
+  video editor, and back to the other app when you're done.
+- Saving an edit works as it does inside the app: **Save** changes the file itself (the
+  original is kept, so you can revert) and **Save a copy** puts a new file next to it. A file
+  from another app's own storage is copied into FluidGallery first; when that app allows it,
+  saving writes the edited photo back to its file too.
 ## [0.6.1] - 2026-12-14
 
 - **Android: no more "permission denied (os error 13)"**: the app now asks for *All files

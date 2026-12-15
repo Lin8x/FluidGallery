@@ -8,7 +8,9 @@ in crates/fg-desktop/gen/android (it's not kept in git):
 - room for the status and navigation bars,
 - installing its own updates (Settings → Updates hands the checked APK to Android's installer),
 - Android's share sheet for the Share button,
-- Android's folder picker for adding library folders.
+- Android's folder picker for adding library folders,
+- "Open with", "Edit with" and Share for photos and videos from other apps, so FluidGallery
+  is offered as a viewer and an editor (MainActivity opens them in the viewer or the editors).
 
 Updates and sharing hand files to other apps through the template's FileProvider, which serves the cache
 folder.
@@ -65,6 +67,35 @@ if "networkSecurityConfig" not in xml:
     )
 elif "@xml/network_security_config" not in xml:
     fail("the manifest already names another network security config")
+# Offered as a photo and video viewer and editor ("Open with", "Edit with") and as a place to
+# share photos and videos to. A filter with only a type matches content: and file: links.
+OPEN_FILTERS = """
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+"""
+if "android.intent.action.EDIT" not in xml:
+    start = xml.find('android:name=".MainActivity"')
+    if start < 0 or xml.count('android:name=".MainActivity"') != 1:
+        fail("expected one .MainActivity in AndroidManifest.xml")
+    end = xml.find("</activity>", start)
+    if end < 0 or 'android:launchMode="singleTask"' not in xml[xml.rfind("<activity", 0, start):end]:
+        # MainActivity takes files opened while the app runs in onNewIntent, which needs
+        # the single instance the template asks for.
+        fail("MainActivity isn't singleTask any more")
+    line = xml.rfind("\n", 0, end) + 1
+    xml = xml[:line] + OPEN_FILTERS.lstrip("\n") + xml[line:]
 manifest.write_text(xml)
 
 (main / "res" / "xml").mkdir(parents=True, exist_ok=True)
@@ -77,4 +108,4 @@ if "package io.github.lin8x.fluidgallery" not in activities[0].read_text():
     fail("the generated MainActivity isn't in package io.github.lin8x.fluidgallery")
 shutil.copy(ours / "MainActivity.kt", activities[0])
 
-print("android-prepare: added media access, the loopback HTTP rule, system bar padding, sharing and updates")
+print("android-prepare: added media access, the loopback HTTP rule, system bar padding, sharing, updates and opening files from other apps")

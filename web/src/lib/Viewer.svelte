@@ -74,10 +74,11 @@
     if (!canEdit) return;
     video?.pause();
     const at = index;
+    const src = it;
     app.editor = {
       item: it,
       onDone: async (id, copy) => {
-        if (!id) return;
+        if (!id) return v.onEdited?.(src, null, false);
         try {
           const d = await api.item(id);
           if (copy) {
@@ -91,10 +92,19 @@
             }
           } else v.items[at] = d.item;
           details = null;
+          v.onEdited?.(src, d.item, copy);
         } catch (e) { errToast(e); }
       },
     };
   }
+  // Opened by another app's "Edit with": straight into the editor.
+  let autoEdited = false;
+  $effect(() => {
+    if (v.edit && !autoEdited && it) {
+      autoEdited = true;
+      edit();
+    }
+  });
   const step = (d) => {
     const n = index + d;
     if (n >= 0 && n < v.items.length) index = n;

@@ -64,6 +64,7 @@ pub fn router(st: App) -> Router {
         .route("/api/items/restore", post(restore))
         .route("/api/items/purge", post(purge))
         .route("/api/items/{id}", get(item))
+        .route("/api/open", post(open_path))
         .route("/api/items/{id}/thumb", get(thumb).post(put_thumb))
         .route("/api/items/{id}/file", get(file))
         .route("/api/timeline", get(timeline))
@@ -451,6 +452,34 @@ async fn item(State(st): State<App>, h: HeaderMap, Path(id): Path<i64>) -> R<Jso
     Ok(Json(
         json!({ "item": it, "tags": tags, "albums": albums, "edit": edit }),
     ))
+}
+
+#[derive(Deserialize)]
+struct OpenB {
+    path: String,
+}
+
+/// The desktop and Android apps only: opens a photo or video another app handed over ("Open
+/// with", "Edit with", Share). Finds the file's item, adding the file to the catalog first
+/// when it isn't in it yet, so the viewer and the editors can work on it like any other.
+/// A server reached over the network never reads a path it's given.
+async fn open_path(State(st): State<App>, h: HeaderMap, Json(b): Json<OpenB>) -> R<Json<Value>> {
+    if !st.cfg.key_login {
+        return Err(ApiError(StatusCode::NOT_FOUND, "not found".into()));
+    }
+    if st.cfg.read_only {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "this server is read-only".into(),
+        ));
+    }
+    let path = std::path::PathBuf::from(&b.path);
+    if !path.is_absolute() {
+        return Err(bad("path must be absolute"));
+    }
+    let id = blocking(&st, move |l| l.index_path(&path)).await?;
+    let it = visible_item(&st, &h, id).await?;
+    Ok(Json(json!({ "item": it })))
 }
 
 #[derive(Deserialize)]
