@@ -2,6 +2,18 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.6.4] - 2026-12-16
+
+- **Copy a report** in the folder checklist (welcome tour and Settings › Library and folders):
+  when photos don't show up, it checks what FluidGallery can and can't read and copies it so
+  you can paste it in a message. It lists the phone, the access Android gave, the folders
+  Android's own photo index knows with how many photos each has, and for each library folder
+  and the usual photo places whether they could be read. Only folder paths and counts, never
+  file names or photos.
+- Android: FluidGallery now asks Android where the phone's storage is instead of assuming
+  `/storage/emulated/0`, so folders are found and added on phones where the app runs as a
+  second user, in a work profile or as a cloned app.
+
 ## [0.6.3] - 2026-12-15
 
 - **Android stops asking for access again and again**: Android's photos and videos prompt

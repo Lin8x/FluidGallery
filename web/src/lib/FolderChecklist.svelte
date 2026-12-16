@@ -7,7 +7,7 @@
   import Icon from './Icon.svelte';
   import { api } from './api.js';
   import { app, confirm, errToast, prompt, refresh, toast } from './store.svelte.js';
-  import { isAndroid, pickFolder, androidAccess, androidAllFilesSetting, androidAllowAllFiles, androidAskAccess } from './desktop.js';
+  import { isAndroid, pickFolder, androidAccess, androidAllFilesSetting, androidAllowAllFiles, androidAskAccess, androidReport } from './desktop.js';
   import { plural } from './fmt.js';
 
   /** askRemove: confirm before unticking (Settings). onchange: after the folder list changed. */
@@ -116,6 +116,24 @@
     const p = await prompt('Add a folder', '', 'Add', PATH_HINT);
     if (p) add(p);
   }
+  // "Copy a report": what the app can and can't read, for when photos don't show up. Folder
+  // paths and counts only. Copied, and shown so it can be copied by hand where copying fails.
+  let report = $state('');
+  let reporting = $state(false);
+  async function makeReport() {
+    reporting = true;
+    try {
+      const r = { when: new Date().toISOString(), device: androidReport() ?? navigator.userAgent, server: await api.folderReport() };
+      report = 'FluidGallery folder report\n' + JSON.stringify(r, null, 1);
+      try {
+        await navigator.clipboard.writeText(report);
+        toast('Report copied. Paste it in a message to send it.');
+      } catch {
+        toast('Copy the report below and paste it in a message.');
+      }
+    } catch (e) { errToast(e); } finally { reporting = false; }
+  }
+
   const countText = (f) => (f.count ? `${plural(f.count, 'photo or video', 'photos and videos')}${f.more ? '+' : ''}` : 'Empty');
   const last = (p) => p.split(sep).filter(Boolean).pop() || p;
 </script>
@@ -157,7 +175,11 @@
     <button class="btn sm pri" onclick={addOwn}><Icon name="plus" size={16} />Add a folder</button>
     {#if available}<button class="btn sm ghost" onclick={() => detect({ quiet: false })} disabled={detecting}><Icon name="search" size={16} />{detecting ? 'Looking…' : 'Auto-detect'}</button>{/if}
     {#if isAndroid}<button class="btn sm ghost" onclick={typePath}>Type a path</button>{/if}
+    <button class="btn sm ghost" onclick={makeReport} disabled={reporting}><Icon name="copy" size={16} />{reporting ? 'Checking…' : 'Copy a report'}</button>
   </div>
+  {#if report}
+    <textarea class="fc-report" readonly rows="8" onfocus={(e) => e.currentTarget.select()}>{report}</textarea>
+  {/if}
 </div>
 
 <style>
@@ -175,5 +197,6 @@
   .fc-access small { color: var(--ink2); font-size: 12.5px; }
   .fc-none { font-size: 13px; margin: 6px 2px; }
   .fc-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .fc-report { width: 100%; box-sizing: border-box; font: 11px/1.4 ui-monospace, monospace; padding: 8px; border-radius: 8px; border: 1px solid var(--line, #8884); background: var(--bg2); color: var(--ink); resize: vertical; }
   .grow { flex: 1; }
 </style>

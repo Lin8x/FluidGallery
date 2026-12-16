@@ -46,6 +46,13 @@ export function androidAccess() {
   return isAndroid && b?.access ? b.access() : null;
 }
 
+/** The Android app's half of the folder report (phone, access, Android's photo index), or null. */
+export function androidReport() {
+  const b = bridge();
+  if (!isAndroid || !b?.report) return null;
+  try { return JSON.parse(b.report()); } catch (e) { return { error: String(e) }; }
+}
+
 /** Whether this phone has Android's "All files access" setting (Android 11 and later). */
 export const androidAllFilesSetting = () => !!bridge()?.hasAllFilesSetting?.();
 

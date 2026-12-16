@@ -87,6 +87,7 @@ pub fn router(st: App) -> Router {
             get(folders).post(add_folder).delete(remove_folder),
         )
         .route("/api/folders/detect", get(detect_folders))
+        .route("/api/folders/report", get(folder_report))
         .route("/api/scan", post(scan))
         .route(
             "/api/settings",
@@ -922,6 +923,49 @@ async fn detect_folders(State(st): State<App>) -> R<Json<Value>> {
     Ok(Json(
         json!({ "available": finder != crate::folders::Finder::None, "folders": out }),
     ))
+}
+
+/// What the app can read where photos usually are and in each library folder, with the last
+/// scan's result: the "Copy a report" button in the folder checklist, for when photos don't
+/// show up. Paths and counts only, never file contents.
+async fn folder_report(State(st): State<App>) -> R<Json<Value>> {
+    let finder = st.cfg.find_folders;
+    let have = blocking(&st, |l| l.folders()).await?;
+    let stats = blocking(&st, |l| l.stats()).await?;
+    let mut last = json!(*st.last_scan.lock().unwrap());
+    if let Some(errs) = last.get_mut("errors").and_then(|e| e.as_array_mut()) {
+        let n = errs.len();
+        errs.truncate(20);
+        if n > 20 {
+            errs.push(json!(format!("…and {} more", n - 20)));
+        }
+    }
+    let (storage, library, found) = tokio::task::spawn_blocking(move || {
+        let storage = crate::folders::storage_report(finder);
+        let library: Vec<Value> = have
+            .iter()
+            .map(|f| crate::folders::check(std::path::Path::new(f)))
+            .collect();
+        let found: Vec<Value> = crate::folders::find(finder)
+            .into_iter()
+            .map(|f| json!({ "place": f.place, "count": f.count }))
+            .collect();
+        (storage, library, found)
+    })
+    .await
+    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "os": std::env::consts::OS,
+        "storageEnv": std::env::var("FG_STORAGE").ok(),
+        "storage": storage,
+        "library": library,
+        "detected": found,
+        "items": stats.items,
+        "missing": stats.missing,
+        "scanning": st.scanning.load(Ordering::Relaxed),
+        "lastScan": last,
+    })))
 }
 
 async fn remove_folder(State(st): State<App>, Json(b): Json<FolderBody>) -> R<Json<Value>> {

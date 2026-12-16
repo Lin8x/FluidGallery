@@ -38,6 +38,12 @@ import java.util.concurrent.ConcurrentHashMap
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
+    // Where this app sees the phone's storage, for the library server (folders.rs). It's
+    // /storage/emulated/0 for most people, but another number for a second user, a work
+    // profile or a cloned app. Set before the server starts in super.onCreate.
+    try {
+      android.system.Os.setenv("FG_STORAGE", storageRoot(), true)
+    } catch (e: Exception) {}
     super.onCreate(savedInstanceState)
     keepClearOfSystemBars()
     hadAccess = access()
@@ -428,6 +434,10 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun access(): String = this@MainActivity.access()
 
+    /** The Android half of the folder report (see report()). */
+    @JavascriptInterface
+    fun report(): String = try { this@MainActivity.report() } catch (e: Exception) { JSONObject().put("error", e.toString()).toString() }
+
     /** Whether Android has an "all files" setting for apps (Android 11 and later). */
     @JavascriptInterface
     fun hasAllFilesSetting(): Boolean = Build.VERSION.SDK_INT >= 30
@@ -578,10 +588,71 @@ class MainActivity : TauriActivity() {
   private fun treePath(uri: Uri): String? {
     val id = try { DocumentsContract.getTreeDocumentId(uri) } catch (e: Exception) { return null }
     if (uri.authority == "com.android.providers.downloads.documents") {
-      return if (id.startsWith("raw:/")) id.removePrefix("raw:") else if (id == "downloads") "/storage/emulated/0/Download" else null
+      return if (id.startsWith("raw:/")) id.removePrefix("raw:") else if (id == "downloads") "${storageRoot()}/Download" else null
     }
     if (uri.authority != "com.android.externalstorage.documents") return null
     return storagePath(id)
+  }
+
+  @Suppress("DEPRECATION")
+  private fun storageRoot(): String =
+    try { Environment.getExternalStorageDirectory().absolutePath } catch (e: Exception) { "/storage/emulated/0" }
+
+  /**
+   * The Android half of "Copy a report" in the folder checklist: the phone, what the app was
+   * allowed, and the folders Android's own photo index lists with how many photos each has.
+   * Folder paths and counts only, never file names or contents.
+   */
+  private fun report(): String {
+    val o = JSONObject()
+    o.put("android", Build.VERSION.RELEASE).put("sdk", Build.VERSION.SDK_INT)
+    o.put("phone", "${Build.MANUFACTURER} ${Build.MODEL}")
+    o.put("app", try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { null })
+    o.put("access", access())
+    o.put("allFiles", allFiles())
+    o.put("storage", storageRoot())
+    o.put("storageState", try { Environment.getExternalStorageState() } catch (e: Exception) { e.toString() })
+    o.put("user", Process.myUserHandle().toString())
+    val perms = JSONObject()
+    val names = mutableListOf(
+      Manifest.permission.READ_EXTERNAL_STORAGE,
+      "android.permission.READ_MEDIA_IMAGES",
+      "android.permission.READ_MEDIA_VIDEO",
+      "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+      "android.permission.ACCESS_MEDIA_LOCATION",
+    )
+    for (p in names) perms.put(p.substringAfterLast('.'), granted(p))
+    o.put("permissions", perms)
+    o.put("askedBefore", getSharedPreferences("access", MODE_PRIVATE).getBoolean("asked", false))
+    // Android's photo index: where it says the photos are. If this lists folders that the
+    // server can't read, the problem is file access; if it's empty, Android shows the app nothing.
+    val folders = sortedMapOf<String, Int>()
+    var total = 0
+    var indexError: String? = null
+    for (uri in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)) {
+      try {
+        @Suppress("DEPRECATION")
+        contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
+          val col = c.getColumnIndex(MediaStore.MediaColumns.DATA)
+          while (c.moveToNext()) {
+            total++
+            val path = if (col >= 0) c.getString(col) else null
+            val dir = path?.substringBeforeLast('/', "") ?: ""
+            folders[dir] = (folders[dir] ?: 0) + 1
+          }
+        }
+      } catch (e: Exception) {
+        indexError = e.toString()
+      }
+    }
+    o.put("indexTotal", total)
+    if (indexError != null) o.put("indexError", indexError)
+    val top = JSONArray()
+    folders.entries.sortedByDescending { it.value }.take(25).forEach {
+      top.put(JSONObject().put("folder", it.key).put("count", it.value))
+    }
+    o.put("indexFolders", top)
+    return o.toString()
   }
 
   private fun storagePath(id: String): String? {
@@ -589,7 +660,7 @@ class MainActivity : TauriActivity() {
     if (colon < 0) return null
     val volume = id.substring(0, colon)
     val rest = id.substring(colon + 1).trim('/')
-    val root = if (volume.equals("primary", ignoreCase = true)) "/storage/emulated/0" else "/storage/$volume"
+    val root = if (volume.equals("primary", ignoreCase = true)) storageRoot() else "/storage/$volume"
     return if (rest.isEmpty()) root else "$root/$rest"
   }
 

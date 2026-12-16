@@ -74,6 +74,7 @@ export const api = {
 
   folders: () => req('GET', '/api/folders'),
   detectFolders: () => req('GET', '/api/folders/detect'),
+  folderReport: () => req('GET', '/api/folders/report'),
   addFolder: (path) => req('POST', '/api/folders', { path }),
   removeFolder: (path) => req('DELETE', '/api/folders', { path }),
   scan: () => req('POST', '/api/scan'),

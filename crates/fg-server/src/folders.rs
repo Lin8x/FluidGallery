@@ -102,9 +102,19 @@ pub fn home_folders() -> Vec<PathBuf> {
     out
 }
 
+/// The phone's own storage as Android names it for this app. Usually /storage/emulated/0, but
+/// not for a second user, a work profile or a cloned app (/storage/emulated/10, /150…), so
+/// MainActivity passes Android's own answer in `FG_STORAGE`.
+pub fn android_storage() -> PathBuf {
+    std::env::var_os("FG_STORAGE")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| PathBuf::from("/storage/emulated/0"))
+}
+
 /// The phone's own storage, then any SD cards (named like /storage/1A2B-3C4D).
 pub fn android_volumes() -> Vec<PathBuf> {
-    let mut v = vec![PathBuf::from("/storage/emulated/0")];
+    let mut v = vec![android_storage()];
     if let Ok(rd) = std::fs::read_dir("/storage") {
         let mut cards: Vec<PathBuf> = rd
             .flatten()
@@ -183,7 +193,7 @@ fn walk(volume: &Path, dir: &Path, depth: usize, budget: &mut usize, out: &mut V
     }
     if count > 0 {
         let rel = dir.strip_prefix(volume).unwrap_or(dir);
-        let card = !volume.ends_with("emulated/0");
+        let card = !volume.starts_with("/storage/emulated") && volume != android_storage();
         let place = if card {
             format!("SD card/{}", rel.to_string_lossy())
         } else {
@@ -204,6 +214,88 @@ fn walk(volume: &Path, dir: &Path, depth: usize, budget: &mut usize, out: &mut V
         subs.sort();
         for s in subs {
             walk(volume, &s, depth + 1, budget, out);
+        }
+    }
+}
+
+/// What one folder looks like to the app: whether it can be listed, what's in it at the top,
+/// and whether a photo in it can be opened. For the report in Settings › Library and folders.
+pub fn check(dir: &Path) -> serde_json::Value {
+    use serde_json::json;
+    let mut v = json!({ "path": dir.to_string_lossy() });
+    v["exists"] = json!(dir.exists());
+    match std::fs::canonicalize(dir) {
+        Ok(c) if c != dir => v["real"] = json!(c.to_string_lossy()),
+        Ok(_) => {}
+        Err(e) => v["realError"] = json!(e.to_string()),
+    }
+    match std::fs::read_dir(dir) {
+        Err(e) => v["listError"] = json!(e.to_string()),
+        Ok(rd) => {
+            let (mut files, mut media, mut dirs, mut errors) = (0u64, 0u64, 0u64, 0u64);
+            let mut sample: Option<PathBuf> = None;
+            for e in rd.take(5000) {
+                let Ok(e) = e else {
+                    errors += 1;
+                    continue;
+                };
+                match e.file_type() {
+                    Ok(t) if t.is_dir() => dirs += 1,
+                    Ok(t) if t.is_file() => {
+                        files += 1;
+                        if fg_core::meta::kind_of(&e.path()).is_some() {
+                            media += 1;
+                            sample.get_or_insert(e.path());
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(_) => errors += 1,
+                }
+            }
+            v["files"] = json!(files);
+            v["media"] = json!(media);
+            v["folders"] = json!(dirs);
+            if errors > 0 {
+                v["entryErrors"] = json!(errors);
+            }
+            if let Some(s) = sample {
+                use std::io::Read;
+                let r = std::fs::File::open(&s).and_then(|mut f| f.read(&mut [0u8; 16]));
+                v["openPhoto"] = json!(match r {
+                    Ok(_) => "ok".to_string(),
+                    Err(e) => e.to_string(),
+                });
+            }
+        }
+    }
+    v
+}
+
+/// The storage checks for the report: each phone volume and the places photos usually are on
+/// it (Android), or the home folders elsewhere.
+pub fn storage_report(finder: Finder) -> Vec<serde_json::Value> {
+    match finder {
+        Finder::None => Vec::new(),
+        Finder::Home => home_folders().iter().map(|d| check(d)).collect(),
+        Finder::Android => {
+            let mut out = Vec::new();
+            for vol in android_volumes() {
+                out.push(check(&vol));
+                for r in [
+                    "DCIM",
+                    "DCIM/Camera",
+                    "Pictures",
+                    "Pictures/Screenshots",
+                    "DCIM/Screenshots",
+                    "Download",
+                ] {
+                    let d = vol.join(r);
+                    if d.exists() {
+                        out.push(check(&d));
+                    }
+                }
+            }
+            out
         }
     }
 }
@@ -271,6 +363,26 @@ mod tests {
         );
         assert_eq!(f[0].count, 2);
         assert_eq!(f[0].name, "Camera");
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn checks_what_a_folder_holds() {
+        let t = std::env::temp_dir().join(format!("fg-check-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        touch(&t.join("a.jpg"));
+        touch(&t.join("notes.txt"));
+        touch(&t.join("sub/b.png"));
+        let v = check(&t);
+        assert_eq!(v["exists"], true);
+        assert_eq!(v["files"], 2);
+        assert_eq!(v["media"], 1);
+        assert_eq!(v["folders"], 1);
+        assert_eq!(v["openPhoto"], "ok");
+        assert!(v.get("listError").is_none());
+        let gone = check(&t.join("nope"));
+        assert_eq!(gone["exists"], false);
+        assert!(gone["listError"].is_string());
         let _ = std::fs::remove_dir_all(&t);
     }
 }
