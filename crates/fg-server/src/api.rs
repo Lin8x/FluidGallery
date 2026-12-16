@@ -87,6 +87,7 @@ pub fn router(st: App) -> Router {
             get(folders).post(add_folder).delete(remove_folder),
         )
         .route("/api/folders/detect", get(detect_folders))
+        .route("/api/folders/diagnostics", get(folder_diagnostics))
         .route("/api/scan", post(scan))
         .route(
             "/api/settings",
@@ -922,6 +923,41 @@ async fn detect_folders(State(st): State<App>) -> R<Json<Value>> {
     Ok(Json(
         json!({ "available": finder != crate::folders::Finder::None, "folders": out }),
     ))
+}
+
+/// What FluidGallery can read on this device, for Settings › Library and folders › Diagnostics:
+/// each library folder and the usual photo folders as the library itself sees them, what
+/// Auto-detect finds, and the last check's errors. Nothing is changed.
+async fn folder_diagnostics(State(st): State<App>) -> R<Json<Value>> {
+    let finder = st.cfg.find_folders;
+    let have = blocking(&st, |l| l.folders()).await?;
+    let last = st.last_scan.lock().unwrap().clone();
+    let out = tokio::task::spawn_blocking(move || {
+        let library: Vec<Value> = have
+            .iter()
+            .map(|f| crate::folders::probe(std::path::Path::new(f)))
+            .collect();
+        let usual: Vec<Value> = crate::folders::probe_paths(finder)
+            .iter()
+            .map(|p| crate::folders::probe(p))
+            .collect();
+        let found: Vec<Value> = crate::folders::find(finder)
+            .into_iter()
+            .map(|f| json!({ "path": f.path, "count": f.count }))
+            .collect();
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "os": std::env::consts::OS,
+            "library": library,
+            "usual": usual,
+            "found": found,
+        })
+    })
+    .await
+    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut out = out;
+    out["lastScan"] = json!(last);
+    Ok(Json(out))
 }
 
 async fn remove_folder(State(st): State<App>, Json(b): Json<FolderBody>) -> R<Json<Value>> {

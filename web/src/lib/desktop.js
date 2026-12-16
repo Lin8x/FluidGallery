@@ -101,6 +101,13 @@ export function androidLeave() {
   bridge()?.leave?.();
 }
 
+/** The Android app's own report for Diagnostics (phone, permissions, media index, log), or null. */
+export function androidDiagnostics() {
+  const b = bridge();
+  if (!isAndroid || !b?.diagnostics) return null;
+  try { return JSON.parse(b.diagnostics()); } catch (e) { return { error: String(e) }; }
+}
+
 /** Whether the file can be shown in the system file manager. */
 export const canReveal = isDesktop && !isAndroid;
 

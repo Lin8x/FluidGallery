@@ -2,6 +2,15 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.6.4] - 2026-12-16
+
+- **Diagnostics** in Settings › Library and folders: when photos don't show up, it lists what
+  FluidGallery can read on this device. That covers the phone and Android version, the app's
+  permissions, how many photos Android's media index shows it, what each library folder and the
+  usual photo folders return (with Android's own error), what Auto-detect finds, the last check's
+  errors and the end of the app's log. Copy it and send it with your question. It only reads,
+  and nothing is sent anywhere.
+
 ## [0.6.3] - 2026-12-15
 
 - **Android stops asking for access again and again**: Android's photos and videos prompt

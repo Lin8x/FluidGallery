@@ -7,6 +7,7 @@
   import { app, confirm, errToast, go, loadSettings, loadStatus, LOOKS, refresh, setSetting, setSettings, SURF, toast, isOffline, setOffline } from '../lib/store.svelte.js';
   import { bytes, plural } from '../lib/fmt.js';
   import FolderChecklist from '../lib/FolderChecklist.svelte';
+  import Diagnostics from '../lib/Diagnostics.svelte';
   import { isDesktop, isAndroid } from '../lib/desktop.js';
 
   /** What makes video previews and removes a video's details here, in words for this device. */
@@ -245,6 +246,7 @@
           {#if st.lastScan}<small class="muted">Last check: {plural(st.lastScan.seen, 'file')}{st.lastScan.added ? `, ${st.lastScan.added} new` : ''}{st.lastScan.missing ? `, ${st.lastScan.missing} gone` : ''}</small>{/if}
         </div>
         {#if st.lastScan?.errors?.length}<div class="row warn">{plural(st.lastScan.errors.length, 'file')} couldn’t be read: {st.lastScan.errors.slice(0, 3).join('; ')}</div>{/if}
+        <div class="row col"><span class="two"><b>Diagnostics</b><small class="muted">Photos missing? This shows what FluidGallery can read on this device. Copy it and send it along with your question.</small></span><Diagnostics /></div>
         <label class="row"><span class="grow">Keep larger saved previews<br /><small class="muted">Shows photos in more detail when the original isn’t on this device. Uses more space.</small></span>
           <select class="inp sel" value={s.preview_size || 'small'} onchange={(e) => setSetting('preview_size', e.target.value)}>
             <option value="small">Small (grid only)</option><option value="large">Large (full screen)</option>

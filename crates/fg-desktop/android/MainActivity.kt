@@ -428,6 +428,71 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun access(): String = this@MainActivity.access()
 
+    /**
+     * Settings › Library and folders › Diagnostics: the phone, the app's permissions, how many
+     * photos and videos Android's media index lets the app see, and the end of the app's own
+     * log, as JSON. Reads only; nothing is sent anywhere.
+     */
+    @JavascriptInterface
+    fun diagnostics(): String {
+      val d = JSONObject()
+      try {
+        d.put("android", Build.VERSION.RELEASE).put("sdk", Build.VERSION.SDK_INT)
+        d.put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
+        d.put("targetSdk", applicationInfo.targetSdkVersion)
+        d.put("access", this@MainActivity.access())
+        d.put("allFiles", allFiles())
+        val perms = JSONObject()
+        val names = listOf(
+          Manifest.permission.READ_EXTERNAL_STORAGE,
+          "android.permission.READ_MEDIA_IMAGES",
+          "android.permission.READ_MEDIA_VIDEO",
+          "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+          "android.permission.ACCESS_MEDIA_LOCATION",
+        )
+        names.forEach { perms.put(it.substringAfterLast('.'), granted(it)) }
+        d.put("permissions", perms)
+        d.put("legacyStorage", Build.VERSION.SDK_INT == 29 && Environment.isExternalStorageLegacy())
+        d.put("storageState", Environment.getExternalStorageState())
+        d.put("storageRoot", Environment.getExternalStorageDirectory().path)
+        // How many photos and videos Android's media index shows this app, and where a few are.
+        val media = JSONObject()
+        for ((kind, uri) in listOf(
+          "images" to MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+          "videos" to MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+        )) {
+          try {
+            @Suppress("DEPRECATION")
+            contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
+              media.put(kind, c.count)
+              val where = JSONArray()
+              val seen = HashSet<String>()
+              while (c.moveToNext() && seen.size < 8) {
+                val dir = c.getString(0)?.substringBeforeLast('/') ?: continue
+                if (seen.add(dir)) where.put(dir)
+              }
+              media.put("${kind}Folders", where)
+            }
+          } catch (e: Exception) {
+            media.put(kind, "error: ${e.message}")
+          }
+        }
+        d.put("mediaStore", media)
+      } catch (e: Exception) {
+        d.put("error", e.toString())
+      }
+      // The app may read its own log without any permission.
+      d.put("log", try {
+        val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "300", "--pid=${Process.myPid()}"))
+        p.inputStream.bufferedReader().readLines()
+          .filter { l -> listOf("fluidgallery", "scan", "denied", "EACCES", "error", "Exception", "RustStdout", "Tauri").any { l.contains(it, true) } }
+          .takeLast(80).joinToString("\n")
+      } catch (e: Exception) {
+        "couldn't read the log: ${e.message}"
+      })
+      return d.toString()
+    }
+
     /** Whether Android has an "all files" setting for apps (Android 11 and later). */
     @JavascriptInterface
     fun hasAllFilesSetting(): Boolean = Build.VERSION.SDK_INT >= 30

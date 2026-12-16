@@ -235,6 +235,86 @@ fn count_media(dir: &Path, limit: usize) -> (u64, bool) {
     (n, false)
 }
 
+/// What reading one folder gives, for Settings › Library and folders › Diagnostics: whether it
+/// exists, whether listing it works (and Android's error when not), how many entries and photos
+/// or videos it lists, and whether the first photo found can be opened.
+pub fn probe(path: &Path) -> serde_json::Value {
+    use serde_json::json;
+    let meta = std::fs::metadata(path);
+    let mut v = json!({
+        "path": path.to_string_lossy(),
+        "exists": meta.is_ok(),
+        "dir": meta.as_ref().map(|m| m.is_dir()).unwrap_or(false),
+    });
+    if let Err(e) = &meta {
+        v["error"] = json!(e.to_string());
+        return v;
+    }
+    match std::fs::read_dir(path) {
+        Err(e) => v["error"] = json!(e.to_string()),
+        Ok(rd) => {
+            let (mut entries, mut dirs, mut media, mut errors) = (0u64, 0u64, 0u64, 0u64);
+            let mut sample: Option<PathBuf> = None;
+            for e in rd {
+                let Ok(e) = e else {
+                    errors += 1;
+                    continue;
+                };
+                entries += 1;
+                match e.file_type() {
+                    Ok(t) if t.is_dir() => dirs += 1,
+                    Ok(t) if t.is_file() && fg_core::meta::kind_of(&e.path()).is_some() => {
+                        media += 1;
+                        sample.get_or_insert(e.path());
+                    }
+                    _ => {}
+                }
+            }
+            v["entries"] = json!(entries);
+            v["dirs"] = json!(dirs);
+            v["media"] = json!(media);
+            if errors > 0 {
+                v["entryErrors"] = json!(errors);
+            }
+            if let Some(s) = sample {
+                v["open"] = json!(match std::fs::File::open(&s) {
+                    Ok(_) => "ok".to_string(),
+                    Err(e) => format!(
+                        "{}: {e}",
+                        s.file_name().unwrap_or_default().to_string_lossy()
+                    ),
+                });
+            }
+        }
+    }
+    v
+}
+
+/// The folders Diagnostics looks at besides the library's own.
+pub fn probe_paths(finder: Finder) -> Vec<PathBuf> {
+    match finder {
+        Finder::None => Vec::new(),
+        Finder::Home => home_folders(),
+        Finder::Android => {
+            let root = PathBuf::from("/storage/emulated/0");
+            let mut v = vec![root.clone()];
+            for p in [
+                "DCIM",
+                "DCIM/Camera",
+                "DCIM/Screenshots",
+                "Pictures",
+                "Pictures/Screenshots",
+                "Movies",
+                "Download",
+            ] {
+                v.push(root.join(p));
+            }
+            v.extend(android_volumes().into_iter().skip(1));
+            v
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
