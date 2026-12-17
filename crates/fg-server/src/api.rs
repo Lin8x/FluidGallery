@@ -978,8 +978,9 @@ async fn scan(State(st): State<App>) -> Json<Value> {
     Json(json!({ "started": started }))
 }
 
-/// Starts a scan in the background unless one is running. After it, makes the missing
-/// grid thumbnails so previews survive the originals being removed later.
+/// Starts a scan in the background unless one is running. Grid previews are made alongside,
+/// newest first and on several cores, so photos show up with their previews while the scan
+/// is still going (and survive the originals being removed later).
 pub fn start_scan(st: &App) -> bool {
     if st.scanning.swap(true, Ordering::SeqCst) {
         // Run once more when this one ends, so files added meanwhile are picked up.
@@ -987,47 +988,86 @@ pub fn start_scan(st: &App) -> bool {
         return false;
     }
     let st = st.clone();
-    tokio::task::spawn_blocking(move || loop {
-        st.rescan.store(false, Ordering::SeqCst);
-        let st2 = st.clone();
-        let rep = st
-            .lib
-            .scan_all(&move |r| *st2.last_scan.lock().unwrap() = Some(r.clone()));
-        match rep {
-            Ok(r) => *st.last_scan.lock().unwrap() = Some(r),
-            Err(e) => eprintln!("scan failed: {e}"),
-        }
-        #[cfg(feature = "ai")]
-        st.ai.wake.notify_one();
-        let large = st.lib.setting("preview_size").ok().flatten().as_deref() == Some("\"large\"");
+    tokio::task::spawn_blocking(move || {
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let previews = {
+            let (st, done) = (st.clone(), done.clone());
+            std::thread::spawn(move || make_previews(&st, &done))
+        };
         loop {
-            let batch = st.lib.without_thumbs(200).unwrap_or_default();
-            if batch.is_empty() {
+            st.rescan.store(false, Ordering::SeqCst);
+            let st2 = st.clone();
+            let rep = st
+                .lib
+                .scan_all(&move |r| *st2.last_scan.lock().unwrap() = Some(r.clone()));
+            match rep {
+                Ok(r) => *st.last_scan.lock().unwrap() = Some(r),
+                Err(e) => eprintln!("scan failed: {e}"),
+            }
+            #[cfg(feature = "ai")]
+            st.ai.wake.notify_one();
+            if !st.rescan.load(Ordering::SeqCst) {
                 break;
-            }
-            let mut made = 0;
-            for it in &batch {
-                if fg_core::thumb::get(&st.lib, it, fg_core::thumb::SMALL).is_ok() {
-                    made += 1;
-                    if large {
-                        let _ = fg_core::thumb::get(&st.lib, it, fg_core::thumb::LARGE);
-                    }
-                }
-            }
-            if made == 0 {
-                break; // the rest need the browser (videos without FFmpeg, unknown formats)
             }
         }
-        if !st.rescan.load(Ordering::SeqCst) {
-            st.scanning.store(false, Ordering::SeqCst);
-            // A request may have slipped in between the check and the store.
-            if !st.rescan.swap(false, Ordering::SeqCst) || st.scanning.swap(true, Ordering::SeqCst)
-            {
-                break;
-            }
+        done.store(true, Ordering::SeqCst);
+        let _ = previews.join();
+        st.scanning.store(false, Ordering::SeqCst);
+        // A request may have slipped in between the last check and the store.
+        if st.rescan.swap(false, Ordering::SeqCst) {
+            start_scan(&st);
         }
     });
     true
+}
+
+/// Makes the missing grid previews (and large ones when "Keep larger saved previews" is on)
+/// while a scan runs and after it, until none are left that can be made here. The rest (videos
+/// without FFmpeg, formats only a browser decodes) are made by the app when they're shown.
+fn make_previews(st: &App, scan_done: &std::sync::atomic::AtomicBool) {
+    use std::sync::atomic::AtomicUsize;
+    let large = st.lib.setting("preview_size").ok().flatten().as_deref() == Some("\"large\"");
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2)
+        .clamp(1, 4);
+    let mut failed: std::collections::HashSet<i64> = std::collections::HashSet::new();
+    loop {
+        let finished = scan_done.load(Ordering::SeqCst);
+        let batch: Vec<fg_core::Item> = st
+            .lib
+            .without_thumbs(failed.len() as i64 + 120)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|it| !failed.contains(&it.id))
+            .take(120)
+            .collect();
+        if batch.is_empty() {
+            if finished {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            continue;
+        }
+        let next = AtomicUsize::new(0);
+        let bad = std::sync::Mutex::new(Vec::new());
+        std::thread::scope(|s| {
+            for _ in 0..workers {
+                s.spawn(|| loop {
+                    let i = next.fetch_add(1, Ordering::SeqCst);
+                    let Some(it) = batch.get(i) else { break };
+                    if fg_core::thumb::get(&st.lib, it, fg_core::thumb::SMALL).is_ok() {
+                        if large {
+                            let _ = fg_core::thumb::get(&st.lib, it, fg_core::thumb::LARGE);
+                        }
+                    } else {
+                        bad.lock().unwrap().push(it.id);
+                    }
+                });
+            }
+        });
+        failed.extend(bad.into_inner().unwrap());
+    }
 }
 
 // ---------- settings ----------

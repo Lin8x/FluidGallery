@@ -43,12 +43,18 @@
     api.timeline({ ...filter, scale: 'year' }).then((b) => (years = b.map((x) => +x.key).filter(Boolean))).catch(() => (years = []));
   });
 
+  let loadedKey = '';
   async function load() {
     const my = ++token;
+    const key = JSON.stringify(f);
+    const keep = key === loadedKey ? items.length : 0;
+    loadedKey = key;
     loading = true;
     error = '';
     try {
-      const r = await api.items({ ...f, limit: PAGE, offset: 0 });
+      // Reloading after a change keeps as many items as were shown, so the grid doesn't jump
+      // back while new photos come in.
+      const r = await api.items({ ...f, limit: Math.min(Math.max(PAGE, keep), 2000), offset: 0 });
       if (my !== token) return;
       items = r.items;
       total = r.total;

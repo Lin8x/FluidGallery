@@ -53,10 +53,23 @@
     return () => clearTimeout(t);
   });
 
-  // Keep status fresh while scanning.
+  // Keep status fresh while scanning, and show photos as they're found instead of only after a
+  // reload: when the count changed, refresh the views (at most every few seconds), and once more
+  // when the scan ends.
+  let shownCount = -1;
+  let lastRefresh = 0;
   $effect(() => {
     if (!app.status?.scanning) return;
-    const t = setInterval(loadStatus, 2000);
+    const t = setInterval(async () => {
+      await loadStatus();
+      const n = app.status?.stats?.items ?? 0;
+      const over = !app.status?.scanning;
+      if ((n !== shownCount && Date.now() - lastRefresh > 4000) || over) {
+        shownCount = n;
+        lastRefresh = Date.now();
+        refresh();
+      }
+    }, 2000);
     return () => clearInterval(t);
   });
 
