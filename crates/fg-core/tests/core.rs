@@ -472,3 +472,25 @@ fn a_folder_that_cant_be_read_doesnt_stop_the_scan() {
         .to_string();
     assert!(e.contains("doesn't exist"), "{e}");
 }
+
+#[test]
+fn big_jpeg_previews_are_decoded_scaled_and_rotated() {
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path().join("big.jpg");
+    // Wider than tall, with "rotate 90°" in its EXIF: the preview must come out taller than wide.
+    write_jpeg(
+        &p,
+        4000,
+        3000,
+        [120, 130, 140],
+        Some(exif_block("2024:01:02 03:04:05", 1.0, 2.0, 6)),
+    );
+    let start = std::time::Instant::now();
+    let img = fg_core::thumb::decode_at_least(&p, fg_core::thumb::SMALL).unwrap();
+    let fast = start.elapsed();
+    // 4000×3000 at 1/8 is 500×375: still at least 320 on both sides.
+    assert_eq!((img.width(), img.height()), (375, 500));
+    let full = fg_core::thumb::decode(&p).unwrap();
+    assert_eq!((full.width(), full.height()), (3000, 4000));
+    eprintln!("scaled decode took {fast:?}");
+}

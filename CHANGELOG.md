@@ -2,6 +2,16 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.6.5] - 2026-12-17
+
+- **Previews appear much faster**: camera photos are now read at 1/2, 1/4 or 1/8 of their size
+  to make the grid preview, instead of decoding all 12 to 50 megapixels first. On a phone
+  that's several times quicker and uses far less memory.
+- Previews are made on several cores **while the folders are still being checked**, newest
+  photos first, instead of one at a time once the whole check is done.
+- **New photos show up in the library as they're found**, without leaving and reopening it.
+  The grid keeps your place when it updates.
+
 ## [0.6.4] - 2026-12-16
 
 - **Copy a report** in the folder checklist (welcome tour and Settings › Library and folders):

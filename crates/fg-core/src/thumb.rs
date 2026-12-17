@@ -53,7 +53,7 @@ pub fn get(lib: &Library, it: &Item, size: u32) -> Result<PathBuf> {
     let img = if it.kind == "video" {
         video_frame(Path::new(&it.path))?
     } else {
-        match decode(Path::new(&it.path)) {
+        match decode_at_least(Path::new(&it.path), size) {
             Ok(i) => i,
             Err(e) => {
                 // HEIC, RAW and others the decoder doesn't know: try FFmpeg, then give up.
@@ -75,6 +75,58 @@ pub fn put(lib: &Library, id: i64, data: &[u8]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Decodes an image for a preview of `size`, with its EXIF rotation applied. A JPEG is decoded
+/// at 1/2, 1/4 or 1/8 of its size when that's still at least `size` on both sides: a 12 to 50
+/// megapixel camera photo then takes a fraction of the time and memory of a full decode, which
+/// is what made previews slow to appear on phones.
+pub fn decode_at_least(p: &Path, size: u32) -> Result<DynamicImage> {
+    let jpeg = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "jpe"));
+    if jpeg {
+        if let Ok(img) = decode_jpeg_scaled(p, size) {
+            return Ok(img);
+        }
+    }
+    decode(p)
+}
+
+fn decode_jpeg_scaled(p: &Path, size: u32) -> Result<DynamicImage> {
+    use jpeg_decoder::{Decoder, PixelFormat};
+    let file = std::io::BufReader::new(std::fs::File::open(p)?);
+    let mut dec = Decoder::new(file);
+    let side = size.min(u16::MAX as u32) as u16;
+    let (w, h) = dec
+        .scale(side, side)
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+    let px = dec.decode().map_err(|e| Error::Invalid(e.to_string()))?;
+    let info = dec
+        .info()
+        .ok_or_else(|| Error::Invalid("no JPEG header".into()))?;
+    let (w, h) = (w as u32, h as u32);
+    let bad = || Error::Invalid("unexpected JPEG pixel data".into());
+    let mut img = match info.pixel_format {
+        PixelFormat::RGB24 => {
+            DynamicImage::ImageRgb8(image::RgbImage::from_raw(w, h, px).ok_or_else(bad)?)
+        }
+        PixelFormat::L8 => {
+            DynamicImage::ImageLuma8(image::GrayImage::from_raw(w, h, px).ok_or_else(bad)?)
+        }
+        // Rare (CMYK, 16-bit): the regular decoder handles those.
+        _ => return Err(bad()),
+    };
+    // The rotation from EXIF; reading it parses the headers only.
+    let o = ImageReader::open(p)?
+        .with_guessed_format()?
+        .into_decoder()
+        .ok()
+        .and_then(|mut d| d.orientation().ok())
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    img.apply_orientation(o);
+    Ok(img)
 }
 
 /// Decodes an image with its EXIF rotation applied.
