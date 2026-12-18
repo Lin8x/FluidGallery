@@ -18,6 +18,7 @@
   import { autoCheck } from './lib/updates.svelte.js';
   import { bytes, plural } from './lib/fmt.js';
   import Onboarding from './lib/Onboarding.svelte';
+  import { androidMakePreviews } from './lib/desktop.js';
   import About from './views/About.svelte';
   import Explore from './views/Explore.svelte';
   import { androidLeave, androidSaveBack, androidTakeOpened } from './lib/desktop.js';
@@ -46,6 +47,11 @@
     ready = true;
   })();
 
+  // Previews only Android can make (videos, HEIC): start on them once the app is open.
+  $effect(() => {
+    if (ready && app.status?.signedIn) setTimeout(androidMakePreviews, 1500);
+  });
+
   // Once a day while open, look for a new version (About and updates).
   $effect(() => {
     if (!ready || !app.status?.signedIn) return;
@@ -68,6 +74,7 @@
         shownCount = n;
         lastRefresh = Date.now();
         refresh();
+        androidMakePreviews();
       }
     }, 2000);
     return () => clearInterval(t);
@@ -210,6 +217,28 @@
       opened = null;
       androidLeave();
     }
+  });
+  // Android's back button and back gesture (MainActivity asks this first): close what's on top,
+  // the way a phone app does, before going back a page or leaving the app. Answers true when
+  // something was closed.
+  function back() {
+    if (app.dialog) {
+      app.dialog.resolve(app.dialog.buttons?.[0]?.value ?? null);
+      return true;
+    }
+    if (pal) { pal = null; return true; }
+    // The editors and the viewer close themselves on Escape (the editors ask about unsaved
+    // changes first). In the welcome tour, back is the previous step.
+    const key = (k) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+    if (app.editor || app.viewer) { key('Escape'); return true; }
+    if (ready && onboard) { key('ArrowLeft'); return true; }
+    if (drawer) { drawer = false; return true; }
+    if (app.selecting) { clearSel(); return true; }
+    return false;
+  }
+  $effect(() => {
+    window.fgBack = back;
+    return () => { delete window.fgBack; };
   });
   // Lock again after being away for the chosen time.
   let away = 0;

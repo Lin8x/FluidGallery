@@ -12,18 +12,16 @@ use fluidgallery_server::{
 use std::path::PathBuf;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
-/// The folders a library starts with: on Android every folder found with photos or videos
-/// in it (Camera, Screenshots, WhatsApp Images…), elsewhere the usual Pictures and Videos
-/// folders (and OneDrive Pictures on Windows). They show in Settings, where any of them can
-/// be removed.
+/// The folders a library starts with: the usual Pictures and Videos folders (and OneDrive
+/// Pictures on Windows). They show in Settings, where any of them can be removed. On Android
+/// there are none here: finding the phone's photo folders means looking through its storage,
+/// which held up every start behind a blank screen, so it happens after the window is up
+/// (`find_phone_folders`).
 fn default_folders(app: &tauri::App) -> Vec<PathBuf> {
     #[cfg(target_os = "android")]
     let found: Vec<PathBuf> = {
         let _ = app;
-        folders::find(folders::Finder::Android)
-            .into_iter()
-            .map(|f| PathBuf::from(f.path))
-            .collect()
+        Vec::new()
     };
     #[cfg(not(target_os = "android"))]
     let found: Vec<PathBuf> = {
@@ -37,6 +35,38 @@ fn default_folders(app: &tauri::App) -> Vec<PathBuf> {
         v
     };
     found.into_iter().filter(|d| d.is_dir()).collect()
+}
+
+/// A library without folders on Android gets every folder found with photos or videos in it
+/// (Camera, Screenshots, WhatsApp Images…), once, in the background. Until the app may read
+/// the phone's photos nothing is found, and it's tried again at the next start (MainActivity
+/// also does it as soon as access is given).
+#[cfg(target_os = "android")]
+fn find_phone_folders(state: &fluidgallery_server::App) {
+    let st = state.clone();
+    tauri::async_runtime::spawn(async move {
+        let st2 = st.clone();
+        let added = tauri::async_runtime::spawn_blocking(move || {
+            let lib = &st2.lib;
+            let empty = lib.folders().map(|f| f.is_empty()).unwrap_or(false);
+            if !empty || lib.setting("default_folders").ok().flatten().is_some() {
+                return false;
+            }
+            let mut added = false;
+            for f in folders::find(folders::Finder::Android) {
+                added |= lib.add_folder(&f.path).is_ok();
+            }
+            if added {
+                let _ = lib.set_setting("default_folders", "1");
+            }
+            added
+        })
+        .await
+        .unwrap_or(false);
+        if added {
+            fluidgallery_server::api::start_scan(&st);
+        }
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -71,6 +101,8 @@ pub fn run() {
                 },
             })?;
             let origin = format!("http://{addr}");
+            #[cfg(target_os = "android")]
+            find_phone_folders(&state);
             tauri::async_runtime::spawn(async move {
                 spawn_background(&state);
                 if let Err(e) = serve(state, listener, std::future::pending()).await {

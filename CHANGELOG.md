@@ -2,6 +2,19 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.6.6] - 2026-12-18
+
+- **Android back gesture and back button** close what's on top first: the photo viewer, the
+  photo and video editors (which ask about unsaved changes), dialogs, the menu and a selection.
+  In the welcome tour back is the previous step. Only then does it go back a page or leave the app.
+- **Opens much faster on Android**: the app no longer looks through the whole phone's storage
+  for photo folders before showing anything. That now happens in the background, only for a
+  library without folders. The first check of your folders also waits until the app is on screen.
+- **Video previews on Android**: made by Android itself, which reads every video the phone plays.
+  The app no longer loads each whole video into the page, which failed for most of them. HEIC,
+  AVIF and RAW photos get their previews the same way.
+- Previews on screen are made first. The rest follow in the background, newest first.
+
 ## [0.6.5] - 2026-12-17
 
 - **Previews appear much faster**: camera photos are now read at 1/2, 1/4 or 1/8 of their size

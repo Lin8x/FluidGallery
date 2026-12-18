@@ -192,6 +192,11 @@ pub fn spawn_background(state: &App) {
     ai::spawn(state);
     let st = state.clone();
     tokio::spawn(async move {
+        // In the desktop and Android apps, let the window load first: the first check reads
+        // every folder, and the page shouldn't wait behind it.
+        if st.cfg.key_login {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        }
         loop {
             api::start_scan(&st);
             let mins = st.cfg.scan_minutes;

@@ -65,6 +65,24 @@ pub fn get(lib: &Library, it: &Item, size: u32) -> Result<PathBuf> {
     Ok(p)
 }
 
+/// Whether this item's preview has to come from the app rather than from this library: a
+/// video without FFmpeg, or a photo format the decoder here doesn't read (HEIC, AVIF, RAW…).
+/// The Android app makes those with Android's own decoders.
+pub fn needs_client(it: &Item) -> bool {
+    if it.kind == "video" {
+        return !ffmpeg_available();
+    }
+    let ext = Path::new(&it.path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    !matches!(
+        ext.as_str(),
+        "jpg" | "jpeg" | "jpe" | "png" | "webp" | "gif" | "bmp" | "tif" | "tiff"
+    ) && !ffmpeg_available()
+}
+
 /// Stores a client-made thumbnail (any decodable image) for an item.
 pub fn put(lib: &Library, id: i64, data: &[u8]) -> Result<()> {
     let img = image::load_from_memory(data)?;
