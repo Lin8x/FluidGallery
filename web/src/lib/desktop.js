@@ -108,6 +108,34 @@ export function androidLeave() {
   bridge()?.leave?.();
 }
 
+/**
+ * The Android app makes this item's preview with Android's own decoders (videos, HEIC…).
+ * Resolves true once the library has it; null outside the Android app.
+ */
+const waiting = new Map();
+export function androidPreview(item) {
+  const b = bridge();
+  if (!isAndroid || !b?.preview) return null;
+  if (!waiting.has(item.id)) {
+    waiting.set(item.id, new Promise((resolve) => {
+      const done = (e) => {
+        if (e.detail?.id !== item.id) return;
+        removeEventListener('fg-preview', done);
+        waiting.delete(item.id);
+        resolve(!!e.detail.ok);
+      };
+      addEventListener('fg-preview', done);
+      b.preview(item.id, item.path, item.kind);
+    }));
+  }
+  return waiting.get(item.id);
+}
+
+/** Asks the Android app to make every preview only it can make, in the background. */
+export function androidMakePreviews() {
+  bridge()?.makePreviews?.();
+}
+
 /** Whether the file can be shown in the system file manager. */
 export const canReveal = isDesktop && !isAndroid;
 

@@ -6,7 +6,14 @@ import android.content.ClipData
 import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.media.MediaMetadataRetriever
+import android.media.ThumbnailUtils
+import android.util.Size
+import android.view.KeyEvent
+import androidx.activity.OnBackPressedCallback
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -35,6 +42,7 @@ import java.net.URL
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,6 +65,39 @@ class MainActivity : TauriActivity() {
     }
     // Not when Android recreates the app: that photo was already opened.
     if (savedInstanceState == null) openFromOtherApp(intent)
+    onBackPressedDispatcher.addCallback(this, backCallback)
+  }
+
+  // The back button and the back gesture: the library page closes what's on top first (the
+  // photo viewer, an editor, a dialog, the menu, a selection: window.fgBack in App.svelte),
+  // then goes back a page, and only then does Android leave the app.
+  private val backCallback = object : OnBackPressedCallback(true) {
+    override fun handleOnBackPressed() {
+      val wv = webView
+      if (wv == null) {
+        leaveApp()
+        return
+      }
+      wv.evaluateJavascript("(window.fgBack && window.fgBack()) ? 'closed' : ''") { r ->
+        if (r?.contains("closed") == true) return@evaluateJavascript
+        if (wv.canGoBack()) wv.goBack() else leaveApp()
+      }
+    }
+  }
+
+  private fun leaveApp() {
+    backCallback.isEnabled = false
+    onBackPressedDispatcher.onBackPressed()
+    backCallback.isEnabled = true
+  }
+
+  // Older navigation sends the back key straight to the window: route it the same way.
+  override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+    if (keyCode == KeyEvent.KEYCODE_BACK && event?.repeatCount == 0) {
+      onBackPressedDispatcher.onBackPressed()
+      return true
+    }
+    return super.onKeyDown(keyCode, event)
   }
 
   // The app runs as one task (singleTask): "Open with" and the rest while it's open arrive here.
@@ -427,9 +468,154 @@ class MainActivity : TauriActivity() {
     wv.post { wv.evaluateJavascript(RESCAN_JS, null) }
   }
 
+  // Previews only Android can make: videos (phones have no FFmpeg) and photo formats the
+  // library's own decoder doesn't read (HEIC, AVIF, RAW). Android's decoders are hardware
+  // accelerated and read a camera photo's built-in small preview when it has one. Two at a
+  // time; the ones on screen first (Bridge.preview), then the rest in the background
+  // (Bridge.makePreviews, after scans), newest first. Each is sent to the library server like
+  // any client-made preview and announced with an `fg-preview` event carrying its id.
+  private val previewPool = Executors.newFixedThreadPool(2)
+  private val previewQueued = ConcurrentHashMap.newKeySet<Long>()
+  private val previewFailed = ConcurrentHashMap.newKeySet<Long>()
+  @Volatile private var sweeping = false
+
+  private fun queuePreview(id: Long, path: String, kind: String, page: String) {
+    if (previewFailed.contains(id) || !previewQueued.add(id)) return
+    previewPool.execute {
+      val ok = try {
+        val bmp = makePreview(File(path), kind)
+        if (bmp != null) {
+          val out = java.io.ByteArrayOutputStream()
+          bmp.compress(Bitmap.CompressFormat.JPEG, 86, out)
+          bmp.recycle()
+          upload("/api/items/$id/thumb", out.toByteArray(), page)
+          true
+        } else false
+      } catch (e: Exception) {
+        false
+      }
+      previewQueued.remove(id)
+      if (!ok) previewFailed.add(id)
+      val wv = webView ?: return@execute
+      wv.post {
+        wv.evaluateJavascript("window.dispatchEvent(new CustomEvent('fg-preview', { detail: { id: $id, ok: $ok } }))", null)
+      }
+    }
+  }
+
+  private fun makePreview(f: File, kind: String): Bitmap? {
+    val box = Size(PREVIEW, PREVIEW)
+    if (kind == "video") {
+      if (Build.VERSION.SDK_INT >= 29) {
+        try {
+          return ThumbnailUtils.createVideoThumbnail(f, box, null)
+        } catch (e: Exception) {}
+      }
+      val r = MediaMetadataRetriever()
+      return try {
+        r.setDataSource(f.path)
+        val frame = r.getFrameAtTime(1_000_000) ?: r.frameAtTime ?: return null
+        fit(frame)
+      } finally {
+        try { r.release() } catch (e: Exception) {}
+      }
+    }
+    if (Build.VERSION.SDK_INT >= 29) {
+      try {
+        return ThumbnailUtils.createImageThumbnail(f, box, null)
+      } catch (e: Exception) {}
+    }
+    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(f.path, o)
+    var sample = 1
+    while (o.outWidth / (sample * 2) >= PREVIEW && o.outHeight / (sample * 2) >= PREVIEW) sample *= 2
+    return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })?.let { fit(it) }
+  }
+
+  private fun fit(b: Bitmap): Bitmap {
+    val k = PREVIEW.toFloat() / maxOf(b.width, b.height)
+    if (k >= 1f) return b
+    val s = Bitmap.createScaledBitmap(b, maxOf(1, (b.width * k).toInt()), maxOf(1, (b.height * k).toInt()), true)
+    if (s != b) b.recycle()
+    return s
+  }
+
+  /** Every preview the library is still waiting for, in the background. */
+  private fun sweepPreviews(page: String) {
+    if (sweeping) return
+    sweeping = true
+    Thread {
+      try {
+        while (true) {
+          val list = JSONArray(fetchText("/api/previews/wanted?limit=100", page))
+          var queued = 0
+          for (i in 0 until list.length()) {
+            val o = list.getJSONObject(i)
+            val id = o.getLong("id")
+            if (previewFailed.contains(id)) continue
+            queued++
+            queuePreview(id, o.getString("path"), o.getString("kind"), page)
+          }
+          if (queued == 0) break
+          // Let that batch finish before asking for the next.
+          while (previewQueued.isNotEmpty()) Thread.sleep(200)
+        }
+      } catch (e: Exception) {
+      } finally {
+        sweeping = false
+      }
+    }.start()
+  }
+
+  private fun pageUrl(): String? {
+    val wv = webView ?: return null
+    return java.util.concurrent.FutureTask<String?> { wv.url }.also { wv.post(it) }.get()
+  }
+
+  private fun fetchText(path: String, page: String): String {
+    val out = java.io.ByteArrayOutputStream()
+    download(path, page, out)
+    return out.toString("UTF-8")
+  }
+
+  private fun upload(path: String, body: ByteArray, page: String) {
+    val origin = URL(page)
+    val url = URL(origin, path)
+    if (url.host != origin.host || url.port != origin.port) throw SecurityException("only the library's own server")
+    val con = url.openConnection() as HttpURLConnection
+    try {
+      con.requestMethod = "POST"
+      con.doOutput = true
+      con.setRequestProperty("Content-Type", "image/jpeg")
+      CookieManager.getInstance().getCookie(origin.toString())?.let { con.setRequestProperty("Cookie", it) }
+      con.outputStream.use { it.write(body) }
+      if (con.responseCode !in 200..299) throw IllegalStateException("the library refused the preview")
+    } finally {
+      con.disconnect()
+    }
+  }
+
   // Android's WebView has no Web Share API and no folder picker, so the library calls these
   // instead (web/src/lib/desktop.js).
   inner class Bridge {
+    /** Makes this item's preview now (it's on screen); answers with an `fg-preview` event. */
+    @JavascriptInterface
+    fun preview(id: Long, path: String, kind: String) {
+      Thread {
+        val page = try { pageUrl() } catch (e: Exception) { null } ?: return@Thread
+        queuePreview(id, path, kind, page)
+      }.start()
+    }
+
+    /** Makes every preview the library is still waiting for, in the background. */
+    @JavascriptInterface
+    fun makePreviews() {
+      Thread {
+        val page = try { pageUrl() } catch (e: Exception) { null } ?: return@Thread
+        sweepPreviews(page)
+      }.start()
+    }
+
     /** How much of the phone's storage the app may read: all, media, partial or none. */
     @JavascriptInterface
     fun access(): String = this@MainActivity.access()
@@ -728,6 +914,9 @@ class MainActivity : TauriActivity() {
   }
 
   companion object {
+    // Long side of the previews Android makes (the library keeps a 320 one and this one).
+    private const val PREVIEW = 640
+
     // At most this many files from one Share.
     private const val MAX_OPEN = 50
 

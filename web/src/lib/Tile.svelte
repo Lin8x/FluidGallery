@@ -4,6 +4,7 @@
   import { api } from './api.js';
   import { dur } from './fmt.js';
   import { clientThumb } from './clientthumb.js';
+  import { androidPreview } from './desktop.js';
   let { item, selected = false, selecting = false, onopen, onselect, size = 320 } = $props();
   let failed = $state(false);
   let retry = $state(0);
@@ -13,7 +14,10 @@
     if (retry || item.missing) return (failed = true);
     // The server can't make this preview (a video without FFmpeg, or a format only the
     // browser decodes): make it here and send it back.
-    if (await clientThumb(item)) retry = Date.now();
+    // On Android the app makes it with Android's own decoders (fast, and it reads every video
+    // the phone plays); elsewhere the browser does.
+    const made = androidPreview(item) ?? clientThumb(item);
+    if (await made) retry = Date.now();
     else failed = true;
   }
   function click(e) {

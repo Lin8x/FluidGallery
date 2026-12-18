@@ -66,6 +66,7 @@ pub fn router(st: App) -> Router {
         .route("/api/items/{id}", get(item))
         .route("/api/open", post(open_path))
         .route("/api/items/{id}/thumb", get(thumb).post(put_thumb))
+        .route("/api/previews/wanted", get(previews_wanted))
         .route("/api/items/{id}/file", get(file))
         .route("/api/timeline", get(timeline))
         .route("/api/places", get(places))
@@ -520,6 +521,28 @@ async fn thumb(
         }
         Err(e) => Err(ApiError(StatusCode::NOT_FOUND, format!("no preview: {e}"))),
     }
+}
+
+#[derive(Deserialize)]
+struct WantedQ {
+    limit: Option<i64>,
+}
+
+/// Items whose grid preview only the app can make (videos without FFmpeg, HEIC and other
+/// formats the decoder here doesn't read), newest first. The Android app makes them with
+/// Android's own decoders in the background and sends them back with POST …/thumb.
+async fn previews_wanted(State(st): State<App>, Query(q): Query<WantedQ>) -> R<Json<Value>> {
+    let limit = q.limit.unwrap_or(50).clamp(1, 500) as usize;
+    let out = blocking(&st, move |l| {
+        Ok(l.without_thumbs(5000)?
+            .into_iter()
+            .filter(fg_core::thumb::needs_client)
+            .take(limit)
+            .map(|it| json!({ "id": it.id, "path": it.path, "kind": it.kind }))
+            .collect::<Vec<_>>())
+    })
+    .await?;
+    Ok(Json(json!(out)))
 }
 
 async fn put_thumb(
@@ -1036,10 +1059,10 @@ fn make_previews(st: &App, scan_done: &std::sync::atomic::AtomicBool) {
         let finished = scan_done.load(Ordering::SeqCst);
         let batch: Vec<fg_core::Item> = st
             .lib
-            .without_thumbs(failed.len() as i64 + 120)
+            .without_thumbs(5000)
             .unwrap_or_default()
             .into_iter()
-            .filter(|it| !failed.contains(&it.id))
+            .filter(|it| !failed.contains(&it.id) && !fg_core::thumb::needs_client(it))
             .take(120)
             .collect();
         if batch.is_empty() {
