@@ -2,7 +2,7 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-21
 
 - **Folders**: browse your library as it's kept on disk. Each folder shows the folders inside
   it, with how many photos and videos each holds, then the photos and videos right in it.
@@ -39,9 +39,6 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
   bar that tucks away while scrolling down, and very short ones hide extras first. Changing
   layout keeps the open screen, selection, scroll position and anything being typed, and the
   on-screen keyboard no longer hides fields or flips the layout. See [docs/layout.md](docs/layout.md).
-
-## [0.6.7] - 2026-12-21
-
 - **New photos show up right away**, like a phone's gallery: a photo you take, save, download
   or copy into a library folder appears within about a second, with its preview, without
   waiting for the next check of every folder or reopening the app. Renamed, moved and deleted
