@@ -48,7 +48,7 @@ svg.i{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke
 .boot{height:100%;display:grid;place-items:center}
 
 /* shell: sidebar + top bar + main on wide screens; bottom tabs on phones */
-.shell{height:100%;display:grid;grid-template-columns:240px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+.shell{height:100%;display:grid;grid-template-columns:var(--navw,240px) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
 .side{grid-row:1/3;border-right:1px solid var(--line);padding:14px 10px;overflow:auto;background:var(--bg);display:flex;flex-direction:column}
 .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;font-weight:700;font-size:17px}
 .nav a{display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:10px;color:var(--ink);text-decoration:none;font-weight:500}
@@ -176,7 +176,7 @@ img.face.sm{width:36px;height:36px;border-radius:50%;object-fit:cover}
 .choice:hover,.choice:focus-visible{background:var(--bg2)}
 .choice img,.choice .ph{width:44px;height:44px;border-radius:10px;object-fit:cover;background:var(--bg2);flex:none}
 .choice span{display:grid}.choice small{color:var(--ink2)}
-.toasts{position:fixed;left:calc(240px + (100vw - 240px)/2);transform:translateX(-50%);bottom:calc(90px + var(--safe-b));display:grid;gap:8px;z-index:60;width:min(520px,calc(100vw - 24px));pointer-events:none}
+.toasts{position:fixed;left:calc(var(--navw,240px) + (100vw - var(--navw,240px))/2);transform:translateX(-50%);bottom:calc(90px + var(--safe-b));display:grid;gap:8px;z-index:60;width:min(520px,calc(100vw - 24px));pointer-events:none}
 .toast{background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:12px;box-shadow:var(--shadow);display:flex;gap:14px;align-items:center;pointer-events:auto;font-size:14px;animation:tin .18s ease-out}
 .toast.err{background:#5a1d20}
 .toast button{color:var(--aqua);font-weight:700;margin-left:auto;white-space:nowrap}
@@ -277,14 +277,8 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
 .swatch{width:28px;height:28px;border-radius:50%;border:2px solid #3a3e45}.swatch.on{outline:2px solid #fff;outline-offset:2px}
 .show-sm{display:none}
 
-/* phones and narrow windows */
-@container (max-width:760px){
-  .shell{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) auto}
-  .side{position:fixed;inset:0 auto 0 0;width:min(300px,84vw);z-index:40;transform:translateX(-102%);transition:transform .2s;box-shadow:var(--shadow);padding-top:max(14px,env(safe-area-inset-top))}
-  .side.open{transform:none}
-  .drawer-scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:39}
-  .top{padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));flex-wrap:wrap}
-  .top .menu{display:none}
+/* Compact width: phones in portrait and narrow windows (lib/layout.svelte.js decides). */
+:where(:root[data-w=compact]){
   .top h1{font-size:20px}
   .search{width:100%;order:3}
   .pad{padding:12px 14px 110px}
@@ -292,12 +286,7 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
   .vt{display:none}
   .selbar{overflow-x:auto;gap:2px;scrollbar-width:none}
   .selbar>.btn.ghost{display:none}
-  .tabs{display:flex;border-top:1px solid var(--line);background:var(--glass);backdrop-filter:blur(16px);padding:6px 10px calc(6px + var(--safe-b))}
-  .tabs button{flex:1;display:grid;justify-items:center;gap:2px;padding:6px 0;font-size:11px;font-weight:600;color:var(--ink2);border-radius:12px}
-  .tabs button.on{color:var(--acc)}
-  .selbar{bottom:calc(76px + var(--safe-b));padding:8px 10px}
   .selbar .btn.sm{padding:0 10px}
-  .toasts{bottom:calc(140px + var(--safe-b))}
   .cards{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
   .day .btn{opacity:1}
   .chk{opacity:0}
@@ -311,6 +300,20 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
   .eside{grid-row:2;border-left:0;border-top:1px solid #23262b;max-height:38vh;padding:12px 14px 16px}
   .etools{grid-row:3;flex-direction:row;border-right:0;border-top:1px solid #23262b;padding:6px 6px calc(6px + var(--safe-b));overflow-x:auto}
   .etools button{flex:1 0 64px}
+}
+/* Bottom navigation: narrow, tall windows. The menu opens as a drawer from "More". */
+:where(:root[data-nav=tabs]){
+  .shell{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) auto}
+  .side{position:fixed;inset:0 auto 0 0;width:min(300px,84vw);z-index:40;transform:translateX(-102%);transition:transform .2s;box-shadow:var(--shadow);padding-top:max(14px,env(safe-area-inset-top))}
+  .side.open{transform:none}
+  .drawer-scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:39}
+  .top{padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));flex-wrap:wrap}
+  .top .menu{display:none}
+  .tabs{display:flex;border-top:1px solid var(--line);background:var(--glass);backdrop-filter:blur(16px);padding:6px 10px calc(6px + var(--safe-b))}
+  .tabs button{flex:1;display:grid;justify-items:center;gap:2px;padding:6px 0;font-size:11px;font-weight:600;color:var(--ink2);border-radius:12px}
+  .tabs button.on{color:var(--acc)}
+  .selbar{bottom:calc(76px + var(--safe-b));padding:8px 10px}
+  .toasts{bottom:calc(140px + var(--safe-b))}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
@@ -345,7 +348,7 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
 .tl{position:absolute;left:6px;top:6px;font-size:12px;font-weight:800;color:#fff;background:rgba(0,0,0,.35);padding:2px 7px;border-radius:6px;backdrop-filter:blur(4px)}
 
 /* floating zoom pill and year scrubber */
-.zoomcap{position:fixed;bottom:calc(22px + var(--safe-b));left:calc(240px + (100vw - 240px)/2);transform:translateX(-50%);z-index:15;display:flex;align-items:center;gap:2px;padding:4px;border-radius:999px;background:var(--glass);backdrop-filter:blur(18px);box-shadow:0 6px 24px rgba(0,0,0,.18);border:1px solid var(--line)}
+.zoomcap{position:fixed;bottom:calc(22px + var(--safe-b));left:calc(var(--navw,240px) + (100vw - var(--navw,240px))/2);transform:translateX(-50%);z-index:15;display:flex;align-items:center;gap:2px;padding:4px;border-radius:999px;background:var(--glass);backdrop-filter:blur(18px);box-shadow:0 6px 24px rgba(0,0,0,.18);border:1px solid var(--line)}
 .zoomcap .ib{width:38px;height:38px;border-radius:50%}
 .zoomcap .zl{min-width:92px;height:38px;border-radius:999px;font-weight:700;font-size:14px;padding:0 12px}
 .zoomcap .zl:hover{background:var(--bg2)}
@@ -358,7 +361,7 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
 .scrub button:hover,.scrub button.on{background:var(--bg2);color:var(--ink)}
 
 /* selection bar: dark pill */
-.selbar{position:fixed;left:calc(240px + (100vw - 240px)/2);bottom:calc(22px + var(--safe-b));transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:18px;padding:8px 8px 8px 16px;display:flex;align-items:center;gap:4px;box-shadow:var(--shadow);z-index:20;max-width:calc(100vw - 264px);overflow:hidden}
+.selbar{position:fixed;left:calc(var(--navw,240px) + (100vw - var(--navw,240px))/2);bottom:calc(22px + var(--safe-b));transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:18px;padding:8px 8px 8px 16px;display:flex;align-items:center;gap:4px;box-shadow:var(--shadow);z-index:20;max-width:calc(100vw - var(--navw,240px) - 24px);overflow:hidden}
 .selbar b{white-space:nowrap;margin-right:8px}
 .selbar .acts{display:flex;gap:4px;min-width:0;overflow-x:auto;scrollbar-width:none;flex:0 1 auto}
 .selbar button{height:40px;padding:0 12px;border-radius:12px;display:flex;align-items:center;gap:6px;white-space:nowrap;font-weight:600;font-size:13px;flex:none;color:inherit}
@@ -380,27 +383,29 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
 .kind:hover{background:var(--bg2)}.kind svg{color:var(--acc)}
 .kind span{display:grid}.kind small{color:var(--ink2);font-size:13px}
 
-@container (max-width:760px){
+:where(:root[data-w=compact]){
   .search{display:none}
   .search.big{display:flex}
   .top{flex-wrap:nowrap}
   .top .sub{display:none}
   .gal.lib{padding-right:30px}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(min(var(--ts,150px),22vw),1fr))}
+  .coarse .grid{grid-template-columns:repeat(auto-fill,minmax(var(--ts,40px),1fr))}
+  .mem{width:160px}
+  .viewer.withinfo .vinfo{border-top:1px solid var(--line)}
+  .vbar .ib.show-sm{display:grid}
+  .vbar{overflow-x:visible}
+}
+:where(:root[data-nav=tabs]){
   .zoomcap{left:50%;bottom:calc(84px + var(--safe-b))}
   .scrub{top:70px;bottom:150px;right:6px}
   .toasts{left:50%}
-  .grid{grid-template-columns:repeat(auto-fill,minmax(min(var(--ts,150px),22vw),1fr))}
-  .coarse .grid{grid-template-columns:repeat(auto-fill,minmax(var(--ts,40px),1fr))}
   .selbar{left:12px;right:12px;transform:none;max-width:none;bottom:calc(78px + var(--safe-b));flex-wrap:wrap;padding:8px;gap:0;border-radius:16px}
   .selbar b{flex:1 1 100%;padding:2px 6px 6px;margin:0;font-size:14px}
   .selbar .acts{width:100%}
   .selbar .acts button{display:grid;justify-items:center;gap:2px;height:auto;padding:6px 8px;font-size:10.5px}
   .selbar .clr{position:absolute;top:4px;right:6px;height:32px;padding:4px}
   .has-sel .toasts{bottom:200px}
-  .mem{width:160px}
-  .viewer.withinfo .vinfo{border-top:1px solid var(--line)}
-  .vbar .ib.show-sm{display:grid}
-  .vbar{overflow-x:visible}
 }
 .pnote{display:flex;align-items:center;gap:8px;margin:0 0 14px;padding:10px 12px;border-radius:var(--r);background:var(--panel2,var(--panel));color:var(--ink2);font-size:13px}
 .small-note{font-size:13px;margin-top:20px}
@@ -426,7 +431,7 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
 .pal kbd,.keys kbd{margin-left:auto;font:12px ui-monospace,monospace;background:var(--bg2);border:1px solid var(--line);border-radius:6px;padding:2px 6px}
 .keys{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px;font-size:14px}
 .keys div{display:flex;gap:8px;padding:4px 0}
-@container (max-width:600px){.keys{grid-template-columns:1fr}}
+:where(:root[data-w=compact]){.keys{grid-template-columns:1fr}}
 .dot{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff;background:var(--bg3)}
 .dot.ok{background:var(--ok)}.dot.bad{background:var(--warn)}
 .lock.applock{padding-top:10vh}.lk-brand{font-size:15px;margin-top:-4px}
@@ -453,8 +458,117 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
 .lrow{display:flex;align-items:center;gap:4px;padding:4px 6px;border-radius:8px;font-size:13px;cursor:pointer}
 .lrow.on{background:var(--bg2)}
 .ib.sm{width:28px;height:28px}
-@container (max-width:600px){.savemode{grid-template-columns:1fr}}
+:where(:root[data-w=compact]){.savemode{grid-template-columns:1fr}}
 .editor .modal .btn{background:var(--bg2);color:var(--ink)}.editor .modal .btn.pri{background:var(--acc);color:#fff}
 .editor .modal .chips button{background:var(--bg2);color:var(--ink)}.editor .modal .chips button.on{background:var(--acc);color:#fff}
 .editor .modal .hint{color:var(--ink2)}
 .fmts button,.savemode button{color:var(--ink)}
+
+/* ---------- adaptive layout: every window shape (sizes live in lib/layout.svelte.js) ---------- */
+/* The shell glides between shapes instead of jumping; Reduce motion turns this off above. */
+.shell{transition:grid-template-columns .22s ease}
+.top{transition:margin-top .2s ease}
+.side{transition:width .22s ease,padding .22s ease}
+.pad{margin-inline:auto}
+
+/* Side rail: medium windows (small tablets, unfolded foldables, half a screen) and short, wide
+   ones (phones in landscape). Every menu item stays one tap away, icon over a short label. */
+:where(:root[data-nav=rail]){
+  .side{padding:10px 6px;align-items:stretch;scrollbar-width:none;padding-left:max(6px,env(safe-area-inset-left))}
+  .brand{justify-content:center;padding:4px 0 10px}
+  .brand span{display:none}
+  .nav{display:grid;gap:2px}
+  .nav h4{height:1px;background:var(--line);margin:8px 10px;font-size:0;overflow:hidden}
+  .nav a{display:grid;justify-items:center;gap:3px;padding:8px 2px;font-size:10.5px;font-weight:600;line-height:1.15;text-align:center;border-radius:14px}
+  .nav a span:not(.n){max-width:100%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow:hidden}
+  .nav a .n{display:none}
+  .scan-pill,.offline-pill{justify-content:center;padding:10px 0;margin-top:8px}
+  .scan-pill span:not(.spin),.offline-pill span,.offline-pill .sw-dot{display:none}
+  .offline-pill.on{color:var(--warn)}
+  .top{padding-left:16px}
+}
+/* Very wide windows: a little more room for the menu, and text pages stay readable instead of
+   stretching across an ultrawide screen. Photo grids keep growing with more columns. */
+:where(:root[data-w=wide]){
+  .pad.doc{max-width:1280px}
+  .top{padding-inline:28px}
+  .search{width:min(480px,32cqw)}
+}
+
+/* List and detail side by side (Settings) when the content area is wide enough. */
+.split{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:28px;align-items:start}
+.split-list{position:sticky;top:0;max-height:calc(var(--vvh,100vh) - 120px);overflow:auto;scrollbar-width:thin}
+.split .settings.narrow{margin:0;padding-top:0}
+.split-list .settings{gap:16px}
+.split-list .nav-row.on{background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.split-list .nav-row.on b{color:var(--acc)}
+:where(:root[data-w=wide]) .split{grid-template-columns:380px minmax(0,1fr);gap:40px}
+
+/* Short windows (phones in landscape, short laptop or docked windows): headers and toolbars get
+   smaller, the top bar tucks away while scrolling down, and the photos keep the height. */
+:where(:root[data-h=short],:root[data-h=tiny]){
+  .top{padding-top:6px;padding-bottom:6px;padding-top:max(6px,env(safe-area-inset-top))}
+  .top h1{font-size:18px}
+  .search{height:34px}
+  .top .ib{width:36px;height:36px}
+  .shell.tuck .top{margin-top:calc(-1 * var(--toph,52px))}
+  .pad{padding-top:10px}
+  .gh{padding-block:4px}
+  .gh b{font-size:15px}
+  .sec-h h2{font-size:17px}
+  .mem{width:150px}
+  .zoomcap{bottom:calc(10px + var(--safe-b))}
+  .zoomcap .ib,.zoomcap .zl{height:32px}.zoomcap .ib{width:32px}
+  .selbar{bottom:calc(10px + var(--safe-b))}
+  .scrub{top:56px;bottom:56px}
+  .brand{padding-bottom:6px}
+  .nav h4{margin-top:10px}
+  .vbar{padding-block:4px}
+  .vctl{padding-block:4px}
+  .viewer.withinfo{grid-template-columns:minmax(0,1fr) min(320px,42vw)}
+  .modal{max-height:calc(var(--vvh,100vh) - 24px)}
+  .tabs{padding-block:2px}
+  .tabs button{padding:3px 0;font-size:10px}
+  .lock.applock{padding-top:12px}
+  .lock .pad{grid-template-columns:repeat(3,56px);gap:8px}.lock .pad button{height:56px;font-size:20px}
+}
+:where(:root[data-h=short][data-nav=rail],:root[data-h=tiny][data-nav=rail]){
+  .nav a{padding:6px 2px}
+  .brand{display:none}
+}
+/* Very short (one half of a top-and-bottom split screen): secondary panels and decorations go
+   first. Everything else stays and scrolls. */
+:where(:root[data-h=tiny]){
+  .memrow,.scrub,.top .sub,.brand{display:none}
+  .lead{font-size:13px;margin-bottom:8px}
+  .tabs button span{display:none}
+  .tabs button{padding:6px 0}
+  .offbanner{padding:6px 10px;font-size:13px}
+  .offbanner span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gh{position:static}
+  .grp{margin-bottom:12px}
+  .vt small{display:none}
+  .lock h2{font-size:17px}.lock .dots{height:14px}
+}
+:where(:root[data-h=tiny][data-nav=tabs]){
+  .selbar{bottom:calc(52px + var(--safe-b))}
+  .zoomcap{bottom:calc(56px + var(--safe-b))}
+}
+
+/* Phone layout: larger touch targets. */
+:where(:root[data-nav=tabs]){
+  .ib{width:44px;height:44px}
+  .btn{min-height:44px}.btn.sm{min-height:36px}
+  .nav a{padding:12px 12px}
+  .tabs button{min-height:48px}
+}
+
+/* On-screen keyboard: bottom bars step aside so nothing hides the field being typed in, and
+   dialogs fit in what's left of the screen. */
+:where(:root[data-kb]){
+  .tabs,.zoomcap,.scrub{display:none}
+  .selbar{bottom:8px}
+  .scrim{height:var(--vvh,100%);bottom:auto;align-items:start;overflow:auto}
+  .modal{max-height:calc(var(--vvh,100vh) - 24px)}
+  .toasts{bottom:8px}
+}
