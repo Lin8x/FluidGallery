@@ -2,6 +2,18 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- **The layout follows the window, not the device**: the app picks its layout from the width and
+  height it actually has, and changes it live as the window is resized, rotated, folded or split.
+  Narrow, tall windows get the phone layout (bottom tabs, one pane, larger touch targets) on any
+  platform; medium windows and phones in landscape get a side rail with every menu item; wide
+  windows get the full sidebar, and Settings shows its list beside the open page. Very wide
+  screens get more columns with text kept at a readable width. Short windows get a smaller top
+  bar that tucks away while scrolling down, and very short ones hide extras first. Changing
+  layout keeps the open screen, selection, scroll position and anything being typed, and the
+  on-screen keyboard no longer hides fields or flips the layout. See [docs/layout.md](docs/layout.md).
+
 ## [0.6.7] - 2026-12-21
 
 - **New photos show up right away**, like a phone's gallery: a photo you take, save, download

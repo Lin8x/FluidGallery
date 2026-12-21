@@ -8,6 +8,7 @@
   import { bytes, plural } from '../lib/fmt.js';
   import FolderChecklist from '../lib/FolderChecklist.svelte';
   import { isDesktop, isAndroid } from '../lib/desktop.js';
+  import { layout } from '../lib/layout.svelte.js';
 
   /** What makes video previews and removes a video's details here, in words for this device. */
   function videoTools(ffmpeg) {
@@ -18,6 +19,10 @@
   }
 
   let { sub = null } = $props();
+  // List and detail side by side when there's room for both; one at a time otherwise.
+  const two = $derived(layout.panes >= 2);
+  const page = $derived(sub || (two ? 'appearance' : null));
+  const openSection = $derived(page === 'decoy' ? 'privacy' : page);
   const TITLES = { appearance: 'Appearance and themes', library: 'Library and folders', smart: 'Smart features', privacy: 'Privacy and security', decoy: 'Decoy photos' };
   const SWATCH = ['#0b62f5', '#0e8fa3', '#12a383', '#1f8a4c', '#c27c00', '#e0603a', '#e5484d', '#d14b7f', '#7b4fe0', '#4b5563'];
   const lookSwatch = (l) => (l[3] === 'oled' ? '#000' : l[3] === 'tinted' ? `color-mix(in srgb,${l[2]} 18%,#fff)` : SURF[l[3]] ? `color-mix(in srgb,${SURF[l[3]]} 22%,#fff)` : '#eef0f3');
@@ -132,12 +137,10 @@
 </script>
 
 {#snippet nav(href, color, icon, title, small)}
-  <a class="row nav-row" {href}><span class="stile" style="background:{color}"><Icon name={icon} size={18} /></span><span class="two"><b>{title}</b>{#if small}<small class="muted">{small}</small>{/if}</span><span class="chev"><Icon name="right" size={18} /></span></a>
+  <a class="row nav-row" class:on={two && href === `#/settings/${openSection}`} aria-current={two && href === `#/settings/${openSection}` ? 'page' : undefined} {href}><span class="stile" style="background:{color}"><Icon name={icon} size={18} /></span><span class="two"><b>{title}</b>{#if small}<small class="muted">{small}</small>{/if}</span><span class="chev"><Icon name="right" size={18} /></span></a>
 {/snippet}
 
-{#if setPin}
-  <Lock mode="set" onDone={() => { setPin = false; toast('PIN saved. Hidden items now need it.'); }} onCancel={() => (setPin = false)} />
-{:else if !sub}
+{#snippet index()}
   <div class="settings narrow">
     <section>
       <h3>General</h3>
@@ -176,11 +179,13 @@
       </div>
     </section>
   </div>
-{:else}
-  <div class="settings narrow">
-    <div><button class="btn ghost back" onclick={() => go(sub === 'decoy' ? 'settings/privacy' : 'settings')}><Icon name="left" /> {sub === 'decoy' ? 'Privacy and security' : 'Settings'}</button><h2 class="sub-t">{TITLES[sub] || 'Settings'}</h2></div>
+{/snippet}
 
-  {#if sub === 'appearance'}
+{#snippet detail()}
+  <div class="settings narrow">
+    <div>{#if !two || page === 'decoy'}<button class="btn ghost back" onclick={() => go(page === 'decoy' ? 'settings/privacy' : 'settings')}><Icon name="left" /> {page === 'decoy' ? 'Privacy and security' : 'Settings'}</button>{/if}<h2 class="sub-t">{TITLES[page] || 'Settings'}</h2></div>
+
+  {#if page === 'appearance'}
     <section>
       <h3>Mode</h3>
       <div class="rows">
@@ -234,7 +239,7 @@
       </div>
     </section>
 
-  {:else if sub === 'library'}
+  {:else if page === 'library'}
     <section>
       <h3>Library</h3>
       <div class="rows">
@@ -269,7 +274,7 @@
       </div>
     </section>
 
-  {:else if sub === 'privacy'}
+  {:else if page === 'privacy'}
     <section>
       <h3>Network</h3>
       <div class="rows">
@@ -304,10 +309,10 @@
 
     <PrivacyLocks />
 
-  {:else if sub === 'decoy'}
+  {:else if page === 'decoy'}
     <DecoyBuilder />
 
-  {:else if sub === 'smart'}
+  {:else if page === 'smart'}
     {#if !st.ai || !ai}
       <p class="lead">Smart features aren’t available here.</p>
     {:else}
@@ -332,5 +337,19 @@
 
   {/if}
   </div>
+{/snippet}
+
+{#if setPin}
+  <Lock mode="set" onDone={() => { setPin = false; toast('PIN saved. Hidden items now need it.'); }} onCancel={() => (setPin = false)} />
+{:else if two}
+  <!-- Wide enough for both: the list of settings beside the open page, as on a tablet. -->
+  <div class="split">
+    <div class="split-list">{@render index()}</div>
+    <div class="split-detail">{@render detail()}</div>
+  </div>
+{:else if !sub}
+{@render index()}
+{:else}
+{@render detail()}
 {/if}
 

@@ -119,7 +119,9 @@ pub fn run() {
             let window = window
                 .title("FluidGallery")
                 .inner_size(1280.0, 820.0)
-                .min_inner_size(380.0, 520.0)
+                // Small enough to reach every layout by resizing, down to phone width and a
+                // half-height split; the app adapts to whatever space it gets (docs/layout.md).
+                .min_inner_size(320.0, 300.0)
                 .center();
             window
                 // Links to anything but the library (a map, the project page) open in the
