@@ -1,11 +1,15 @@
 // The photo editor's renderer. Everything is described by a recipe (plain JSON) and drawn
 // from the untouched original, so any edit can be changed or undone later.
 //
-// Pipeline: orient (rotate, flip, straighten) → crop → tone and color → vignette and grain
-// → redactions → drawing → text → resize. The same code draws the small preview and the
+// Pipeline: orient (rotate, flip, straighten) → crop → tone and color → effects → the new
+// canvas shape with its background → layers (drawing, text, stickers, shapes, photos) → resize. The same code draws the small preview and the
 // full-size file that gets saved.
 
-import { applySelection, brush, bucket, effects } from './extra.js';
+import { applySelection, blurred, brush, bucket, effects } from './extra.js';
+import { drawObject, FONTS, OBJECT_TYPES } from './objects.js';
+import { canvasSize, compose, placePhoto } from './format.js';
+
+export { FONTS };
 
 export const ADJ = [
   // key, label, min, max
@@ -20,6 +24,7 @@ export const ADJ = [
   ['warmth', 'Warmth', -100, 100],
   ['tint', 'Tint', -100, 100],
   ['fade', 'Fade', 0, 100],
+  ['clarity', 'Clarity', -100, 100],
   ['sharpness', 'Sharpness', 0, 100],
   ['vignette', 'Vignette', -100, 100],
   ['grain', 'Grain', 0, 100],
@@ -38,6 +43,16 @@ export const FILTERS = [
   ['noir', 'Noir', { saturation: -100, contrast: 45, blacks: -25, vignette: 35 }],
   ['sepia', 'Sepia', { saturation: -100, warmth: 60, tint: 8, fade: 10 }],
   ['dramatic', 'Dramatic', { contrast: 40, highlights: -40, shadows: 30, vibrance: 15, vignette: 30 }],
+  ['clear', 'Clear', { contrast: 10, vibrance: 20, clarity: 18, highlights: -10 }],
+  ['golden', 'Golden', { warmth: 25, exposure: 6, saturation: 8, tone: { hi: '#ffc45c', hiK: 30, sh: '#6b3a1a', shK: 15 } }],
+  ['teal', 'Teal & orange', { contrast: 15, saturation: 6, tone: { sh: '#0b7f8c', shK: 40, hi: '#ff9a3c', hiK: 32 } }],
+  ['pastel', 'Pastel', { fade: 25, saturation: -25, exposure: 10, contrast: -15, tone: { hi: '#ffd2e6', hiK: 25 } }],
+  ['moody', 'Moody', { exposure: -10, contrast: 20, saturation: -30, tone: { sh: '#18324a', shK: 35 }, vignette: 25 }],
+  ['retro', 'Retro', { fade: 30, warmth: 20, tint: 10, saturation: -20, grain: 20, tone: { sh: '#40307a', shK: 25 } }],
+  ['lush', 'Lush', { vibrance: 40, saturation: 10, contrast: 10, tint: -8 }],
+  ['chrome', 'Chrome', { contrast: 25, saturation: -10, clarity: 25, highlights: -15, tone: { sh: '#20364a', shK: 15 } }],
+  ['dusk', 'Dusk', { warmth: -10, tint: 12, tone: { hi: '#ff7eb3', hiK: 28, sh: '#2b1b6e', shK: 30 } }],
+  ['silver', 'Silver', { saturation: -100, fade: 20, contrast: -5, highlights: -15 }],
 ];
 
 export function blankRecipe() {
@@ -50,9 +65,11 @@ export function blankRecipe() {
     flipH: false,
     flipV: false,
     straighten: 0, // degrees, -45..45
+    tone: null, // split toning: {sh: color, shK 0..100, hi: color, hiK 0..100}
     crop: null, // {x,y,w,h} as fractions of the oriented image
     size: null, // {w,h} output pixels, or null for natural size
     bg: null, // background: {mode: 'remove'|'color'|'blur', color, blur}; needs the subject mask
+    canvas: null, // a new shape with a background around the photo, see format.js
     layers: [],
     fx: {}, // effects: blur, glow, tilt, motion, pixelate, leak, duotone (0..100), duoA, duoB
   };
@@ -66,13 +83,16 @@ export function effective(r) {
   for (const [key, min, max] of ADJ.map((a) => [a[0], a[2], a[3]])) {
     out[key] = Math.max(min, Math.min(max, (r.adj[key] || 0) + (f[key] || 0) * k));
   }
+  // Split toning: your own colors win over the filter's.
+  const t = r.tone && (r.tone.shK || r.tone.hiK) ? r.tone : f.tone ? { ...f.tone, shK: (f.tone.shK || 0) * k, hiK: (f.tone.hiK || 0) * k } : null;
+  if (t && (t.shK || t.hiK)) out.tone = t;
   return out;
 }
 
 export function isBlank(r) {
   const a = effective(r);
   return (
-    Object.values(a).every((v) => !v) && !r.rotate && !r.flipH && !r.flipV && !r.straighten && !r.crop && !r.size && !r.bg && !r.layers.length && !Object.entries(r.fx || {}).some(([k, v]) => typeof v === 'number' && v)
+    Object.values(a).every((v) => !v) && !r.rotate && !r.flipH && !r.flipV && !r.straighten && !r.crop && !r.size && !r.bg && !r.canvas && !(r.tone && (r.tone.shK || r.tone.hiK)) && !r.layers.length && !Object.entries(r.fx || {}).some(([k, v]) => typeof v === 'number' && v)
   );
 }
 
@@ -193,7 +213,9 @@ function toneLUT(a) {
 export function adjust(c, a) {
   const keys = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'saturation', 'vibrance', 'warmth', 'tint', 'fade'];
   const x = c.getContext('2d', { willReadFrequently: true });
-  if (keys.some((k) => a[k])) {
+  if (a.clarity) clarity(c, a.clarity / 100);
+  const tone = a.tone ? [toneOffset(a.tone.sh), (a.tone.shK || 0) / 100, toneOffset(a.tone.hi), (a.tone.hiK || 0) / 100] : null;
+  if (keys.some((k) => a[k]) || tone) {
     const img = x.getImageData(0, 0, c.width, c.height);
     const d = img.data;
     const lut = toneLUT(a);
@@ -212,9 +234,19 @@ export function adjust(c, a) {
         const cur = mx ? (mx - mn) / mx : 0;
         s *= 1 + vib * (1 - cur);
       }
-      d[i] = clamp(l + (r - l) * s);
-      d[i + 1] = clamp(l + (g - l) * s);
-      d[i + 2] = clamp(l + (b - l) * s);
+      r = l + (r - l) * s;
+      g = l + (g - l) * s;
+      b = l + (b - l) * s;
+      if (tone) {
+        // Color the shadows and the highlights, keeping the brightness.
+        const v = l / 255, ws = (1 - v) * (1 - v) * tone[1], wh = v * v * tone[3];
+        r += tone[0][0] * ws + tone[2][0] * wh;
+        g += tone[0][1] * ws + tone[2][1] * wh;
+        b += tone[0][2] * ws + tone[2][2] * wh;
+      }
+      d[i] = clamp(r);
+      d[i + 1] = clamp(g);
+      d[i + 2] = clamp(b);
     }
     x.putImageData(img, 0, 0);
   }
@@ -230,6 +262,46 @@ export function adjust(c, a) {
     x.fillRect(0, 0, w, h);
   }
   if (a.grain) grain(c, a.grain / 100);
+}
+
+/** How far a color is from gray of the same brightness, for split toning. */
+function toneOffset(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return [0, 0, 0];
+  const v = parseInt(m[1], 16);
+  const c = [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  const l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  return c.map((x) => (x - l) * 0.9);
+}
+
+/** Local contrast: brings out (or softens) texture and detail without touching the overall tone. */
+function clarity(c, k) {
+  const x = c.getContext('2d', { willReadFrequently: true });
+  const W = c.width, H = c.height;
+  // A wide blur, made at a quarter size.
+  const q = canvas(Math.max(1, Math.round(W / 4)), Math.max(1, Math.round(H / 4)));
+  const qx = q.getContext('2d');
+  qx.imageSmoothingQuality = 'high';
+  qx.drawImage(c, 0, 0, q.width, q.height);
+  const b = blurred(q, Math.max(1, Math.min(q.width, q.height) * 0.02));
+  const big = canvas(W, H);
+  const bx = big.getContext('2d', { willReadFrequently: true });
+  bx.imageSmoothingQuality = 'high';
+  bx.drawImage(b, 0, 0, W, H);
+  const img = x.getImageData(0, 0, W, H), d = img.data;
+  const bl = bx.getImageData(0, 0, W, H).data;
+  const amt = k * 0.9;
+  for (let i = 0; i < d.length; i += 4) {
+    const l = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+    const lb = 0.2126 * bl[i] + 0.7152 * bl[i + 1] + 0.0722 * bl[i + 2];
+    // Strongest in the midtones, so skies and blacks don't clip.
+    const mid = 1 - Math.abs(l / 127.5 - 1);
+    const dl = (l - lb) * amt * (0.4 + 0.6 * mid);
+    d[i] = clamp(d[i] + dl);
+    d[i + 1] = clamp(d[i + 1] + dl);
+    d[i + 2] = clamp(d[i + 2] + dl);
+  }
+  x.putImageData(img, 0, 0);
 }
 
 function sharpen(c, k) {
@@ -278,18 +350,11 @@ export function cropTo(c, crop) {
   return o;
 }
 
-export const FONTS = {
-  sans: 'Inter, system-ui, sans-serif',
-  serif: 'Georgia, "Times New Roman", serif',
-  mono: 'ui-monospace, Menlo, Consolas, monospace',
-  hand: '"Comic Sans MS", "Segoe Print", "Bradley Hand", cursive',
-};
-
-/** Draws redactions, strokes and text on `c` (in place). Returns text boxes for hit tests. */
 /**
  * Draws the layers in order, bottom first. `assets` holds loaded pictures (photo layers by
  * id, selection masks by their data URL); `subject` is the subject mask lined up with the
- * canvas, for "Select subject". Returns hit boxes for text and photo layers.
+ * canvas, for "Select subject". Returns the boxes of the objects (text, photos, stickers,
+ * shapes) in picture pixels, for picking them up: {i, cx, cy, w, h, rot}.
  */
 export function drawLayers(c, layers, assets = {}, subject = null) {
   const x = c.getContext('2d');
@@ -318,12 +383,10 @@ export function drawLayers(c, layers, assets = {}, subject = null) {
     if (l.t === 'redact') redact(c, x, l, W, H, unit);
     else if (l.t === 'sel') applySelection(c, l, assets, subject);
     else if (l.t === 'fill') bucket(c, l);
-    else if (l.t === 'image' && assets[l.id]) {
-      const im = assets[l.id];
-      const w = l.w * W, h = (w * im.height) / im.width;
-      x.drawImage(im, l.x * W - w / 2, l.y * H - h / 2, w, h);
-      boxes.push({ i, x: l.x - w / W / 2, y: l.y - h / H / 2, w: w / W, h: h / H });
-    } else if (l.t === 'text' && l.text) boxes.push(text(x, l, i, W, H, unit));
+    else if (OBJECT_TYPES.has(l.t)) {
+      const b = drawObject(x, l, i, W, H, unit, assets);
+      if (b) boxes.push(b);
+    }
     x.restore();
   });
   flush();
@@ -347,33 +410,6 @@ function redact(c, x, l, W, H, unit) {
   x.imageSmoothingEnabled = l.mode === 'blur';
   x.imageSmoothingQuality = 'high';
   x.drawImage(t, 0, 0, sw, sh, rx, ry, rw, rh);
-}
-
-function text(x, l, i, W, H, unit) {
-  const size = l.size * unit;
-  x.font = `${l.bold ? 700 : 500} ${size}px ${FONTS[l.font] || FONTS.sans}`;
-  x.textAlign = 'center';
-  x.textBaseline = 'middle';
-  const lines = String(l.text).split('\n');
-  const lh = size * 1.2;
-  const tw = Math.max(...lines.map((t) => x.measureText(t).width));
-  const cx = l.x * W, cy = l.y * H;
-  const top = cy - (lh * lines.length) / 2;
-  if (l.bg) {
-    x.fillStyle = l.bg;
-    const p = size * 0.3;
-    x.beginPath();
-    x.roundRect?.(cx - tw / 2 - p, top - p * 0.6, tw + 2 * p, lh * lines.length + p * 1.2, p);
-    x.roundRect ? x.fill() : x.fillRect(cx - tw / 2 - p, top - p * 0.6, tw + 2 * p, lh * lines.length + p * 1.2);
-  }
-  if (l.shadow) {
-    x.shadowColor = 'rgba(0,0,0,.55)';
-    x.shadowBlur = size * 0.15;
-    x.shadowOffsetY = size * 0.04;
-  }
-  x.fillStyle = l.color;
-  lines.forEach((t, k) => x.fillText(t, cx, top + lh * (k + 0.5)));
-  return { i, x: (cx - tw / 2) / W, y: top / H, w: tw / W, h: (lh * lines.length) / H };
 }
 
 function stroke(x, l, W, H, unit) {
@@ -447,9 +483,9 @@ export function resizeTo(c, size) {
   return o;
 }
 
-/** The base (no layers) at a scale: oriented, cropped, adjusted. */
-export function renderBase(src, r, scale) {
-  return renderBaseFrom(orient(src, r, scale), r);
+/** The base (no layers) at a scale: oriented, cropped, adjusted, on its canvas. */
+export function renderBase(src, r, scale, assets = {}) {
+  return compose(renderBaseFrom(orient(src, r, scale), r), r.canvas, assets);
 }
 
 export function renderBaseFrom(oriented, r) {
@@ -463,7 +499,7 @@ export function renderBaseFrom(oriented, r) {
 
 /** Full-size output as a Blob. */
 export async function renderFull(src, r, type = 'image/jpeg', quality = 0.92, opt = {}) {
-  let c = renderBase(src, r, 1);
+  let c = renderBase(src, r, 1, opt.assets || {});
   drawLayers(c, r.layers, opt.assets || {}, opt.subject ? subjectFor(opt.subject, r) : null);
   c = resizeTo(c, opt.size || r.size);
   if (opt.watermark) watermark(c, opt.watermark);
@@ -481,7 +517,13 @@ export async function renderFull(src, r, type = 'image/jpeg', quality = 0.92, op
 
 /** The subject mask lined up with the edited picture (rotated, flipped, straightened, cropped). */
 export function subjectFor(mask, r) {
-  return cropTo(orient(mask, r, 1), r.crop);
+  const m = cropTo(orient(mask, r, 1), r.crop);
+  if (!r.canvas) return m;
+  // Line the mask up with the photo on its canvas; the background around it isn't the subject.
+  const [W, H] = canvasSize(m.width, m.height, r.canvas);
+  const o = canvas(W, H);
+  placePhoto(o.getContext('2d'), m, W, H, r.canvas, { shadow: false });
+  return o;
 }
 
 /** A small text mark in a corner. */
