@@ -510,6 +510,7 @@ impl Repo {
         let folders = lib.folders()?;
         let mut items = lib.list(&Filter {
             limit: Some(1_000_000),
+            hidden_folders: true,
             ..Default::default()
         })?;
         if inc.hidden {

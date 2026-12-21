@@ -2,6 +2,15 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- **Folders**: browse your library as it's kept on disk. Each folder shows the folders inside
+  it, with how many photos and videos each holds, then the photos and videos right in it.
+- **Hide a folder** from your library, and every folder inside it goes with it: its photos
+  and videos leave Library, search, albums, places, people, clean up, memories and the counts.
+  Nothing on disk changes, they're still backed up, and the folder still opens from Folders.
+  Hidden folders are listed in Settings › Library and folders, where they can be shown again.
+
 ## [0.6.6] - 2026-12-18
 
 - **Android back gesture and back button** close what's on top first: the photo viewer, the

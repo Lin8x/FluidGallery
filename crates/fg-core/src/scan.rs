@@ -226,6 +226,7 @@ impl Library {
     pub fn without_thumbs(&self, limit: i64) -> Result<Vec<crate::Item>> {
         let items = self.list(&crate::Filter {
             limit: Some(5000),
+            hidden_folders: true,
             ..Default::default()
         })?;
         let hidden = self.list(&crate::Filter {

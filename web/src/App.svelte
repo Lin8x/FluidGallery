@@ -7,6 +7,7 @@
   import Toasts from './lib/Toasts.svelte';
   import Lock from './lib/Lock.svelte';
   import Albums from './views/Albums.svelte';
+  import Folders from './views/Folders.svelte';
   import Places from './views/Places.svelte';
   import Cleanup from './views/Cleanup.svelte';
   import Settings from './views/Settings.svelte';
@@ -97,6 +98,7 @@
     ['library', 'Library', 'photos'],
     ['search', 'Search', 'search'],
     ['albums', 'Albums', 'album'],
+    ['folders', 'Folders', 'folder'],
     ['favorites', 'Favorites', 'heart'],
     ['videos', 'Videos', 'film'],
     'Collections',
@@ -115,7 +117,7 @@
   ];
   const TABS = [['library', 'Library', 'photos'], ['albums', 'Albums', 'album'], ['search', 'Search', 'search'], ['backups', 'Backup', 'cloudok']];
   const TITLES = Object.fromEntries(NAV.filter((n) => typeof n !== 'string').map(([k, l]) => [k, l]));
-  const SELECTABLE = new Set(['library', 'favorites', 'videos', 'missing', 'trash', 'hidden', 'search', 'albums', 'people', 'places']);
+  const SELECTABLE = new Set(['library', 'favorites', 'videos', 'missing', 'trash', 'hidden', 'search', 'albums', 'folders', 'people', 'places']);
   const shown = (k) => (k !== 'people' || app.status?.ai) && (k !== 'missing' || counts.missing);
   const r = $derived(app.route);
   const stats = $derived(app.status?.stats || {});
@@ -377,6 +379,8 @@
           {/if}
         {:else if r.name === 'albums'}
           <Albums id={r.id} />
+        {:else if r.name === 'folders'}
+          <Folders path={r.params.path || ''} />
         {:else if r.name === 'people'}
           <People id={r.id} />
         {:else if r.name === 'places'}

@@ -77,6 +77,10 @@ CREATE TABLE IF NOT EXISTS album_items (
 CREATE TABLE IF NOT EXISTS folders (
   path TEXT PRIMARY KEY
 );
+-- Folders kept out of the gallery, with everything inside them (see `folders`).
+CREATE TABLE IF NOT EXISTS hidden_folders (
+  path TEXT PRIMARY KEY
+);
 CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL

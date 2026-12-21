@@ -494,3 +494,91 @@ fn big_jpeg_previews_are_decoded_scaled_and_rotated() {
     assert_eq!((full.width(), full.height()), (3000, 4000));
     eprintln!("scaled decode took {fast:?}");
 }
+
+#[test]
+fn folders_browse_and_hide_with_their_subfolders() {
+    let (_t, lib, _p) = setup();
+    let root = lib.folders().unwrap()[0].clone();
+    let sep = std::path::MAIN_SEPARATOR;
+    write_jpeg(
+        Path::new(&format!("{root}{sep}2024{sep}Trip{sep}sea.jpg")),
+        16,
+        16,
+        [0, 90, 160],
+        Some(exif_block("2024:07:01 10:00:00", 38.7, -9.1, 1)),
+    );
+    lib.scan_all(&|_| {}).unwrap();
+    let all = |f: Filter| lib.count(&f).unwrap();
+    assert_eq!(all(Filter::default()), 5);
+
+    // The top lists the library folder with everything in it.
+    let top = lib.browse_folders(None, false).unwrap();
+    assert_eq!(top.folders.len(), 1);
+    assert_eq!(
+        (top.folders[0].path.as_str(), top.folders[0].count),
+        (root.as_str(), 5)
+    );
+    // Inside: the subfolders by name, each with what's in it and below it.
+    let page = lib.browse_folders(Some(&root), false).unwrap();
+    assert!(page.parent.is_none());
+    let names: Vec<_> = page.folders.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["2023", "2024", "Screenshots"]);
+    let y2024 = page.folders[1].clone();
+    assert_eq!((y2024.count, y2024.here, y2024.folders), (3, 2, 1));
+    let trip = lib.browse_folders(Some(&y2024.path), false).unwrap();
+    assert_eq!(trip.parent.as_deref(), Some(root.as_str()));
+    assert_eq!(trip.folders[0].name, "Trip");
+    // Only the items right in a folder, not in its subfolders.
+    let here = |p: &str| {
+        all(Filter {
+            folder: Some(p.into()),
+            ..Default::default()
+        })
+    };
+    assert_eq!(here(&y2024.path), 2);
+    assert_eq!(here(&trip.folders[0].path), 1);
+    assert_eq!(here(&root), 0);
+
+    // Hiding 2024 hides Trip too, everywhere in the gallery.
+    lib.hide_folder(&format!("{}{sep}", y2024.path)).unwrap();
+    assert_eq!(
+        lib.hidden_folders().unwrap(),
+        std::slice::from_ref(&y2024.path)
+    );
+    assert_eq!(all(Filter::default()), 2);
+    assert_eq!(
+        all(Filter {
+            q: Some("sea".into()),
+            ..Default::default()
+        }),
+        0
+    );
+    assert_eq!(lib.stats().unwrap().items, 2);
+    assert_eq!(lib.places(0.5).unwrap().len(), 1);
+    assert_eq!(lib.duplicates().unwrap().len(), 0);
+    // A folder whose name only starts the same isn't hidden.
+    lib.hide_folder(&format!("{root}{sep}202")).unwrap();
+    assert_eq!(all(Filter::default()), 2);
+    lib.show_folder(&format!("{root}{sep}202")).unwrap();
+    // Still there when browsing, marked hidden, and its photos open from there.
+    let page = lib.browse_folders(Some(&root), false).unwrap();
+    assert!(page.folders[1].hidden && !page.folders[0].hidden);
+    let trip = lib.browse_folders(Some(&y2024.path), false).unwrap();
+    assert_eq!(
+        trip.folders[0].hidden_by.as_deref(),
+        Some(y2024.path.as_str())
+    );
+    assert_eq!(here(&trip.folders[0].path), 1);
+    // Backups and previews still see every item.
+    assert_eq!(
+        all(Filter {
+            hidden_folders: true,
+            ..Default::default()
+        }),
+        5
+    );
+
+    lib.show_folder(&y2024.path).unwrap();
+    assert_eq!(all(Filter::default()), 5);
+    assert!(lib.browse_folders(Some("/nowhere"), false).is_err());
+}

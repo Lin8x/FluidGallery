@@ -37,6 +37,12 @@ pub struct Filter {
     pub offset: Option<i64>,
     /// "taken" (newest first, the default), "oldest", "name", "size", "added".
     pub sort: Option<String>,
+    /// Only the photos and videos right in this folder (not in its subfolders). Browsing a
+    /// folder shows it even when it's hidden from the gallery.
+    pub folder: Option<String>,
+    /// Also items in folders hidden from the gallery (backups and previews need every item).
+    #[serde(skip)]
+    pub hidden_folders: bool,
     /// Only the decoy library (set by the server for a decoy unlock, never by a client).
     #[serde(skip)]
     pub decoy: bool,
@@ -78,6 +84,27 @@ pub struct Cleanup {
     pub large_video_bytes: i64,
 }
 
+#[cfg(windows)]
+macro_rules! sep {
+    () => {
+        "\\"
+    };
+}
+#[cfg(not(windows))]
+macro_rules! sep {
+    () => {
+        "/"
+    };
+}
+/// The path separator, as it's written in the catalog's paths.
+pub(crate) const SEP: &str = sep!();
+/// `i.path` is not in a folder hidden from the gallery, nor in any folder inside one.
+pub(crate) const NOT_IN_HIDDEN_FOLDER: &str = concat!(
+    "NOT EXISTS (SELECT 1 FROM hidden_folders hf WHERE substr(i.path,1,length(hf.path)+1)=hf.path||'",
+    sep!(),
+    "')"
+);
+
 pub(crate) const SCREENSHOT: &str = "(lower(name) LIKE 'screenshot%' OR lower(name) LIKE 'screen shot%' OR lower(name) LIKE 'scr\\_%' ESCAPE '\\' OR lower(path) LIKE '%/screenshots/%')";
 /// The decoy library: item ids saved by the server under the setting `lock_decoy_items`.
 pub(crate) const DECOY_IDS: &str = "(SELECT CAST(value AS INTEGER) FROM json_each(COALESCE((SELECT value FROM settings WHERE key='lock_decoy_items'),'[]')))";
@@ -91,6 +118,9 @@ impl Filter {
             View::Hidden => w.push("i.deleted IS NULL AND i.hidden=1".into()),
             v => {
                 w.push("i.deleted IS NULL AND i.hidden=0".into());
+                if self.folder.is_none() && !self.hidden_folders {
+                    w.push(NOT_IN_HIDDEN_FOLDER.into());
+                }
                 match v {
                     View::Favorites => w.push("i.fav=1".into()),
                     View::Videos => w.push("i.kind='video'".into()),
@@ -106,6 +136,14 @@ impl Filter {
         if let Some(a) = self.album {
             w.push("i.id IN (SELECT item FROM album_items WHERE album=?)".into());
             args.push(Value::Integer(a));
+        }
+        if let Some(dir) = &self.folder {
+            let prefix = format!("{}{SEP}", dir.trim_end_matches(SEP));
+            w.push("substr(i.path,1,length(?))=? AND instr(substr(i.path,length(?)+1),?)=0".into());
+            for _ in 0..3 {
+                args.push(Value::Text(prefix.clone()));
+            }
+            args.push(Value::Text(SEP.into()));
         }
         if let Some(p) = self.person {
             w.push("i.id IN (SELECT item FROM faces WHERE person=?)".into());
@@ -229,11 +267,11 @@ impl Library {
     pub fn places(&self, cell: f64) -> Result<Vec<Place>> {
         let cell = if cell > 0.0 { cell } else { 0.05 };
         let db = self.db();
-        let mut st = db.prepare(
-            "SELECT AVG(lat), AVG(lon), COUNT(*), MAX(id), MIN(taken), MAX(taken) FROM items
-             WHERE lat IS NOT NULL AND lon IS NOT NULL AND deleted IS NULL AND hidden=0
+        let mut st = db.prepare(&format!(
+            "SELECT AVG(lat), AVG(lon), COUNT(*), MAX(id), MIN(taken), MAX(taken) FROM items i
+             WHERE lat IS NOT NULL AND lon IS NOT NULL AND deleted IS NULL AND hidden=0 AND {NOT_IN_HIDDEN_FOLDER}
              GROUP BY CAST(lat/?1 AS INTEGER), CAST(lon/?1 AS INTEGER) ORDER BY COUNT(*) DESC",
-        )?;
+        ))?;
         let v = st
             .query_map([cell], |r| {
                 Ok(Place {
@@ -252,10 +290,10 @@ impl Library {
     /// Camera names ("Make Model") with counts, most used first.
     pub fn cameras(&self) -> Result<Vec<(String, i64)>> {
         let db = self.db();
-        let mut st = db.prepare(
-            "SELECT TRIM(COALESCE(make,'')||' '||COALESCE(model,'')) c, COUNT(*) FROM items
-             WHERE deleted IS NULL AND hidden=0 AND c<>'' GROUP BY c ORDER BY 2 DESC",
-        )?;
+        let mut st = db.prepare(&format!(
+            "SELECT TRIM(COALESCE(make,'')||' '||COALESCE(model,'')) c, COUNT(*) FROM items i
+             WHERE deleted IS NULL AND hidden=0 AND {NOT_IN_HIDDEN_FOLDER} AND c<>'' GROUP BY c ORDER BY 2 DESC",
+        ))?;
         let v = st
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
@@ -266,10 +304,10 @@ impl Library {
     pub fn duplicates(&self) -> Result<Vec<DupGroup>> {
         let hashes: Vec<String> = {
             let db = self.db();
-            let mut st = db.prepare(
-                "SELECT hash FROM items WHERE hash IS NOT NULL AND deleted IS NULL AND hidden=0
+            let mut st = db.prepare(&format!(
+                "SELECT hash FROM items i WHERE hash IS NOT NULL AND deleted IS NULL AND hidden=0 AND {NOT_IN_HIDDEN_FOLDER}
                  GROUP BY hash HAVING COUNT(*)>1 ORDER BY MAX(taken) DESC LIMIT 500",
-            )?;
+            ))?;
             let v = st
                 .query_map([], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
@@ -277,7 +315,7 @@ impl Library {
         };
         let db = self.db();
         let mut st = db.prepare(&format!(
-            "SELECT {ITEM_COLS} FROM items WHERE hash=? AND deleted IS NULL AND hidden=0 ORDER BY taken ASC, id ASC"
+            "SELECT {ITEM_COLS} FROM items i WHERE hash=? AND deleted IS NULL AND hidden=0 AND {NOT_IN_HIDDEN_FOLDER} ORDER BY taken ASC, id ASC"
         ))?;
         let mut out = Vec::new();
         for h in hashes {
@@ -291,18 +329,18 @@ impl Library {
 
     pub fn screenshots(&self) -> Result<Vec<Item>> {
         self.list_where(&format!(
-            "{SCREENSHOT} AND deleted IS NULL AND hidden=0 ORDER BY taken ASC"
+            "{SCREENSHOT} AND deleted IS NULL AND hidden=0 AND {NOT_IN_HIDDEN_FOLDER} ORDER BY taken ASC"
         ))
     }
 
     pub fn large_videos(&self) -> Result<Vec<Item>> {
-        self.list_where(&format!("kind='video' AND size>={LARGE_VIDEO_BYTES} AND deleted IS NULL AND hidden=0 ORDER BY size DESC"))
+        self.list_where(&format!("kind='video' AND size>={LARGE_VIDEO_BYTES} AND deleted IS NULL AND hidden=0 AND {NOT_IN_HIDDEN_FOLDER} ORDER BY size DESC"))
     }
 
     fn list_where(&self, w: &str) -> Result<Vec<Item>> {
         let db = self.db();
         let mut st = db.prepare(&format!(
-            "SELECT {ITEM_COLS} FROM items WHERE {w} LIMIT 5000"
+            "SELECT {ITEM_COLS} FROM items i WHERE {w} LIMIT 5000"
         ))?;
         let v = st
             .query_map([], Item::from_row)?
@@ -313,18 +351,18 @@ impl Library {
     pub fn cleanup_summary(&self) -> Result<Cleanup> {
         let db = self.db();
         let (d, db_) = db.query_row(
-            "SELECT COALESCE(SUM(c-1),0), COALESCE(SUM((c-1)*s),0) FROM
-               (SELECT COUNT(*) c, MAX(size) s FROM items WHERE hash IS NOT NULL AND deleted IS NULL AND hidden=0 GROUP BY hash HAVING c>1)",
+            &format!("SELECT COALESCE(SUM(c-1),0), COALESCE(SUM((c-1)*s),0) FROM
+               (SELECT COUNT(*) c, MAX(size) s FROM items i WHERE hash IS NOT NULL AND deleted IS NULL AND hidden=0 AND {NOT_IN_HIDDEN_FOLDER} GROUP BY hash HAVING c>1)"),
             [],
             |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
         )?;
         let (s, sb) = db.query_row(
-            &format!("SELECT COUNT(*), COALESCE(SUM(size),0) FROM items WHERE {SCREENSHOT} AND deleted IS NULL AND hidden=0"),
+            &format!("SELECT COUNT(*), COALESCE(SUM(size),0) FROM items i WHERE {SCREENSHOT} AND deleted IS NULL AND hidden=0 AND {NOT_IN_HIDDEN_FOLDER}"),
             [],
             |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
         )?;
         let (v, vb) = db.query_row(
-            "SELECT COUNT(*), COALESCE(SUM(size),0) FROM items WHERE kind='video' AND size>=? AND deleted IS NULL AND hidden=0",
+            &format!("SELECT COUNT(*), COALESCE(SUM(size),0) FROM items i WHERE kind='video' AND size>=? AND deleted IS NULL AND hidden=0 AND {NOT_IN_HIDDEN_FOLDER}"),
             [LARGE_VIDEO_BYTES],
             |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
         )?;
