@@ -30,6 +30,10 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 base64 = "0.23"
 
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# Watching the library folders, so new photos show up at once (Android uses its media index).
+notify = { version = "9", default-features = false }
+
 [target.'cfg(all(unix, not(target_os = "android")))'.dependencies]
 # Updating the Linux server download in place.
 flate2 = "1"

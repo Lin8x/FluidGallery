@@ -90,6 +90,8 @@ pub fn router(st: App) -> Router {
         .route("/api/folders/detect", get(detect_folders))
         .route("/api/folders/report", get(folder_report))
         .route("/api/scan", post(scan))
+        .route("/api/scan/paths", post(scan_paths))
+        .route("/api/changes", get(changes))
         .route(
             "/api/settings",
             get(settings).put(put_settings).delete(reset_settings),
@@ -1024,7 +1026,12 @@ pub fn start_scan(st: &App) -> bool {
                 .lib
                 .scan_all(&move |r| *st2.last_scan.lock().unwrap() = Some(r.clone()));
             match rep {
-                Ok(r) => *st.last_scan.lock().unwrap() = Some(r),
+                Ok(r) => {
+                    if r.added + r.updated + r.moved + r.missing > 0 {
+                        changed(&st);
+                    }
+                    *st.last_scan.lock().unwrap() = Some(r)
+                }
                 Err(e) => eprintln!("scan failed: {e}"),
             }
             #[cfg(feature = "ai")]
@@ -1042,6 +1049,100 @@ pub fn start_scan(st: &App) -> bool {
         }
     });
     true
+}
+
+#[derive(Deserialize)]
+struct PathsBody {
+    paths: Vec<String>,
+    /// Something may have been deleted: check every item's file is still there.
+    #[serde(default)]
+    removed: bool,
+}
+
+/// Brings just these paths up to date: what Android's media index says changed (see
+/// MainActivity.kt). Only paths inside library folders are looked at.
+async fn scan_paths(State(st): State<App>, Json(b): Json<PathsBody>) -> R<Json<Value>> {
+    if b.paths.len() > 10_000 {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "too many paths".into()));
+    }
+    let paths: Vec<std::path::PathBuf> = b.paths.iter().map(std::path::PathBuf::from).collect();
+    let st2 = st.clone();
+    let rep = tokio::task::spawn_blocking(move || apply_changes(&st2, &paths, b.removed))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!(rep)))
+}
+
+#[derive(Deserialize)]
+struct ChangesQ {
+    since: Option<u64>,
+}
+
+/// Answers with the library's change number: at once when it differs from `since`, otherwise
+/// when it next changes, or after 25 seconds. Open pages ask in a loop and update when it
+/// moves, so new photos appear without a reload.
+async fn changes(State(st): State<App>, Query(q): Query<ChangesQ>) -> Json<Value> {
+    let mut rx = st.changes.subscribe();
+    let now = *rx.borrow_and_update();
+    let mut closing = st.closing.subscribe();
+    if q.since == Some(now) && !*closing.borrow_and_update() {
+        tokio::select! {
+            _ = rx.changed() => {}
+            _ = closing.changed() => {}
+            _ = tokio::time::sleep(std::time::Duration::from_secs(25)) => {}
+        }
+    }
+    let gen = *rx.borrow();
+    Json(json!({ "gen": gen }))
+}
+
+/// Tells open pages the library changed.
+pub fn changed(st: &App) {
+    st.changes.send_modify(|g| *g += 1);
+}
+
+/// Brings these files and folders up to date (see `Library::index_paths`), makes the grid
+/// previews of the first new ones so they don't show up blank, and tells open pages. With
+/// `removed`, also marks missing any item whose file is gone. Runs on a blocking thread.
+pub fn apply_changes(st: &App, paths: &[std::path::PathBuf], removed: bool) -> fg_core::ScanReport {
+    let (mut rep, ids) = match st.lib.index_paths(paths) {
+        Ok(r) => r,
+        Err(e) => (
+            fg_core::ScanReport {
+                errors: vec![e.to_string()],
+                ..Default::default()
+            },
+            Vec::new(),
+        ),
+    };
+    if removed {
+        match st.lib.check_missing() {
+            Ok(n) => rep.missing += n,
+            Err(e) => rep.errors.push(e.to_string()),
+        }
+    }
+    let items: Vec<fg_core::Item> = ids
+        .iter()
+        .take(24)
+        .filter_map(|id| st.lib.item(*id).ok())
+        .filter(|it| !fg_core::thumb::needs_client(it))
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..items.len().min(4) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::SeqCst);
+                let Some(it) = items.get(i) else { break };
+                let _ = fg_core::thumb::get(&st.lib, it, fg_core::thumb::SMALL);
+            });
+        }
+    });
+    if rep.added + rep.updated + rep.moved + rep.missing > 0 {
+        changed(st);
+        #[cfg(feature = "ai")]
+        st.ai.wake.notify_one();
+    }
+    rep
 }
 
 /// Makes the missing grid previews (and large ones when "Keep larger saved previews" is on)
