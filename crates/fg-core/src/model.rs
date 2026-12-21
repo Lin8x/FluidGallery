@@ -1,4 +1,5 @@
 use crate::db::now;
+use crate::query::NOT_IN_HIDDEN_FOLDER;
 use crate::{Error, Library, Result};
 use rusqlite::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -204,9 +205,9 @@ impl Library {
     pub fn albums(&self) -> Result<Vec<Album>> {
         let db = self.db();
         let mut st = db.prepare(
-            "SELECT a.id,a.name,COALESCE(a.cover,(SELECT ai.item FROM album_items ai JOIN items i ON i.id=ai.item WHERE ai.album=a.id AND i.deleted IS NULL AND i.hidden=0 ORDER BY i.taken DESC LIMIT 1)),
-                    (SELECT COUNT(*) FROM album_items ai JOIN items i ON i.id=ai.item WHERE ai.album=a.id AND i.deleted IS NULL AND i.hidden=0),a.created
-             FROM albums a ORDER BY a.name COLLATE NOCASE",
+            &format!("SELECT a.id,a.name,COALESCE(a.cover,(SELECT ai.item FROM album_items ai JOIN items i ON i.id=ai.item WHERE ai.album=a.id AND i.deleted IS NULL AND i.hidden=0 AND {NOT_IN_HIDDEN_FOLDER} ORDER BY i.taken DESC LIMIT 1)),
+                    (SELECT COUNT(*) FROM album_items ai JOIN items i ON i.id=ai.item WHERE ai.album=a.id AND i.deleted IS NULL AND i.hidden=0 AND {NOT_IN_HIDDEN_FOLDER}),a.created
+             FROM albums a ORDER BY a.name COLLATE NOCASE"),
         )?;
         let v = st
             .query_map([], |r| {
@@ -406,17 +407,17 @@ impl Library {
     pub fn stats(&self) -> Result<Stats> {
         let db = self.db();
         Ok(db.query_row(
-            "SELECT
-               COUNT(*) FILTER (WHERE deleted IS NULL AND hidden=0),
-               COUNT(*) FILTER (WHERE deleted IS NULL AND hidden=0 AND kind IN ('photo','gif','live')),
-               COUNT(*) FILTER (WHERE deleted IS NULL AND hidden=0 AND kind='video'),
+            &format!("SELECT
+               COUNT(*) FILTER (WHERE deleted IS NULL AND hidden=0 AND {V}),
+               COUNT(*) FILTER (WHERE deleted IS NULL AND hidden=0 AND {V} AND kind IN ('photo','gif','live')),
+               COUNT(*) FILTER (WHERE deleted IS NULL AND hidden=0 AND {V} AND kind='video'),
                COALESCE(SUM(size) FILTER (WHERE missing=0),0),
                COUNT(*) FILTER (WHERE deleted IS NULL AND hidden=1),
                COUNT(*) FILTER (WHERE deleted IS NOT NULL),
-               COUNT(*) FILTER (WHERE deleted IS NULL AND hidden=0 AND fav=1),
+               COUNT(*) FILTER (WHERE deleted IS NULL AND hidden=0 AND {V} AND fav=1),
                (SELECT COUNT(*) FROM albums),
                COUNT(*) FILTER (WHERE missing=1)
-             FROM items",
+             FROM items i", V = NOT_IN_HIDDEN_FOLDER),
             [],
             |r| {
                 Ok(Stats {

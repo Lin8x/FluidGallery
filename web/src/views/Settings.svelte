@@ -35,6 +35,7 @@
   const lookName = $derived(s.look === 'custom' ? 'Custom' : (LOOKS.find((l) => l[0] === (s.look || 'fluid')) || LOOKS[0])[1]);
   const themeName = $derived({ system: 'matches system', light: 'light', dark: 'dark' }[s.theme || 'system']);
   let folders = $state([]);
+  let hiddenFolders = $state([]);
   let setPin = $state(false);
   let policy = $state({ free: 3, base: 30, mult: 2, max: 3600 });
   const s = $derived(app.settings);
@@ -43,8 +44,18 @@
   $effect(() => {
     void app.rev;
     api.folders().then((f) => (folders = f)).catch(errToast);
+    api.hiddenFolders().then((f) => (hiddenFolders = f)).catch(() => {});
     api.lock().then((l) => (policy = l.policy)).catch(() => {});
   });
+
+  async function showFolder(p) {
+    try {
+      await api.showFolder(p);
+      toast('That folder shows in your library again');
+      loadStatus();
+      refresh();
+    } catch (e) { errToast(e); }
+  }
 
   async function scan() {
     try {
@@ -254,6 +265,17 @@
           <select class="inp sel" value={s.preview_size || 'small'} onchange={(e) => setSetting('preview_size', e.target.value)}>
             <option value="small">Small (grid only)</option><option value="large">Large (full screen)</option>
           </select></label>
+      </div>
+    </section>
+
+    <section>
+      <h3>Hidden folders</h3>
+      <div class="rows">
+        {#each hiddenFolders as f}
+          <div class="row"><Icon name="eyeoff" /><span class="grow path"><a href={`#/folders?path=${encodeURIComponent(f)}`}>{f}</a></span><button class="btn sm ghost" onclick={() => showFolder(f)}>Show</button></div>
+        {/each}
+        <div class="row"><small class="muted grow">{hiddenFolders.length ? 'These folders, and every folder inside them, stay out of your library, search, albums and places. Nothing on disk changes.' : 'No hidden folders. To keep a folder, and every folder inside it, out of your library, open it in Folders and choose Hide from library.'}</small>
+          <a class="btn sm ghost" style="text-decoration:none" href="#/folders"><Icon name="folder" size={16} />Open Folders</a></div>
       </div>
     </section>
 

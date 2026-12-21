@@ -11,6 +11,7 @@
 #[cfg(feature = "infer")]
 pub mod infer;
 
+use crate::query::NOT_IN_HIDDEN_FOLDER;
 use crate::{thumb, Error, Library, Result};
 use image::{imageops, DynamicImage};
 use rusqlite::{params, OptionalExtension};
@@ -282,12 +283,13 @@ impl Library {
         let mut st = db.prepare(&format!(
             "SELECT p.id, p.name,
                (SELECT f2.id FROM faces f2 JOIN items i2 ON i2.id=f2.item
-                 WHERE f2.person=p.id AND i2.hidden=0 AND i2.deleted IS NULL
+                 WHERE f2.person=p.id AND i2.hidden=0 AND i2.deleted IS NULL AND {hf2}
                  ORDER BY f2.id=p.cover DESC, f2.w*f2.h DESC LIMIT 1),
                COUNT(DISTINCT f.item) n, p.hidden FROM people p
              JOIN faces f ON f.person=p.id JOIN items i ON i.id=f.item
-             WHERE {VISIBLE} AND {cond} GROUP BY p.id
-             ORDER BY p.name IS NULL, n DESC, p.id"
+             WHERE {VISIBLE} AND {NOT_IN_HIDDEN_FOLDER} AND {cond} GROUP BY p.id
+             ORDER BY p.name IS NULL, n DESC, p.id",
+            hf2 = NOT_IN_HIDDEN_FOLDER.replace("i.path", "i2.path")
         ))?;
         let rows = st.query_map([], |r| {
             Ok(Person {
@@ -313,7 +315,7 @@ impl Library {
         let db = self.db();
         let mut st = db.prepare(&format!(
             "SELECT DISTINCT i.id FROM faces f JOIN items i ON i.id=f.item
-             WHERE f.person=? AND {VISIBLE} ORDER BY i.taken DESC, i.id DESC"
+             WHERE f.person=? AND {VISIBLE} AND {NOT_IN_HIDDEN_FOLDER} ORDER BY i.taken DESC, i.id DESC"
         ))?;
         let rows = st.query_map([id], |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

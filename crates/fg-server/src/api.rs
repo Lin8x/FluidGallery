@@ -88,6 +88,11 @@ pub fn router(st: App) -> Router {
             get(folders).post(add_folder).delete(remove_folder),
         )
         .route("/api/folders/detect", get(detect_folders))
+        .route("/api/folders/browse", get(browse_folders))
+        .route(
+            "/api/folders/hidden",
+            get(hidden_folders).post(hide_folder).delete(show_folder),
+        )
         .route("/api/folders/report", get(folder_report))
         .route("/api/scan", post(scan))
         .route("/api/scan/paths", post(scan_paths))
@@ -354,6 +359,7 @@ struct ListQ {
     limit: Option<i64>,
     offset: Option<i64>,
     sort: Option<String>,
+    folder: Option<String>,
     scale: Option<String>,
     cell: Option<f64>,
 }
@@ -382,6 +388,8 @@ impl ListQ {
             limit: self.limit,
             offset: self.offset,
             sort: self.sort.clone(),
+            folder: self.folder.clone(),
+            hidden_folders: false,
             decoy: false,
         })
     }
@@ -903,6 +911,39 @@ struct FolderBody {
 
 async fn folders(State(st): State<App>) -> R<Json<Value>> {
     Ok(Json(json!(blocking(&st, |l| l.folders()).await?)))
+}
+
+#[derive(Deserialize)]
+struct BrowseQ {
+    path: Option<String>,
+}
+
+/// The folders right inside a folder (or the library's folders), for Folders.
+async fn browse_folders(
+    State(st): State<App>,
+    h: HeaderMap,
+    Query(q): Query<BrowseQ>,
+) -> R<Json<Value>> {
+    let decoy = crate::applock::access(&st, &h) == crate::applock::Access::Decoy;
+    let path = q.path.filter(|p| !p.trim().is_empty());
+    Ok(Json(json!(
+        blocking(&st, move |l| l.browse_folders(path.as_deref(), decoy)).await?
+    )))
+}
+
+async fn hidden_folders(State(st): State<App>) -> R<Json<Value>> {
+    Ok(Json(json!(blocking(&st, |l| l.hidden_folders()).await?)))
+}
+
+/// Keeps a folder and every folder inside it out of the gallery.
+async fn hide_folder(State(st): State<App>, Json(b): Json<FolderBody>) -> R<Json<Value>> {
+    blocking(&st, move |l| l.hide_folder(&b.path)).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn show_folder(State(st): State<App>, Json(b): Json<FolderBody>) -> R<Json<Value>> {
+    blocking(&st, move |l| l.show_folder(&b.path)).await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 async fn add_folder(State(st): State<App>, Json(b): Json<FolderBody>) -> R<Json<Value>> {

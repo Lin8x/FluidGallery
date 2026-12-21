@@ -74,6 +74,11 @@ export const api = {
 
   folders: () => req('GET', '/api/folders'),
   detectFolders: () => req('GET', '/api/folders/detect'),
+  /** The folders right inside `path` (the library's folders without it), for Folders. */
+  browseFolders: (path) => req('GET', '/api/folders/browse' + qs({ path })),
+  hiddenFolders: () => req('GET', '/api/folders/hidden'),
+  hideFolder: (path) => req('POST', '/api/folders/hidden', { path }),
+  showFolder: (path) => req('DELETE', '/api/folders/hidden', { path }),
   folderReport: () => req('GET', '/api/folders/report'),
   addFolder: (path) => req('POST', '/api/folders', { path }),
   removeFolder: (path) => req('DELETE', '/api/folders', { path }),

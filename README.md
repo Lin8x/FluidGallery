@@ -13,6 +13,8 @@ clickable mockup in [`mockups/gallery/`](mockups/gallery/).
 - **Library** from your own folders, grouped by years, months or days, with range select
   (Shift-click), pinch or Ctrl+scroll to resize the grid, and search by file name, camera,
   lens or folder. New photos show up within a second of landing in a library folder.
+- **Folders** to browse folders and the folders inside them, and to hide a folder, with
+  everything inside it, from the rest of the gallery without touching the files.
 - **Viewer** with zoom, swipe, full details and every metadata field, and a video player
   with frame-by-frame stepping and playback speed.
 - **Albums**: create, rename, combine, separate by month, year, type, camera or folder, add to and

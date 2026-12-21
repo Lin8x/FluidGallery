@@ -11,6 +11,7 @@ pub mod ai;
 pub mod backup;
 mod db;
 pub mod edit;
+pub mod folders;
 pub mod meta;
 mod model;
 pub mod privacy;
@@ -26,6 +27,7 @@ pub mod thumb;
 pub mod video;
 
 pub use db::now;
+pub use folders::{FolderEntry, FolderPage};
 pub use model::*;
 pub use query::{Filter, View};
 pub use scan::{content_hash, ScanReport};

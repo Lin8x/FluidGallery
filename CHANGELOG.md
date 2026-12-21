@@ -4,6 +4,12 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
 
 ## [Unreleased]
 
+- **Folders**: browse your library as it's kept on disk. Each folder shows the folders inside
+  it, with how many photos and videos each holds, then the photos and videos right in it.
+- **Hide a folder** from your library, and every folder inside it goes with it: its photos
+  and videos leave Library, search, albums, places, people, clean up, memories and the counts.
+  Nothing on disk changes, they're still backed up, and the folder still opens from Folders.
+  Hidden folders are listed in Settings › Library and folders, where they can be shown again.
 - **The photo editor works more like a story editor, with more of a design app's tools.**
 - **Crop stays in the edit:** the frame sits in the middle and the photo zooms in to it when you
   let go of a corner, instead of switching to the result. Drag the photo behind the frame, pinch

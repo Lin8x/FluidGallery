@@ -115,6 +115,15 @@ img.face.sm{width:36px;height:36px;border-radius:50%;object-fit:cover}
 .dupcell{display:grid;gap:4px}.dupcell small{color:var(--ink2);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .page-head{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
 .page-head h2{margin:0;font-size:20px}
+.fold-title{display:grid;min-width:0;gap:2px}.card.fold b svg{margin-right:4px;vertical-align:-2px}.fold-title .path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card.fold{display:block}.fold-open{display:grid;gap:8px;text-align:left;width:100%;color:inherit}
+.card.fold.hid img,.card.fold.hid .ph{opacity:.45;filter:grayscale(.6)}
+.fold-act{position:absolute;right:8px;top:8px;background:rgba(0,0,0,.45);color:#fff;opacity:0;transition:opacity .15s}
+.card.fold:hover .fold-act,.card.fold:focus-within .fold-act,.card.fold.hid .fold-act{opacity:1}
+@media (hover:none){.fold-act{opacity:1}}
+.fold-note{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;margin-bottom:14px;border-radius:var(--r);background:var(--bg2);color:var(--ink2);font-size:14px}
+.fold-note span{flex:1;min-width:200px}
+.fold-sub{font-size:15px;margin:22px 0 10px}
 .empty{display:grid;justify-items:center;text-align:center;gap:6px;padding:70px 20px;color:var(--ink2)}
 .empty h3{margin:6px 0 0;color:var(--ink);font-size:18px}.empty p{margin:0 0 10px;max-width:46ch}
 .map{width:100%;height:auto;max-height:46vh;background:var(--bg2);border-radius:var(--r);margin-bottom:16px;display:block}
