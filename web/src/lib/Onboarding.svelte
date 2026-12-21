@@ -132,19 +132,18 @@
   @keyframes obLogo { from { opacity: 0; transform: scale(0.3) rotate(-20deg); } }
   @keyframes obPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--acc) 40%, transparent); } 70%, 100% { box-shadow: 0 0 0 26px transparent; } }
   @keyframes obStep { from { opacity: 0.4; transform: translateX(16px); } }
-  @container (max-width: 760px) {
-    .onb { padding-inline: 16px; }
-    .ob-body { display: flex; flex-direction: column; gap: 14px; align-items: stretch; flex: 1 0 auto; }
-    .obv { height: min(260px, 36vh); flex: none; }
-    .ob-grid { width: min(260px, 36vh, 100%); }
-    .ob-text { text-align: center; }
-    .ob-text h1 { font-size: 26px; }
-    .ob-text p { font-size: 15px; margin: 0 auto 16px; max-width: 340px; }
-    .ob-ctl { margin: 0 auto; }
-    .ob-ctl .swatches { justify-content: center; }
-    .ob-foot { display: grid; grid-template-columns: 1fr; justify-items: center; gap: 12px; }
-    .ob-foot > .btn.pri { order: -1; width: 100%; max-width: 360px; justify-content: center; height: 48px; }
-    .ob-foot > .btn.ghost { order: 2; }
-  }
+  /* Phone layout (see lib/layout.svelte.js for where it starts). */
+  :global(:root[data-w='compact']) .onb { padding-inline: 16px; }
+  :global(:root[data-w='compact']) .ob-body { display: flex; flex-direction: column; gap: 14px; align-items: stretch; flex: 1 0 auto; }
+  :global(:root[data-w='compact']) .obv { height: min(260px, 36vh); flex: none; }
+  :global(:root[data-w='compact']) .ob-grid { width: min(260px, 36vh, 100%); }
+  :global(:root[data-w='compact']) .ob-text { text-align: center; }
+  :global(:root[data-w='compact']) .ob-text h1 { font-size: 26px; }
+  :global(:root[data-w='compact']) .ob-text p { font-size: 15px; margin: 0 auto 16px; max-width: 340px; }
+  :global(:root[data-w='compact']) .ob-ctl { margin: 0 auto; }
+  :global(:root[data-w='compact']) .ob-ctl .swatches { justify-content: center; }
+  :global(:root[data-w='compact']) .ob-foot { display: grid; grid-template-columns: 1fr; justify-items: center; gap: 12px; }
+  :global(:root[data-w='compact']) .ob-foot > .btn.pri { order: -1; width: 100%; max-width: 360px; justify-content: center; height: 48px; }
+  :global(:root[data-w='compact']) .ob-foot > .btn.ghost { order: 2; }
   @media (prefers-reduced-motion: reduce) { .onb, .onb * { animation: none !important; transition: none !important; } }
 </style>

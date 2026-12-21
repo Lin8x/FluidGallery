@@ -22,6 +22,7 @@
   import About from './views/About.svelte';
   import Explore from './views/Explore.svelte';
   import { androidLeave, androidSaveBack, androidTakeOpened } from './lib/desktop.js';
+  import { layout } from './lib/layout.svelte.js';
 
   let ready = $state(false);
   // Finishing or skipping the tour is kept in the library's settings: the desktop and Android
@@ -285,6 +286,29 @@
     document.addEventListener('visibilitychange', vis);
     return () => document.removeEventListener('visibilitychange', vis);
   });
+  // The drawer belongs to the phone layout; when the window grows into the rail or the sidebar,
+  // every item is on screen already.
+  $effect(() => {
+    if (layout.nav !== 'tabs') drawer = false;
+  });
+  // Short windows: the top bar slides away while scrolling down through photos and comes back
+  // on the way up, so the content keeps most of the height. Tall windows keep it in place.
+  let tuck = $state(false);
+  let topH = $state(52);
+  let lastTop = 0;
+  function onScroll(e) {
+    const y = e.currentTarget.scrollTop;
+    if (layout.hc === 'tall' || y < 40) tuck = false;
+    else if (y > lastTop + 6) tuck = true;
+    else if (y < lastTop - 6) tuck = false;
+    lastTop = y;
+  }
+  $effect(() => {
+    if (layout.hc === 'tall') tuck = false;
+  });
+  // Pages that are mostly text stay at a readable width on very wide windows; the photo grids
+  // use the room for more columns instead.
+  const DOC = new Set(['settings', 'backups', 'devices', 'about', 'cleanup']);
   function navTo(k) {
     drawer = false;
     go(k);
@@ -351,28 +375,28 @@
     <button class="btn pri" type="submit">Sign in</button>
   </form>
 {:else}
-  <div class="shell">
+  <div class="shell" class:tuck style:--toph="{topH}px">
     <nav class="side" class:open={drawer} aria-label="Main">
-      <div class="brand"><img src="/icon.svg" alt="" width="32" height="32" /> FluidGallery</div>
+      <div class="brand"><img src="/icon.svg" alt="" width="32" height="32" /> <span>FluidGallery</span></div>
       <div class="nav">
         {#each NAV as n}
           {#if typeof n === 'string'}<h4>{n}</h4>
           {:else if shown(n[0])}
-            <a href="#/{n[0]}" class:on={r.name === n[0]} onclick={() => (drawer = false)}><Icon name={n[2]} /><span>{n[1]}</span>{#if counts[n[0]]}<span class="n">{counts[n[0]].toLocaleString()}</span>{/if}</a>
+            <a href="#/{n[0]}" class:on={r.name === n[0]} onclick={() => (drawer = false)} title={layout.nav === 'rail' ? n[1] : undefined}><Icon name={n[2]} /><span>{n[1]}</span>{#if counts[n[0]]}<span class="n">{counts[n[0]].toLocaleString()}</span>{/if}</a>
           {/if}
         {/each}
       </div>
       {#if app.status?.scanning}
-        <div class="scan-pill"><span class="spin sm"></span> Checking folders{app.status.lastScan ? ` · ${plural(app.status.lastScan.seen, 'file')}` : '…'}</div>
+        <div class="scan-pill" title="Checking folders"><span class="spin sm"></span> <span>Checking folders</span><span class="rail-hide">{app.status.lastScan ? ` · ${plural(app.status.lastScan.seen, 'file')}` : '…'}</span></div>
       {/if}
-      <button class="offline-pill" class:on={isOffline()} onclick={() => setOffline(!isOffline())} aria-pressed={isOffline()}><Icon name="plane" /><span><b>{isOffline() ? 'Offline mode is on' : 'Offline mode'}</b><br /><small class="muted">{isOffline() ? 'No network at all' : 'Kill switch: block all network'}</small></span><i class="sw-dot" class:on={isOffline()}></i></button>
+      <button class="offline-pill" class:on={isOffline()} title={isOffline() ? 'Offline mode is on' : 'Offline mode'} onclick={() => setOffline(!isOffline())} aria-pressed={isOffline()}><Icon name="plane" /><span><b>{isOffline() ? 'Offline mode is on' : 'Offline mode'}</b><br /><small class="muted">{isOffline() ? 'No network at all' : 'Kill switch: block all network'}</small></span><i class="sw-dot" class:on={isOffline()}></i></button>
       {#if canLock}
-        <button class="offline-pill" onclick={lockNow}><Icon name="lock" /><span><b>Lock now</b><br /><small class="muted">{app.status?.appLock ? 'Ctrl+L' : 'Locks Hidden again'}</small></span></button>
+        <button class="offline-pill" onclick={lockNow} title="Lock now"><Icon name="lock" /><span><b>Lock now</b><br /><small class="muted">{app.status?.appLock ? 'Ctrl+L' : 'Locks Hidden again'}</small></span></button>
       {/if}
     </nav>
     {#if drawer}<button class="drawer-scrim" aria-label="Close menu" onclick={() => (drawer = false)}></button>{/if}
 
-    <header class="top">
+    <header class="top" bind:clientHeight={topH}>
       <button class="ib menu" onclick={() => (drawer = !drawer)} aria-label="Menu"><Icon name="menu" /></button>
       <h1>{r.name === 'search' && r.params.q ? `“${r.params.q}”` : TITLES[r.name] || 'Library'}</h1>
       {#if sub}<span class="sub">{sub}</span>{/if}
@@ -387,8 +411,8 @@
       {/if}
     </header>
 
-    <main>
-      <div class="pad">
+    <main onscroll={onScroll}>
+      <div class="pad" class:doc={DOC.has(r.name)}>
         {#if isOffline()}
           <div class="offbanner" role="status"><Icon name="plane" /><span><b>Offline mode is on.</b> FluidGallery won’t touch the network: no backups to other places, sync, sharing links or update checks.</span><button class="btn sm" onclick={() => setOffline(false)}>Turn off</button></div>
         {/if}

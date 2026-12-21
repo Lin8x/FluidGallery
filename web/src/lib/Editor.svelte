@@ -755,6 +755,7 @@
 
   /** Picks up the object under the pointer (topmost first) and moves it, snapping to the middle. */
   function objectDown(e, p) {
+    if (pinch) return; // a second finger joins the pinch, it isn't a tap of its own
     const px = p[0] * view.width, py = p[1] * view.height;
     const slop = 6 / f;
     // The selected object first, so a small one under a big one can still be dragged.

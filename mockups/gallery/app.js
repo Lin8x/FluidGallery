@@ -2326,3 +2326,30 @@ $('#tvRemote').onclick=e=>{const b=e.target.closest('[data-rk]');if(!b)return;co
   if(!tvKey(k)&&k.startsWith('Arrow')){const ev=new KeyboardEvent('keydown',{key:k,bubbles:true});document.dispatchEvent(ev)}};
 $('#mkPlat').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(S.tv&&b.dataset.v!=='android'){S.tv=false;document.body.classList.remove('tv');$('#tvRemote').hidden=true;if(S.view==='home')S.view='library';shell()}setTimeout(tvViewBtns)});
 tvViewBtns();
+/* ================= v11: layout follows the window, every shape ================= */
+/* The rule is a copy of web/src/lib/breakpoints.js (the real app's single source); keep in step. */
+const BP={medium:600,expanded:1000,wide:1600,tallMaxWidth:840,tallRatio:1.5,short:540,tiny:360};
+function classify(w,h){const hc=h<BP.tiny?'tiny':h<BP.short?'short':'tall';const narrowTall=w<BP.tallMaxWidth&&h/w>=BP.tallRatio;
+  const wc=w<BP.medium||narrowTall?'compact':w<BP.expanded?'medium':w<BP.wide?'expanded':'wide';const land=w>h*1.2;
+  const nav=wc==='compact'&&!(hc!=='tall'&&land)?'tabs':wc==='compact'||wc==='medium'?'rail':'sidebar';
+  const navw=nav==='tabs'?0:nav==='rail'?84:wc==='wide'?264:240;
+  const shape=hc==='tiny'?'very-short':hc==='short'&&land?'short-wide':wc==='compact'?'narrow-tall':wc==='medium'?'medium':wc==='wide'?'very-wide':'wide';
+  return{wc,hc,nav,navw,shape}}
+const SIZES=[['fit','Fit window',0,0],['narrow-tall','Narrow tall',390,844],['medium','Medium',820,1180],['wide','Wide',1440,900],['very-wide','Very wide',2560,1080],['short-wide','Short wide',844,390],["very-short","Very short",1280,340]];
+S.size='fit';
+function sizeFit(){const a=$('#app');if(S.size==='fit'||S.tv){a.style.removeProperty('--fk');return}
+  const st=$('#stage'),z=SIZES.find(x=>x[0]===S.size);const k=Math.min(1,(st.clientWidth-24)/z[2],(st.clientHeight-24)/z[3]);a.style.setProperty('--fk',k.toFixed(3))}
+function setSize(v){S.size=v;const a=$('#app'),z=SIZES.find(x=>x[0]===v);
+  if(v==='fit'){document.body.classList.remove('sized');a.style.width='';a.style.height=''}
+  else{if(S.tv||S.phone)setForm('desktop'),tvViewBtns();document.body.classList.add('sized');a.style.width=z[2]+'px';a.style.height=z[3]+'px'}
+  sizeFit();layoutNow()}
+function sizeBtns(){mkBtns('#mkSize',SIZES.map(z=>[z[0],z[1]]),S.size,setSize);$('#mkSize').insertAdjacentHTML('beforeend',`<span class="mk-dim" id="mkDim"></span>`)}
+let lastNav='';
+function layoutNow(){const a=$('#app');const w=a.offsetWidth,h=a.offsetHeight;if(!w||!h)return;const L=classify(w,h);const d=a.dataset;
+  d.w=L.wc;d.h=L.hc;d.nav=S.tv?'tv':L.nav;d.shape=L.shape;a.style.setProperty('--navw',(L.nav==='tabs'?240:L.navw)+'px');
+  const dim=$('#mkDim');if(dim)dim.textContent=`${w}×${h} · ${L.shape.replace('-',' ')}`;
+  if(L.nav!==lastNav){lastNav=L.nav;if(L.nav!=='tabs')$('#side')?.classList.remove('open')}}
+new ResizeObserver(layoutNow).observe($('#app'));
+addEventListener('resize',sizeFit);
+sizeBtns();layoutNow();
+$('#mkView').addEventListener('click',()=>{if(S.size!=='fit'){S.size='fit';document.body.classList.remove('sized');$('#app').style.width='';$('#app').style.height='';sizeBtns()}setTimeout(layoutNow,30)});
