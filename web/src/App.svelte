@@ -81,6 +81,38 @@
     return () => clearInterval(t);
   });
 
+  // New photos appear as soon as the library has them, like a phone's gallery: the server
+  // watches the folders (Android: its media index) and answers this as soon as anything
+  // changed. A hidden page updates when it's shown again.
+  let stale = false;
+  function libraryChanged() {
+    if (document.hidden) { stale = true; return; }
+    stale = false;
+    refresh();
+    androidMakePreviews();
+  }
+  const live = $derived(ready && !!app.status?.signedIn && !app.status?.appLocked);
+  $effect(() => {
+    if (!live) return;
+    const stop = new AbortController();
+    (async () => {
+      let gen = null;
+      while (!stop.signal.aborted) {
+        try {
+          const r = await api.changes(gen, stop.signal);
+          if (gen !== null && r.gen !== gen) libraryChanged();
+          gen = r.gen;
+        } catch {
+          if (stop.signal.aborted) return;
+          await new Promise((ok) => setTimeout(ok, 5000));
+        }
+      }
+    })();
+    const shown = () => { if (!document.hidden && stale) libraryChanged(); };
+    document.addEventListener('visibilitychange', shown);
+    return () => { stop.abort(); document.removeEventListener('visibilitychange', shown); };
+  });
+
   async function login(e) {
     e.preventDefault();
     try {

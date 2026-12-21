@@ -83,6 +83,14 @@ export const api = {
   addFolder: (path) => req('POST', '/api/folders', { path }),
   removeFolder: (path) => req('DELETE', '/api/folders', { path }),
   scan: () => req('POST', '/api/scan'),
+  scanPaths: (paths, removed = false) => req('POST', '/api/scan/paths', { paths, removed }),
+  /** The library's change number; waits up to 25 s for it to move from `since`. Plain fetch:
+   * this runs all the time, and a refusal shouldn't show the sign-in or lock screen. */
+  changes: async (since, signal) => {
+    const r = await fetch('/api/changes' + (since == null ? '' : `?since=${since}`), { credentials: 'same-origin', signal });
+    if (!r.ok) throw new ApiError(r.status, r.statusText);
+    return r.json();
+  },
 
   settings: () => req('GET', '/api/settings'),
   resetSettings: () => req('DELETE', '/api/settings'),

@@ -3,9 +3,11 @@ package io.github.lin8x.fluidgallery
 
 import android.Manifest
 import android.content.ClipData
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -18,6 +20,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.provider.DocumentsContract
 import android.provider.MediaStore
@@ -66,6 +70,122 @@ class MainActivity : TauriActivity() {
     // Not when Android recreates the app: that photo was already opened.
     if (savedInstanceState == null) openFromOtherApp(intent)
     onBackPressedDispatcher.addCallback(this, backCallback)
+    watchMedia()
+  }
+
+  override fun onDestroy() {
+    try { contentResolver.unregisterContentObserver(mediaObserver) } catch (e: Exception) {}
+    mainHandler.removeCallbacks(checkSoon)
+    super.onDestroy()
+  }
+
+  // New photos and videos show up at once, as in Aves and other gallery apps: Android's media
+  // index says when something changed (a ContentObserver), and the app asks it what changed
+  // since it last looked, by the index's generation numbers (Android 11 and later) or by date
+  // (before). Also whenever the app comes back to the front, for anything missed. Only those
+  // files go to the library (/api/scan/paths), which adds them without reading every folder
+  // again. When something was deleted or put in another app's trash, the library checks which
+  // of its files are gone. The full scan at start and every half hour stays, as a safety net.
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private val mediaPool = Executors.newSingleThreadExecutor()
+  private val seenGen = ConcurrentHashMap<String, Long>()
+  @Volatile private var seenTime = 0L
+  @Volatile private var maybeRemoved = false
+  private val changedUris = ConcurrentHashMap.newKeySet<Uri>()
+  private val checkSoon = Runnable { mediaPool.execute { checkMedia() } }
+
+  private val mediaObserver = object : ContentObserver(mainHandler) {
+    // Android 11 and later: one call for a batch, and it says when files were deleted.
+    override fun onChange(selfChange: Boolean, uris: Collection<Uri>, flags: Int) {
+      if (flags and ContentResolver.NOTIFY_DELETE != 0) maybeRemoved = true
+      mediaChanged()
+    }
+
+    // Before Android 11.
+    override fun onChange(selfChange: Boolean, uri: Uri?) {
+      if (uri != null) changedUris.add(uri)
+      mediaChanged()
+    }
+  }
+
+  private fun watchMedia() {
+    mediaPool.execute { rememberMedia() }
+    try {
+      contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, mediaObserver)
+      contentResolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, mediaObserver)
+    } catch (e: Exception) {
+      // Some phones refuse while the media index isn't up yet; the scans still find everything.
+    }
+  }
+
+  /** Where Android's media index is now: what's older is the startup scan's job. */
+  private fun rememberMedia() {
+    seenTime = System.currentTimeMillis() / 1000
+    if (Build.VERSION.SDK_INT >= 30) {
+      try {
+        for (vol in MediaStore.getExternalVolumeNames(this)) seenGen[vol] = MediaStore.getGeneration(this, vol)
+      } catch (e: Exception) {}
+    }
+  }
+
+  // Files often change several times in a row (a camera saves a photo, then finishes it), and
+  // the index may answer with what it had a moment before: wait until it's been quiet for a
+  // second.
+  private fun mediaChanged() {
+    mainHandler.removeCallbacks(checkSoon)
+    mainHandler.postDelayed(checkSoon, 1000)
+  }
+
+  private fun checkMedia() {
+    try {
+      if (!hasAccess()) return
+      val page = try { pageUrl() } catch (e: Exception) { null } ?: return
+      val paths = JSONArray()
+      var removed = maybeRemoved
+      maybeRemoved = false
+      if (Build.VERSION.SDK_INT >= 30) {
+        for (vol in MediaStore.getExternalVolumeNames(this)) {
+          val gen = MediaStore.getGeneration(this, vol)
+          val since = seenGen[vol]
+          seenGen[vol] = gen
+          // A card put in just now: the next scan reads it.
+          if (since == null || gen == since) continue
+          val args = Bundle().apply {
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.GENERATION_MODIFIED} > ? AND ${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (1, 3)")
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(since.toString()))
+            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+          }
+          contentResolver.query(MediaStore.Files.getContentUri(vol), arrayOf(MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.IS_TRASHED), args, null)?.use { c ->
+            while (c.moveToNext()) {
+              // Put in another app's trash: the file was renamed, so check what's gone.
+              if (c.getInt(1) != 0) removed = true
+              else c.getString(0)?.let { paths.put(it) }
+            }
+          }
+        }
+      } else {
+        val since = seenTime - 2
+        seenTime = System.currentTimeMillis() / 1000
+        val sel = "(${MediaStore.MediaColumns.DATE_ADDED} >= ? OR ${MediaStore.MediaColumns.DATE_MODIFIED} >= ?) AND ${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (1, 3)"
+        contentResolver.query(MediaStore.Files.getContentUri("external"), arrayOf(MediaStore.MediaColumns.DATA), sel, arrayOf(since.toString(), since.toString()), null)?.use { c ->
+          while (c.moveToNext()) c.getString(0)?.let { paths.put(it) }
+        }
+        // A changed item that no longer answers was deleted.
+        val uris = changedUris.toList()
+        changedUris.clear()
+        for (u in uris) {
+          if (removed) break
+          if (u.lastPathSegment?.toLongOrNull() == null) continue
+          val gone = contentResolver.query(u, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { it.count == 0 } ?: true
+          if (gone) removed = true
+        }
+      }
+      if (paths.length() == 0 && !removed) return
+      val body = JSONObject().put("paths", paths).put("removed", removed)
+      upload("/api/scan/paths", body.toString().toByteArray(), page, "application/json")
+    } catch (e: Exception) {
+      // The next change, the next return to the app or the next scan picks it up.
+    }
   }
 
   // The back button and the back gesture: the library page closes what's on top first (the
@@ -287,6 +407,7 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     accessChanged()
+    mediaChanged()
     // Back from "Install unknown apps" with installs now allowed: carry on with the update.
     val apk = pendingUpdate
     if (apk != null && mayInstall()) {
@@ -578,7 +699,7 @@ class MainActivity : TauriActivity() {
     return out.toString("UTF-8")
   }
 
-  private fun upload(path: String, body: ByteArray, page: String) {
+  private fun upload(path: String, body: ByteArray, page: String, type: String = "image/jpeg") {
     val origin = URL(page)
     val url = URL(origin, path)
     if (url.host != origin.host || url.port != origin.port) throw SecurityException("only the library's own server")
@@ -586,10 +707,10 @@ class MainActivity : TauriActivity() {
     try {
       con.requestMethod = "POST"
       con.doOutput = true
-      con.setRequestProperty("Content-Type", "image/jpeg")
+      con.setRequestProperty("Content-Type", type)
       CookieManager.getInstance().getCookie(origin.toString())?.let { con.setRequestProperty("Cookie", it) }
       con.outputStream.use { it.write(body) }
-      if (con.responseCode !in 200..299) throw IllegalStateException("the library refused the preview")
+      if (con.responseCode !in 200..299) throw IllegalStateException("the library refused it")
     } finally {
       con.disconnect()
     }

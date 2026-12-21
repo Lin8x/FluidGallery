@@ -8,7 +8,7 @@
 | `--library DIR` (repeatable) | `FG_LIBRARY` (`:`-separated) | none | Photo folders to include. More can be added in Settings. |
 | `--bind ADDR` | `FG_BIND` | `127.0.0.1:8787` | Where to listen |
 | `--password-file FILE` | `FG_PASSWORD_FILE` | none | Password for signing in (8+ characters). Required unless bound to loopback. |
-| `--scan-minutes N` | `FG_SCAN_MINUTES` | `60` | Rescan every N minutes; `0` = only on request |
+| `--scan-minutes N` | `FG_SCAN_MINUTES` | `60` | Rescan every N minutes; `0` = only on request. New and changed files in the library folders are picked up at once anyway (the folders are watched); this is for folders that can't be watched, such as network shares |
 | `--read-only` | `FG_READ_ONLY=1` | off | Never change or delete files on disk |
 | `--healthcheck` | | | Exit 0 if a server on `--bind` answers |
 

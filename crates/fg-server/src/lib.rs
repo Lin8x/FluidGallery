@@ -14,6 +14,7 @@ pub mod release_sig;
 pub mod shares;
 pub mod stores;
 pub mod updates;
+pub mod watch;
 pub mod web;
 
 use std::net::SocketAddr;
@@ -92,6 +93,11 @@ pub struct State {
     pub scanning: AtomicBool,
     pub rescan: AtomicBool,
     pub last_scan: Mutex<Option<fg_core::ScanReport>>,
+    /// Goes up whenever photos are added, changed or go missing, so open pages can update
+    /// (`/api/changes`).
+    pub changes: tokio::sync::watch::Sender<u64>,
+    /// Set when the server stops, so waiting `/api/changes` requests end at once.
+    pub closing: tokio::sync::watch::Sender<bool>,
     pub salt: String,
     pub backups: backups::Jobs,
     #[cfg(feature = "ai")]
@@ -176,6 +182,9 @@ pub fn open(cfg: Config) -> Result<App, String> {
         scanning: AtomicBool::new(false),
         rescan: AtomicBool::new(false),
         last_scan: Mutex::new(None),
+        // Starts from the clock, so a page that saw an earlier run of the server updates too.
+        changes: tokio::sync::watch::Sender::new(fg_core::now() as u64),
+        closing: tokio::sync::watch::Sender::new(false),
         salt,
         backups: backups::Jobs::default(),
         #[cfg(feature = "ai")]
@@ -184,12 +193,13 @@ pub fn open(cfg: Config) -> Result<App, String> {
     }))
 }
 
-/// Scans on start and every `scan_minutes`; empties old items from the trash daily.
+/// Scans on start and every `scan_minutes`, watches the library folders for changes; empties old items from the trash daily.
 pub fn spawn_background(state: &App) {
     backups::spawn_scheduler(state);
     links::spawn_scheduler(state);
     #[cfg(feature = "ai")]
     ai::spawn(state);
+    watch::spawn(state);
     let st = state.clone();
     tokio::spawn(async move {
         // In the desktop and Android apps, let the window load first: the first check reads
@@ -260,6 +270,11 @@ pub async fn serve(
     listener: tokio::net::TcpListener,
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
+    let st = state.clone();
+    let shutdown = async move {
+        shutdown.await;
+        st.closing.send_replace(true);
+    };
     axum::serve(listener, router(&state))
         .with_graceful_shutdown(shutdown)
         .await

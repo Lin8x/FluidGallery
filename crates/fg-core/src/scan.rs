@@ -4,8 +4,9 @@ use crate::{Library, Result};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default, Clone, Serialize)]
 pub struct ScanReport {
@@ -68,13 +69,8 @@ impl Library {
             .follow_links(false)
             .into_iter()
             .filter_entry(|e| {
-                let hidden = e.depth() > 0
-                    && e.file_name()
-                        .to_str()
-                        .map(|n| n.starts_with('.'))
-                        .unwrap_or(false);
                 let is_data = data.as_deref().map(|d| e.path() == d).unwrap_or(false);
-                !hidden && !is_data && e.file_name() != "@eaDir" && e.file_name() != "$RECYCLE.BIN"
+                !(e.depth() > 0 && skipped(e.file_name())) && !is_data
             });
         for e in walker {
             let e = match e {
@@ -144,7 +140,7 @@ impl Library {
         kind: &str,
         mime: &str,
         rep: &mut ScanReport,
-    ) -> Result<()> {
+    ) -> Result<Option<i64>> {
         let md = std::fs::metadata(p)?;
         let size = md.len() as i64;
         let mtime = md
@@ -167,7 +163,7 @@ impl Library {
                     self.db()
                         .execute("UPDATE items SET missing=0 WHERE id=?", [id])?;
                 }
-                return Ok(());
+                return Ok(None);
             }
         }
         let hash = hash_file(p, kind == "video", md.len())?;
@@ -186,7 +182,7 @@ impl Library {
             drop(db);
             crate::thumb::remove_cached(self, id);
             rep.updated += 1;
-            return Ok(());
+            return Ok(Some(id));
         }
         // Same content as an item whose file disappeared: it was moved or renamed.
         // (The old file may not be marked missing yet if the scan hasn't reached that point.)
@@ -211,7 +207,7 @@ impl Library {
                 params![path, name, mtime, id],
             )?;
             rep.moved += 1;
-            return Ok(());
+            return Ok(Some(id));
         }
         db.execute(
             "INSERT INTO items(path,name,kind,mime,size,mtime,hash,width,height,taken,duration,lat,lon,make,model,lens,iso,fnumber,exposure,focal,orient,added)
@@ -219,7 +215,118 @@ impl Library {
             params![path, name, kind, mime, size, mtime, hash, b.width, b.height, taken, b.duration, b.lat, b.lon, b.make, b.model, b.lens, b.iso, b.fnumber, b.exposure, b.focal, b.orient, now()],
         )?;
         rep.added += 1;
-        Ok(())
+        Ok(Some(db.last_insert_rowid()))
+    }
+
+    /// Brings just these files and folders up to date, as a full scan would, without reading
+    /// the rest of the library: new and changed files are added, folders are checked inside,
+    /// and paths that are gone are marked missing (with everything under them). For changes
+    /// the system reports as they happen (a file watcher, Android's media index), so a new
+    /// photo shows up within a second instead of at the next full scan. Paths outside the
+    /// library folders, or that a scan would skip (hidden folders and the like), are ignored.
+    /// Also returns the ids of the items added, changed or moved.
+    pub fn index_paths(&self, paths: &[PathBuf]) -> Result<(ScanReport, Vec<i64>)> {
+        let mut rep = ScanReport::default();
+        let mut ids = Vec::new();
+        let folders: Vec<PathBuf> = self.folders()?.into_iter().map(PathBuf::from).collect();
+        let data = std::fs::canonicalize(self.data_dir()).ok();
+        let mut paths: Vec<PathBuf> = paths.iter().map(|p| real_path(p)).collect();
+        paths.sort();
+        paths.dedup();
+        // A folder in the list is checked whole, so the files under it needn't be again.
+        let mut kept: Vec<PathBuf> = Vec::new();
+        for p in paths {
+            if kept.last().is_some_and(|k| p.starts_with(k) && k.is_dir()) {
+                continue;
+            }
+            kept.push(p);
+        }
+        for p in kept {
+            let Some(root) = folders.iter().find(|f| p.starts_with(f)) else {
+                continue;
+            };
+            let rel = p.strip_prefix(root).unwrap_or(&p);
+            if rel.iter().any(skipped) || data.as_deref().is_some_and(|d| p.starts_with(d)) {
+                continue;
+            }
+            let path = p.to_string_lossy().to_string();
+            match std::fs::symlink_metadata(&p) {
+                Ok(md) if md.is_dir() => match self.scan_folder(&p, &|_| {}) {
+                    Ok(r) => {
+                        rep.seen += r.seen;
+                        rep.added += r.added;
+                        rep.updated += r.updated;
+                        rep.moved += r.moved;
+                        rep.missing += r.missing;
+                        rep.errors.extend(r.errors);
+                    }
+                    Err(e) => rep.errors.push(format!("{path}: {e}")),
+                },
+                Ok(md) if md.is_file() => {
+                    let Some((kind, mime)) = meta::kind_of(&p) else {
+                        continue;
+                    };
+                    rep.seen += 1;
+                    match self.index_file(&p, &path, kind, mime, &mut rep) {
+                        Ok(Some(id)) => ids.push(id),
+                        Ok(None) => {}
+                        Err(e) => rep.errors.push(format!("{path}: {e}")),
+                    }
+                }
+                // Links aren't followed by a scan either.
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    let under = format!(
+                        "{}{}",
+                        path.trim_end_matches(std::path::MAIN_SEPARATOR),
+                        std::path::MAIN_SEPARATOR
+                    );
+                    rep.missing += self.db().execute(
+                        "UPDATE items SET missing=1 WHERE missing=0 AND (path=?1 OR substr(path,1,length(?2))=?2)",
+                        params![path, under],
+                    )? as u64;
+                }
+                Err(e) => rep.errors.push(format!("{path}: {e}")),
+            }
+        }
+        if rep.added + rep.updated + rep.moved > 0 {
+            self.reconcile()?;
+        }
+        Ok((rep, ids))
+    }
+
+    /// Marks missing every item whose file is gone, without looking for new files: cheap
+    /// enough to run whenever something may have been deleted outside the app.
+    pub fn check_missing(&self) -> Result<u64> {
+        let all: Vec<(i64, String)> = {
+            let db = self.db();
+            let mut st = db.prepare("SELECT id,path FROM items WHERE missing=0")?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        // A folder that can't be read right now (an SD card that's out) is left alone, as a
+        // scan would.
+        let readable: Vec<PathBuf> = self
+            .folders()?
+            .into_iter()
+            .map(PathBuf::from)
+            .filter(|f| std::fs::read_dir(f).is_ok())
+            .collect();
+        let gone: Vec<i64> = all
+            .into_iter()
+            .filter(|(_, p)| {
+                readable.iter().any(|f| Path::new(p).starts_with(f))
+                    && matches!(std::fs::symlink_metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+            })
+            .map(|(id, _)| id)
+            .collect();
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        for id in &gone {
+            tx.execute("UPDATE items SET missing=1 WHERE id=?", [id])?;
+        }
+        tx.commit()?;
+        Ok(gone.len() as u64)
     }
 
     /// Items that don't have a grid thumbnail yet (for background generation after a scan).
@@ -240,6 +347,26 @@ impl Library {
             .filter(|i| !i.missing && !crate::thumb::path(self, i.id, crate::thumb::SMALL).exists())
             .take(limit as usize)
             .collect())
+    }
+}
+
+/// Folders and files a scan leaves out: hidden ones, NAS thumbnail folders and the recycle bin.
+fn skipped(name: &OsStr) -> bool {
+    name.to_str().is_some_and(|n| n.starts_with('.')) || name == "@eaDir" || name == "$RECYCLE.BIN"
+}
+
+/// The path as the library folders store it (they're canonical): the file's own when it
+/// exists, else its folder's with the name added, since a deleted file can't be resolved.
+fn real_path(p: &Path) -> PathBuf {
+    if let Ok(r) = std::fs::canonicalize(p) {
+        return r;
+    }
+    match (
+        p.parent().and_then(|d| std::fs::canonicalize(d).ok()),
+        p.file_name(),
+    ) {
+        (Some(d), Some(n)) => d.join(n),
+        _ => p.to_path_buf(),
     }
 }
 
