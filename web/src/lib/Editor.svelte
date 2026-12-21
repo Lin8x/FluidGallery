@@ -1,9 +1,12 @@
 <script>
+  import { tick } from 'svelte';
   import Icon from './Icon.svelte';
   import { api } from './api.js';
   import { app, ask, confirm, errToast, refresh, toast } from './store.svelte.js';
   import * as R from './editor/render.js';
   import * as X from './editor/extra.js';
+  import * as O from './editor/objects.js';
+  import * as F from './editor/format.js';
   import SaveDialog from './editor/SaveDialog.svelte';
 
   const it = app.editor.item;
@@ -11,19 +14,31 @@
     ['adjust', 'Adjust', 'sliders'],
     ['filters', 'Filters', 'palette'],
     ['crop', 'Crop', 'crop'],
-    ['resize', 'Resize', 'frame'],
-    ['layers', 'Layers', 'layers'],
+    ['format', 'Format', 'aspect'],
     ['text', 'Text', 'text'],
-    ['select', 'Select', 'wand'],
+    ['elements', 'Stickers', 'smile'],
     ['draw', 'Draw', 'brush'],
+    ['layers', 'Layers', 'layers'],
     ['effects', 'Effects', 'sparkle'],
+    ['select', 'Select', 'wand'],
     ['redact', 'Hide parts', 'eyeoff'],
     ...(app.status?.aiOn ? [['background', 'Background', 'scissors']] : []),
   ];
   const BG_COLORS = ['#ffffff', '#f2f2f7', '#111111', '#0b62f5', '#34c759', '#ffd60a', '#ff9500', '#af52de'];
-  const COLORS = ['#ffffff', '#111111', '#ff3b30', '#ff9500', '#ffd60a', '#34c759', '#0b62f5', '#af52de'];
-  const ASPECTS = [['Free', 0], ['Original', -1], ['Square', 1], ['4:3', 4 / 3], ['3:4', 3 / 4], ['16:9', 16 / 9], ['9:16', 9 / 16], ['4:5', 4 / 5]];
-  const SAVE_TYPES = { 'image/jpeg': 1, 'image/png': 1, 'image/webp': 1 };
+  const COLORS = ['#ffffff', '#111111', '#8e8e93', '#ff3b30', '#ff2d92', '#ff9500', '#ffd60a', '#34c759', '#30d5c8', '#0b62f5', '#af52de', '#a2845e'];
+  const TONES = ['#ff9a3c', '#ffc45c', '#ff7eb3', '#e0457b', '#af52de', '#4f5bd5', '#0b7f8c', '#34c759'];
+  const ASPECTS = [['Free', 0], ['Original', -1], ['Square', 1], ['4:5', 4 / 5], ['9:16', 9 / 16], ['16:9', 16 / 9], ['4:3', 4 / 3], ['3:4', 3 / 4], ['3:2', 3 / 2], ['2:3', 2 / 3]];
+  const TEXT_STYLES = [
+    ['Classic', { font: 'sans', bold: true, shadow: true }],
+    ['Strong', { font: 'display', bold: false, upper: true, size: 90, fx: 'outline', fxColor: '#111111', shadow: false }],
+    ['Neon', { font: 'rounded', bold: true, fx: 'neon', color: '#ff4fd8', shadow: false }],
+    ['Typewriter', { font: 'typewriter', bold: false, bg: '#ffffff', color: '#111111', shadow: false, size: 56 }],
+    ['Caption', { font: 'sans', bold: true, bg: 'rgba(0,0,0,.6)', shadow: false, size: 56 }],
+    ['Script', { font: 'script', bold: false, size: 100, shadow: true }],
+    ['Elegant', { font: 'elegant', bold: false, italic: true, spacing: 4, shadow: true }],
+    ['Echo', { font: 'display', bold: false, upper: true, fx: 'echo', fxColor: '#ff3b30', size: 90, shadow: false }],
+  ];
+  const FRAMES = [['none', 'None'], ['round', 'Rounded'], ['circle', 'Circle'], ['polaroid', 'Polaroid'], ['border', 'Border']];
 
   let tool = $state('adjust');
   let recipe = $state(R.blankRecipe());
@@ -37,17 +52,20 @@
   let loadErr = $state('');
   let stage = $state();
   let view = $state();
+  let textBox = $state();
   let stageSize = $state({ w: 800, h: 600 });
   let comparing = $state(false);
   let sel = $state(-1); // selected layer
+  let selPhoto = $state(false); // the photo itself is selected (Format, to move it on its canvas)
   let pen = $state({ tool: 'pen', color: '#ff3b30', size: 8 });
   let redactMode = $state('pixelate');
   let aspect = $state(0);
   let busy = $state(false);
   let edited = $state(false); // saved edit exists on the server
-  let boxes = []; // text hit boxes
+  let boxes = $state.raw([]); // object boxes in preview pixels, for picking them up
+  let photoB = $state.raw(null); // where the photo sits on its canvas, in preview pixels
   let disp = $state({ w: 1, h: 1 }); // display canvas css size
-  let assets = $state({}); // pictures for photo layers (by id) and selection masks (by data URL)
+  let assets = $state({}); // pictures for photo layers and backgrounds (by id or data URL) and selection masks
   let selection = $state(null); // the live selection: {k:'rect'|'ellipse'|'poly'|'mask'|'subject', ...}
   let selMode = $state('rect');
   let selAmount = $state(50);
@@ -55,6 +73,14 @@
   let wandTol = $state(32);
   let shapeFill = $state(false);
   let saving = $state(null); // null, or 'save' / 'copy' while the save dialog is open
+  let guides = $state({ v: false, h: false }); // center lines while moving something
+  let elTab = $state('stickers');
+  let cropFrozen = $state(null); // crop view held still while an edge is dragged
+  let cropAnim = $state(true);
+  let cropEntry = null, prevTool = 'adjust';
+  let filterThumbs = $state({});
+  let gesturing = false;
+  let gestures = 0; // counts two-finger gestures, so a pinch isn't also taken as a tap
 
   // ---------- loading ----------
   (async () => {
@@ -124,6 +150,7 @@
     hist = hist.slice(0, -1);
     recipe = JSON.parse(last);
     sel = -1;
+    selPhoto = false;
   }
   function redo() {
     if (!fut.length) return;
@@ -132,12 +159,46 @@
     fut = fut.slice(0, -1);
     recipe = JSON.parse(last);
     sel = -1;
+    selPhoto = false;
   }
   const dirty = $derived(hist.length > 0);
+  let commitTimer = 0;
+  /** Commit once a run of small changes (wheel turns, arrow keys) stops. */
+  function commitSoon() {
+    clearTimeout(commitTimer);
+    commitTimer = setTimeout(commit, 350);
+  }
+
+  // ---------- tools ----------
+  function setTool(k) {
+    if (k === tool) return;
+    if (k === 'crop') {
+      cropEntry = $state.snapshot({ crop: recipe.crop, rotate: recipe.rotate, flipH: recipe.flipH, flipV: recipe.flipV, straighten: recipe.straighten });
+      prevTool = tool;
+      cropFrozen = null;
+      cropAnim = true;
+    }
+    tool = k;
+    selPhoto = false;
+    if (!['text', 'elements', 'layers'].includes(k)) sel = -1;
+    else if (k === 'text' && recipe.layers[sel]?.t !== 'text') sel = -1;
+    else if (k === 'elements' && !['sticker', 'shape', 'image'].includes(recipe.layers[sel]?.t)) sel = -1;
+  }
+  /** Leaves crop, keeping the new crop. The picture zooms to the result. */
+  function cropDone() {
+    commit();
+    setTool(prevTool && prevTool !== 'crop' ? prevTool : 'adjust');
+  }
+  function cropCancel() {
+    if (cropEntry) Object.assign(recipe, cropEntry);
+    commit();
+    setTool(prevTool && prevTool !== 'crop' ? prevTool : 'adjust');
+  }
 
   // ---------- preview ----------
   let oriented = null, orientKey = '';
   let base = null, baseKey = '';
+  let photoDims = [1, 1];
   let raf = 0;
 
   $effect(() => {
@@ -147,17 +208,43 @@
     return () => ro.disconnect();
   });
 
+  /** The photo's size after rotation and crop, in pixels of the original. */
+  const photoNatural = $derived.by(() => {
+    if (!src) return { w: 1, h: 1 };
+    const [ow, oh] = R.orientedSize(src.width, src.height, recipe);
+    const c = recipe.crop || { w: 1, h: 1 };
+    return { w: Math.max(1, Math.round(ow * c.w)), h: Math.max(1, Math.round(oh * c.h)) };
+  });
+
+  /** Crop view: the frame always sits in the middle, and the photo moves and zooms behind it. */
+  const cropGeom = $derived.by(() => {
+    if (tool !== 'crop' || !src) return null;
+    if (cropFrozen) return cropFrozen;
+    const [ow, oh] = R.orientedSize(src.width, src.height, recipe);
+    const c = recipe.crop || { x: 0, y: 0, w: 1, h: 1 };
+    const P = stageSize.w < 500 ? 20 : 44, bar = 56; // room for the Cancel and Done bar
+    const k = Math.max(0.0001, Math.min((stageSize.w - 2 * P) / (c.w * ow), (stageSize.h - 2 * P - bar) / (c.h * oh)));
+    const w = ow * k, h = oh * k;
+    return { k, w, h, left: stageSize.w / 2 - (c.x + c.w / 2) * w, top: (stageSize.h - bar) / 2 - (c.y + c.h / 2) * h };
+  });
+
   function previewScale() {
     const [ow, oh] = R.orientedSize(src.width, src.height, recipe);
-    const c = tool !== 'crop' && recipe.crop ? recipe.crop : { w: 1, h: 1 };
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const fit = Math.min((stageSize.w - 32) / (ow * c.w), (stageSize.h - 32) / (oh * c.h)) * dpr;
+    if (tool === 'crop') {
+      const k = (cropGeom?.k || 0.1) * dpr;
+      return Math.max(0.05, Math.min(1, Math.ceil(k * 10) / 10, 2560 / Math.max(ow, oh)));
+    }
+    const c = recipe.crop || { w: 1, h: 1 };
+    const [W, H] = F.canvasSize(ow * c.w, oh * c.h, comparing ? null : recipe.canvas);
+    const fit = Math.min((stageSize.w - 32) / W, (stageSize.h - 32) / H) * dpr;
     // Rounded so small window changes don't redraw everything.
-    return Math.min(1, Math.ceil(fit * 20) / 20, 4096 / Math.max(ow, oh));
+    return Math.max(0.02, Math.min(1, Math.ceil(fit * 20) / 20, 4096 / Math.max(ow, oh)));
   }
 
   function draw() {
     if (!src || !view) return;
+    const cropping = tool === 'crop';
     const scale = previewScale();
     const ok = JSON.stringify([recipe.rotate, recipe.flipH, recipe.flipV, recipe.straighten, scale, comparing ? null : recipe.bg, !!mask]);
     if (ok !== orientKey) {
@@ -165,17 +252,18 @@
       orientKey = ok;
       baseKey = '';
     }
-    const cropping = tool === 'crop';
-    const bk = JSON.stringify([ok, cropping ? null : recipe.crop, R.effective(recipe), comparing]);
+    const cv = cropping || comparing ? null : recipe.canvas;
+    const bgKey = cv?.bg?.mode === 'photo' ? cv.bg.src || cv.bg.id : null;
+    const bk = JSON.stringify([ok, cropping ? null : recipe.crop, R.effective(recipe), recipe.fx, comparing, cv, bgKey ? !!assets[bgKey] : 0]);
     if (bk !== baseKey) {
       if (comparing) {
         base = R.cropTo(oriented, cropping ? null : recipe.crop);
       } else {
-        const c = R.cropTo(oriented, cropping ? null : recipe.crop);
-        const copy = R.canvas(c.width, c.height);
-        copy.getContext('2d').drawImage(c, 0, 0);
-        R.adjust(copy, R.effective(recipe));
-        base = copy;
+        const copy = R.canvas(oriented.width, oriented.height);
+        copy.getContext('2d').drawImage(oriented, 0, 0);
+        const b = R.renderBaseFrom(copy, cropping ? { ...recipe, crop: null } : recipe);
+        photoDims = [b.width, b.height];
+        base = F.compose(b, cv, assets);
       }
       baseKey = bk;
     }
@@ -184,9 +272,12 @@
     const x = view.getContext('2d');
     x.drawImage(base, 0, 0);
     boxes = !comparing && !cropping ? R.drawLayers(view, recipe.layers, assets, subjectView()) : [];
+    photoB = cv ? F.photoBox(photoDims[0], photoDims[1], base.width, base.height, cv) : null;
     if (selection && tool === 'select' && !comparing) outline(x, selection);
-    const fit = Math.min((stageSize.w - 32) / base.width, (stageSize.h - 32) / base.height);
-    disp = { w: Math.max(1, Math.round(base.width * fit)), h: Math.max(1, Math.round(base.height * fit)) };
+    if (!cropping) {
+      const fit = Math.min((stageSize.w - 32) / base.width, (stageSize.h - 32) / base.height);
+      disp = { w: Math.max(1, Math.round(base.width * fit)), h: Math.max(1, Math.round(base.height * fit)) };
+    }
   }
   function schedule() {
     cancelAnimationFrame(raf);
@@ -195,15 +286,22 @@
   $effect(() => {
     // Track everything that changes the picture.
     void JSON.stringify(recipe);
-    void stageSize.w, stageSize.h, tool, comparing, src, mask, assets, JSON.stringify(selection);
+    void stageSize.w, stageSize.h, tool, comparing, src, mask, assets, JSON.stringify(selection), cropGeom?.k;
     schedule();
   });
-  // Load what the layers need: photos added as layers and saved selection masks.
+  // Load what the layers need: photos added as layers, backgrounds, covers and saved selection masks.
   $effect(() => {
     for (const l of recipe.layers) {
-      if (l.t === 'image' && !assets[l.id]) loadAsset(l.id, api.thumbUrl(l.id, 1440));
+      if (l.t === 'image' && l.src && !assets[l.src]) loadAsset(l.src, l.src);
+      else if (l.t === 'image' && l.id && !assets[l.id]) loadAsset(l.id, api.thumbUrl(l.id, 1440));
+      if (l.t === 'sticker' && l.cover && !assets[l.cover]) loadAsset(l.cover, api.thumbUrl(l.cover, 320));
       if (l.t === 'sel' && l.shape.k === 'mask' && !assets[l.shape.src]) loadAsset(l.shape.src, l.shape.src);
       if (l.t === 'sel' && l.shape.k === 'subject' && !mask) loadMask();
+    }
+    const bg = recipe.canvas?.bg;
+    if (bg?.mode === 'photo') {
+      if (bg.src && !assets[bg.src]) loadAsset(bg.src, bg.src);
+      else if (bg.id && !assets[bg.id]) loadAsset(bg.id, api.thumbUrl(bg.id, 1440));
     }
   });
   const loading = new Set();
@@ -218,7 +316,7 @@
   let subjCache = null, subjKey = '';
   function subjectView() {
     if (!mask) return null;
-    const k = JSON.stringify([recipe.rotate, recipe.flipH, recipe.flipV, recipe.straighten, recipe.crop]);
+    const k = JSON.stringify([recipe.rotate, recipe.flipH, recipe.flipV, recipe.straighten, recipe.crop, recipe.canvas]);
     if (k !== subjKey) {
       subjCache = R.subjectFor(mask, recipe);
       subjKey = k;
@@ -249,9 +347,34 @@
     recipe.adj.shadows = mean < 100 ? 20 : 8;
     recipe.adj.highlights = mean > 150 ? -20 : -8;
     recipe.adj.vibrance = 15;
+    recipe.adj.clarity = 10;
     commit();
     toast('Auto enhance applied');
   }
+  function setTone(k, v) {
+    recipe.tone = { sh: '#0b7f8c', shK: 0, hi: '#ff9a3c', hiK: 0, ...(recipe.tone || {}), [k]: v };
+  }
+  // Little previews of each filter on this photo.
+  let thumbKey = '';
+  $effect(() => {
+    if (tool !== 'filters' || !src) return;
+    const k = JSON.stringify([recipe.rotate, recipe.flipH, recipe.flipV, recipe.crop, recipe.adj, recipe.tone]);
+    if (k === thumbKey) return;
+    thumbKey = k;
+    const [ow, oh] = R.orientedSize(src.width, src.height, recipe);
+    const small = R.cropTo(R.orient(src, recipe, 160 / Math.min(ow, oh)), recipe.crop);
+    const s = Math.min(small.width, small.height);
+    const sq = R.canvas(96, 96);
+    sq.getContext('2d').drawImage(small, (small.width - s) / 2, (small.height - s) / 2, s, s, 0, 0, 96, 96);
+    const out = {};
+    for (const [f] of R.FILTERS) {
+      const c = R.canvas(96, 96);
+      c.getContext('2d').drawImage(sq, 0, 0);
+      R.adjust(c, R.effective({ ...$state.snapshot(recipe), filter: f, strength: 100 }));
+      out[f] = c.toDataURL('image/jpeg', 0.8);
+    }
+    filterThumbs = out;
+  });
 
   // ---------- crop ----------
   const cropBox = $derived(recipe.crop || { x: 0, y: 0, w: 1, h: 1 });
@@ -268,29 +391,37 @@
     recipe.crop = { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
     commit();
   }
+  /** Drags a frame edge or corner. The photo holds still; on letting go it zooms to fit the new frame. */
   function cropDrag(e, mode) {
     e.preventDefault();
     e.stopPropagation();
-    const r = view.getBoundingClientRect();
+    if (mode === 'move') return cropPan(e);
+    cropFrozen = { ...cropGeom };
+    cropAnim = false;
+    const g = cropFrozen;
     const start = { ...cropBox };
     const sx = e.clientX, sy = e.clientY;
     const [ow, oh] = R.orientedSize(src.width, src.height, recipe);
     const want = aspect ? (aspect === -1 ? ow / oh : aspect) : 0;
     const mv = (ev) => {
-      const dx = (ev.clientX - sx) / r.width, dy = (ev.clientY - sy) / r.height;
+      if (gesturing) return;
+      const dx = (ev.clientX - sx) / g.w, dy = (ev.clientY - sy) / g.h;
       let { x, y, w, h } = start;
-      if (mode === 'move') {
-        x = Math.max(0, Math.min(1 - w, x + dx));
-        y = Math.max(0, Math.min(1 - h, y + dy));
-      } else {
-        if (mode.includes('l')) { x = Math.min(start.x + start.w - 0.05, Math.max(0, x + dx)); w = start.x + start.w - x; }
-        if (mode.includes('r')) w = Math.max(0.05, Math.min(1 - x, w + dx));
-        if (mode.includes('t')) { y = Math.min(start.y + start.h - 0.05, Math.max(0, y + dy)); h = start.y + start.h - y; }
-        if (mode.includes('b')) h = Math.max(0.05, Math.min(1 - y, h + dy));
-        if (want) {
-          // keep the shape: height follows width
+      if (mode.includes('l')) { x = Math.min(start.x + start.w - 0.05, Math.max(0, x + dx)); w = start.x + start.w - x; }
+      if (mode.includes('r')) w = Math.max(0.05, Math.min(1 - x, w + dx));
+      if (mode.includes('t')) { y = Math.min(start.y + start.h - 0.05, Math.max(0, y + dy)); h = start.y + start.h - y; }
+      if (mode.includes('b')) h = Math.max(0.05, Math.min(1 - y, h + dy));
+      if (want) {
+        // keep the shape: height follows width (or width follows height on the top and bottom edges)
+        if (mode === 't' || mode === 'b') {
+          const nw = (h * oh * want) / ow;
+          x = start.x + (start.w - nw) / 2;
+          w = nw;
+          if (x < 0 || x + w > 1) return;
+        } else {
           const nh = (w * ow) / want / oh;
           if (mode.includes('t')) y = start.y + start.h - nh;
+          else if (!mode.includes('b')) y = start.y + (start.h - nh) / 2;
           h = nh;
           if (y < 0 || y + h > 1) return;
         }
@@ -300,11 +431,52 @@
     const up = () => {
       removeEventListener('pointermove', mv);
       removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
       if (recipe.crop && recipe.crop.w > 0.999 && recipe.crop.h > 0.999) recipe.crop = null;
       commit();
+      cropAnim = true;
+      cropFrozen = null;
     };
     addEventListener('pointermove', mv);
     addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+  }
+  /** Drags the photo behind the frame. */
+  function cropPan(e) {
+    cropAnim = false;
+    const start = { ...cropBox };
+    const g = cropGeom;
+    const sx = e.clientX, sy = e.clientY;
+    const mv = (ev) => {
+      if (gesturing) return;
+      const x = Math.max(0, Math.min(1 - start.w, start.x - (ev.clientX - sx) / g.w));
+      const y = Math.max(0, Math.min(1 - start.h, start.y - (ev.clientY - sy) / g.h));
+      recipe.crop = { ...start, x, y };
+    };
+    const up = () => {
+      removeEventListener('pointermove', mv);
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
+      if (recipe.crop && recipe.crop.w > 0.999 && recipe.crop.h > 0.999) recipe.crop = null;
+      commit();
+      cropAnim = true;
+    };
+    addEventListener('pointermove', mv);
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+  }
+  /** Zooms in (k < 1) or out (k > 1) around the middle of the frame, keeping its shape. */
+  function zoomCrop(start, k) {
+    let w = start.w * k, h = start.h * k;
+    const big = Math.max(w, h);
+    if (big > 1) { w /= big; h /= big; }
+    if (w < 0.05 || h < 0.05) {
+      const m = Math.max(0.05 / w, 0.05 / h);
+      w *= m; h *= m;
+    }
+    const cx = start.x + start.w / 2, cy = start.y + start.h / 2;
+    const x = Math.max(0, Math.min(1 - w, cx - w / 2)), y = Math.max(0, Math.min(1 - h, cy - h / 2));
+    recipe.crop = w > 0.999 && h > 0.999 ? null : { x, y, w, h };
   }
   function turn(d) {
     recipe.rotate = (recipe.rotate + d + 4) % 4;
@@ -323,16 +495,39 @@
     commit();
   }
 
-  // ---------- resize ----------
+  // ---------- format (canvas shape) and pixel size ----------
   const natural = $derived.by(() => {
     if (!src) return { w: 0, h: 0 };
-    const [ow, oh] = R.orientedSize(src.width, src.height, recipe);
-    const c = recipe.crop || { w: 1, h: 1 };
-    return { w: Math.max(1, Math.round(ow * c.w)), h: Math.max(1, Math.round(oh * c.h)) };
+    const [W, H] = F.canvasSize(photoNatural.w, photoNatural.h, recipe.canvas);
+    return { w: W, h: H };
   });
+  let customW = $state(9), customH = $state(16);
+  function setRatio(r) {
+    recipe.canvas = r ? F.newCanvas(r, recipe.canvas) : null;
+    if (!r) selPhoto = false;
+    commit();
+  }
+  function setCanvasBg(patch) {
+    recipe.canvas.bg = { ...recipe.canvas.bg, ...patch };
+  }
+  function fitPhoto(mode) {
+    const f = recipe.canvas.fit;
+    f.x = 0.5;
+    f.y = 0.5;
+    f.rot = 0;
+    f.s = mode === 'fill' ? F.coverScale(photoNatural.w, photoNatural.h, recipe.canvas) : 1;
+    commit();
+  }
+  async function pickBgPhoto(device) {
+    const p = await pickPicture(device);
+    if (!p) return;
+    setCanvasBg({ mode: 'photo', id: p.id, src: p.src, blur: recipe.canvas.bg.blur ?? 0 });
+    commit();
+  }
+
   let rw = $state(0), rh = $state(0), keep = $state(true);
   $effect(() => {
-    if (tool === 'resize') {
+    if (tool === 'format') {
       rw = recipe.size?.w || natural.w;
       rh = recipe.size?.h || natural.h;
     }
@@ -351,18 +546,146 @@
     toast(recipe.size ? `The saved photo will be ${rw} × ${rh}` : 'Back to the full size');
   }
 
-  // ---------- layers: text, drawing, redaction ----------
-  function addText() {
-    recipe.layers.push({ t: 'text', text: 'Your text', x: 0.5, y: 0.5, size: 70, color: '#ffffff', font: 'sans', bold: true, shadow: true, bg: '' });
+  // ---------- pictures from the library or this device ----------
+  async function pickPicture(device) {
+    if (device) {
+      const file = await new Promise((res) => {
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.accept = 'image/*';
+        inp.onchange = () => res(inp.files?.[0] || null);
+        inp.click();
+      });
+      if (!file) return null;
+      try {
+        const bm = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        // Kept small, since it's stored with the edit.
+        const k = Math.min(1, 1600 / Math.max(bm.width, bm.height));
+        const c = R.canvas(Math.round(bm.width * k), Math.round(bm.height * k));
+        c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height);
+        const keepAlpha = /png|webp|gif/.test(file.type);
+        return { src: c.toDataURL(keepAlpha ? 'image/png' : 'image/jpeg', 0.88) };
+      } catch (e) {
+        errToast(new Error('That picture couldn’t be opened'));
+        return null;
+      }
+    }
+    let list = [];
+    try { list = (await api.items({ view: 'photos', limit: 60 })).items.filter((x) => x.id !== it.id); } catch (e) { errToast(e); return null; }
+    const id = await ask({
+      title: 'Choose a photo',
+      choices: list.map((x) => ({ label: x.name, value: x.id, thumb: api.thumbUrl(x.id) })),
+      buttons: [{ label: 'Cancel', value: null }],
+    });
+    return id == null ? null : { id };
+  }
+
+  // ---------- objects: text, stickers, shapes, photos ----------
+  function addLayer(l) {
+    recipe.layers.push(l);
     sel = recipe.layers.length - 1;
+    selPhoto = false;
     commit();
   }
+  function addText(style = {}) {
+    addLayer(O.newText(style));
+    setTool('text');
+    editText();
+  }
+  async function editText() {
+    if (tool !== 'text') tool = 'text';
+    await tick();
+    textBox?.focus();
+    textBox?.select();
+  }
+  function addSticker(kind, extra) {
+    addLayer(O.newSticker(kind, it, extra));
+  }
+  async function addPhotoLayer(device) {
+    const p = await pickPicture(device);
+    if (!p) return;
+    addLayer({ t: 'image', ...(p.id ? { id: p.id } : { src: p.src }), x: 0.5, y: 0.5, w: 0.4, rot: 0, o: 1, frame: 'none' });
+    setTool('elements');
+  }
+  async function pickCover() {
+    const p = await pickPicture(false);
+    if (p && selLayer) {
+      selLayer.cover = p.id;
+      commit();
+    }
+  }
   const selText = $derived(sel >= 0 && recipe.layers[sel]?.t === 'text' ? recipe.layers[sel] : null);
+  const selLayer = $derived(sel >= 0 ? recipe.layers[sel] : null);
+  const selObj = $derived(selLayer && O.OBJECT_TYPES.has(selLayer.t) ? selLayer : null);
   function delLayer(i) {
     recipe.layers.splice(i, 1);
     sel = -1;
     commit();
   }
+  function duplicate() {
+    if (!selObj) return;
+    const c = $state.snapshot(selObj);
+    c.x = Math.min(0.97, c.x + 0.04);
+    c.y = Math.min(0.97, c.y + 0.04);
+    c.lock = false;
+    recipe.layers.splice(sel + 1, 0, c);
+    sel = sel + 1;
+    commit();
+  }
+  function arrange(to) {
+    const a = recipe.layers, i = sel;
+    if (i < 0) return;
+    const j = to === 'front' ? a.length - 1 : to === 'back' ? 0 : i + to;
+    if (j < 0 || j >= a.length || j === i) return;
+    const [l] = a.splice(i, 1);
+    a.splice(j, 0, l);
+    sel = j;
+    commit();
+  }
+  function moveLayer(i, d) {
+    sel = i;
+    arrange(d);
+  }
+  /** Lines the selected object up with an edge or the middle of the picture. */
+  function align(where) {
+    const b = obox;
+    if (!b || !view) return;
+    const W = view.width, H = view.height;
+    const a = (b.rot * Math.PI) / 180;
+    const hw = (Math.abs(b.w * Math.cos(a)) + Math.abs(b.h * Math.sin(a))) / 2;
+    const hh = (Math.abs(b.w * Math.sin(a)) + Math.abs(b.h * Math.cos(a))) / 2;
+    const t = selPhoto ? recipe.canvas.fit : selObj;
+    // The box's center can sit off the object's own center (a polaroid's caption space).
+    const ox = b.cx / W - t.x, oy = b.cy / H - t.y;
+    if (where === 'left') t.x = hw / W - ox;
+    if (where === 'right') t.x = 1 - hw / W - ox;
+    if (where === 'center') t.x = 0.5 - ox;
+    if (where === 'top') t.y = hh / H - oy;
+    if (where === 'bottom') t.y = 1 - hh / H - oy;
+    if (where === 'middle') t.y = 0.5 - oy;
+    commit();
+  }
+  function nextStyle(l) {
+    l.style = ((l.style || 0) + 1) % (O.STYLES[l.kind] || 1);
+    commit();
+  }
+
+  // The selected thing's box on screen: an object, or the photo itself on its canvas.
+  const obox = $derived.by(() => {
+    if (comparing || tool === 'crop') return null;
+    if (selPhoto && photoB) return { ...photoB, photo: true };
+    if (sel < 0 || !selObj) return null;
+    return boxes.find((b) => b.i === sel) || null;
+  });
+  const f = $derived(view && view.width ? disp.w / view.width : 1); // css pixels per preview pixel
+  const otools = $derived.by(() => {
+    if (!obox) return null;
+    const a = (obox.rot * Math.PI) / 180;
+    const hh = ((Math.abs(obox.w * Math.sin(a)) + Math.abs(obox.h * Math.cos(a))) / 2) * f;
+    const top = obox.cy * f - hh - 52;
+    return { left: Math.max(60, Math.min(disp.w - 60, obox.cx * f)), top: top < -10 ? obox.cy * f + hh + 46 : top };
+  });
+
   function rel(e) {
     const r = view.getBoundingClientRect();
     return [Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))];
@@ -391,6 +714,7 @@
       const idx = recipe.layers.length - 1;
       const shape = ['arrow', 'line', 'rect', 'ellipse'].includes(pen.tool);
       const mv = (ev) => {
+        if (gesturing) return;
         const q = rel(ev);
         const pts = recipe.layers[idx].points;
         if (shape) recipe.layers[idx].points = [pts[0], q];
@@ -426,37 +750,211 @@
       view.addEventListener('pointerup', up);
       return;
     }
-    // Text: pick up and move.
-    const hit = [...boxes].reverse().find((b) => p[0] >= b.x && p[0] <= b.x + b.w && p[1] >= b.y && p[1] <= b.y + b.h);
-    if (!hit) {
+    objectDown(e, p);
+  }
+
+  /** Picks up the object under the pointer (topmost first) and moves it, snapping to the middle. */
+  function objectDown(e, p) {
+    const px = p[0] * view.width, py = p[1] * view.height;
+    const slop = 6 / f;
+    // The selected object first, so a small one under a big one can still be dragged.
+    const cur = selObj && !selObj.lock ? boxes.find((b) => b.i === sel) : null;
+    const hitB = cur && O.hit(cur, px, py, slop) ? cur : [...boxes].reverse().find((b) => !recipe.layers[b.i]?.lock && O.hit(b, px, py, slop));
+    let target, wasSel;
+    if (hitB) {
+      wasSel = sel === hitB.i && !selPhoto;
+      sel = hitB.i;
+      selPhoto = false;
+      target = recipe.layers[hitB.i];
+      if (target.t === 'text' && tool !== 'text' && tool !== 'layers') setTool('text');
+      else if (target.t !== 'text' && tool !== 'elements' && tool !== 'layers') setTool('elements');
+      sel = hitB.i;
+    } else if (tool === 'format' && photoB && O.hit(photoB, px, py)) {
+      wasSel = selPhoto;
+      selPhoto = true;
       sel = -1;
+      target = recipe.canvas.fit;
+    } else {
+      sel = -1;
+      selPhoto = false;
       return;
     }
-    sel = hit.i;
-    if (recipe.layers[hit.i].t === 'image') tool = 'layers';
-    else if (tool !== 'text' && tool !== 'layers') tool = 'text';
     e.preventDefault();
     view.setPointerCapture(e.pointerId);
-    const l = recipe.layers[hit.i];
-    const o = [l.x, l.y];
+    const o = [target.x ?? 0.5, target.y ?? 0.5];
+    const g0 = gestures;
+    let moved = false;
     const mv = (ev) => {
+      if (gesturing) return;
       const q = rel(ev);
-      l.x = Math.max(0, Math.min(1, o[0] + q[0] - p[0]));
-      l.y = Math.max(0, Math.min(1, o[1] + q[1] - p[1]));
+      if (!moved && Math.hypot((q[0] - p[0]) * disp.w, (q[1] - p[1]) * disp.h) < 4) return;
+      moved = true;
+      let nx = o[0] + q[0] - p[0], ny = o[1] + q[1] - p[1];
+      const snapX = Math.abs(nx - 0.5) * disp.w < 7, snapY = Math.abs(ny - 0.5) * disp.h < 7;
+      if (snapX) nx = 0.5;
+      if (snapY) ny = 0.5;
+      guides = { v: snapX, h: snapY };
+      target.x = Math.max(-0.2, Math.min(1.2, nx));
+      target.y = Math.max(-0.2, Math.min(1.2, ny));
     };
     const up = () => {
       view.removeEventListener('pointermove', mv);
       view.removeEventListener('pointerup', up);
-      commit();
+      view.removeEventListener('pointercancel', up);
+      guides = { v: false, h: false };
+      if (moved || gestures !== g0) return commit();
+      // A tap on what's already selected: the next look for a sticker, typing for text.
+      if (wasSel && target.t === 'sticker' && (O.STYLES[target.kind] || 1) > 1) nextStyle(target);
+      else if (wasSel && target.t === 'text') editText();
     };
     view.addEventListener('pointermove', mv);
     view.addEventListener('pointerup', up);
+    view.addEventListener('pointercancel', up);
   }
-  const selBox = $derived.by(() => {
-    void JSON.stringify(recipe.layers);
-    void disp;
-    return sel >= 0 && !comparing && tool !== 'crop' ? boxes.find((b) => b.i === sel) : null;
-  });
+  function canvasDbl() {
+    if (selText) editText();
+  }
+
+  /** The thing the handles change: the selected object, or the photo's place on its canvas. */
+  function target() {
+    return selPhoto ? recipe.canvas?.fit : selObj;
+  }
+  function scaleTarget(t, start, k) {
+    if (selPhoto) t.s = Math.max(0.1, Math.min(8, (start.s ?? 1) * k));
+    else O.scaleObject(t, start, k);
+  }
+  function boxCenter() {
+    const r = view.getBoundingClientRect();
+    return [r.left + obox.cx * f, r.top + obox.cy * f];
+  }
+  /** Corner handles: bigger or smaller, keeping the shape. */
+  function scaleDrag(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const t = target();
+    if (!t) return;
+    const [cx, cy] = boxCenter();
+    const d0 = Math.max(4, Math.hypot(e.clientX - cx, e.clientY - cy));
+    const start = $state.snapshot(t);
+    const mv = (ev) => {
+      if (gesturing) return;
+      scaleTarget(t, start, Math.hypot(ev.clientX - cx, ev.clientY - cy) / d0);
+    };
+    drag(mv);
+  }
+  /** Side handles on shapes: stretch one way. */
+  function stretchDrag(e, side) {
+    e.preventDefault();
+    e.stopPropagation();
+    const t = selObj;
+    if (!t) return;
+    const [cx, cy] = boxCenter();
+    const a = (-(t.rot || 0) * Math.PI) / 180;
+    const unit = Math.min(view.width, view.height) / 1000;
+    const mv = (ev) => {
+      const dx = ev.clientX - cx, dy = ev.clientY - cy;
+      const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
+      if (side === 'x') t.w = Math.max(6, (2 * Math.abs(lx)) / f / unit);
+      else t.h = Math.max(4, (2 * Math.abs(ly)) / f / unit);
+    };
+    drag(mv);
+  }
+  /** The round handle: turn, snapping to straight and to 45°. */
+  function rotateDrag(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const t = target();
+    if (!t) return;
+    const [cx, cy] = boxCenter();
+    const a0 = Math.atan2(e.clientY - cy, e.clientX - cx);
+    const r0 = t.rot || 0;
+    const mv = (ev) => {
+      const a = Math.atan2(ev.clientY - cy, ev.clientX - cx);
+      t.rot = snapAngle(r0 + ((a - a0) * 180) / Math.PI);
+    };
+    drag(mv);
+  }
+  function snapAngle(r) {
+    r = ((((r + 180) % 360) + 360) % 360) - 180;
+    for (const s of [-180, -135, -90, -45, 0, 45, 90, 135, 180]) if (Math.abs(r - s) < 4) return s === -180 ? 180 : s;
+    return Math.round(r * 10) / 10;
+  }
+  function drag(mv) {
+    const up = () => {
+      removeEventListener('pointermove', mv);
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
+      commit();
+    };
+    addEventListener('pointermove', mv);
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+  }
+
+  // ---------- two fingers and the mouse wheel ----------
+  const ptrs = new Map();
+  let pinch = null;
+  function gDown(e) {
+    if (e.pointerType !== 'touch') return;
+    ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (ptrs.size === 2) startPinch();
+  }
+  function gMove(e) {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pinch) doPinch();
+  }
+  function gUp(e) {
+    ptrs.delete(e.pointerId);
+    if (ptrs.size < 2 && pinch) {
+      pinch = null;
+      gesturing = false;
+      cropAnim = true;
+      commit();
+    }
+  }
+  function pinchState() {
+    const [a, b] = [...ptrs.values()];
+    return { d: Math.max(10, Math.hypot(b[0] - a[0], b[1] - a[1])), ang: Math.atan2(b[1] - a[1], b[0] - a[0]), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
+  }
+  function startPinch() {
+    const s = pinchState();
+    if (tool === 'crop') pinch = { ...s, crop: { ...cropBox } };
+    else if (target() && tool !== 'draw' && tool !== 'redact' && tool !== 'select') pinch = { ...s, start: $state.snapshot(target()) };
+    else return;
+    gesturing = true;
+    gestures++;
+    cropAnim = false;
+  }
+  function doPinch() {
+    const s = pinchState();
+    const k = s.d / pinch.d;
+    if (pinch.crop) return zoomCrop(pinch.crop, 1 / k);
+    const t = target();
+    if (!t) return;
+    scaleTarget(t, pinch.start, k);
+    t.rot = snapAngle((pinch.start.rot || 0) + ((s.ang - pinch.ang) * 180) / Math.PI);
+    t.x = (pinch.start.x ?? 0.5) + (s.mid[0] - pinch.mid[0]) / disp.w;
+    t.y = (pinch.start.y ?? 0.5) + (s.mid[1] - pinch.mid[1]) / disp.h;
+  }
+  function wheel(e) {
+    if (!src) return;
+    if (tool === 'crop') {
+      e.preventDefault();
+      cropAnim = false;
+      zoomCrop({ ...cropBox }, Math.exp(e.deltaY * 0.0015));
+      commitSoon();
+      clearTimeout(animTimer);
+      animTimer = setTimeout(() => (cropAnim = true), 200);
+      return;
+    }
+    const t = target();
+    if (!t || tool === 'draw' || tool === 'redact' || tool === 'select') return;
+    e.preventDefault();
+    scaleTarget(t, $state.snapshot(t), Math.exp(-e.deltaY * 0.0015));
+    commitSoon();
+  }
+  let animTimer = 0;
 
   // ---------- select ----------
   function selectDown(e, p) {
@@ -527,30 +1025,16 @@
     x.restore();
   }
 
-  // ---------- layers ----------
-  const LNAME = { text: 'Text', draw: 'Drawing', redact: 'Hidden part', sel: 'Selection edit', fill: 'Fill', image: 'Photo' };
-  function moveLayer(i, d) {
-    const j = i + d;
-    if (j < 0 || j >= recipe.layers.length) return;
-    const a = recipe.layers;
-    [a[i], a[j]] = [a[j], a[i]];
-    sel = j;
+  // ---------- layer list: drag to reorder ----------
+  let dragFrom = -1;
+  function dropOn(i) {
+    if (dragFrom < 0 || dragFrom === i) return;
+    const [l] = recipe.layers.splice(dragFrom, 1);
+    recipe.layers.splice(i, 0, l);
+    sel = i;
+    dragFrom = -1;
     commit();
   }
-  async function addPhotoLayer() {
-    let list = [];
-    try { list = (await api.items({ view: 'photos', limit: 60 })).items.filter((x) => x.id !== it.id); } catch (e) { return errToast(e); }
-    const id = await ask({
-      title: 'Add a photo on top',
-      choices: list.map((x) => ({ label: x.name, value: x.id, thumb: api.thumbUrl(x.id) })),
-      buttons: [{ label: 'Cancel', value: null }],
-    });
-    if (id == null) return;
-    recipe.layers.push({ t: 'image', id, x: 0.7, y: 0.3, w: 0.35, o: 1 });
-    sel = recipe.layers.length - 1;
-    commit();
-  }
-  const selLayer = $derived(sel >= 0 ? recipe.layers[sel] : null);
 
   // ---------- saving ----------
   async function revertAll() {
@@ -602,31 +1086,92 @@
   function key(e) {
     if (app.dialog || saving) return;
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key.toLowerCase() === 'z') {
+    const k = e.key.toLowerCase();
+    if (mod && k === 'z') {
       e.preventDefault();
       e.shiftKey ? redo() : undo();
-    } else if (mod && e.key.toLowerCase() === 'y') {
+    } else if (mod && k === 'y') {
       e.preventDefault();
       redo();
     } else if (e.target.closest('input,textarea,select')) {
+      if (e.key === 'Escape') e.target.blur();
       return;
+    } else if (mod && k === 'd' && selObj) {
+      e.preventDefault();
+      duplicate();
+    } else if (mod && (e.key === ']' || e.key === '[') && sel >= 0) {
+      e.preventDefault();
+      arrange(e.key === ']' ? (e.shiftKey ? 'front' : 1) : e.shiftKey ? 'back' : -1);
+    } else if (e.key.startsWith('Arrow') && target() && tool !== 'crop') {
+      e.preventDefault();
+      const t = target();
+      const step = (e.shiftKey ? 10 : 1) / Math.max(disp.w, disp.h);
+      if (e.key === 'ArrowLeft') t.x -= step;
+      if (e.key === 'ArrowRight') t.x += step;
+      if (e.key === 'ArrowUp') t.y -= step;
+      if (e.key === 'ArrowDown') t.y += step;
+      commitSoon();
     } else if (e.key === '\\' && !e.repeat) {
       comparing = true;
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && sel >= 0) {
       e.preventDefault();
       delLayer(sel);
+    } else if (e.key === 'Enter' && tool === 'crop') {
+      e.preventDefault();
+      cropDone();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      cancel();
+      if (tool === 'crop') cropCancel();
+      else if (sel >= 0 || selPhoto) { sel = -1; selPhoto = false; }
+      else cancel();
     }
   }
   function keyUp(e) {
     if (e.key === '\\') comparing = false;
   }
+  const dateValue = (ts) => {
+    const d = new Date((ts || 0) * 1000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
 </script>
 
 <svelte:window onkeydown={key} onkeyup={keyUp} />
 {#if saving}<SaveDialog item={it} {natural} copy={saving === 'copy'} onsave={saveWith} oncancel={() => (saving = null)} />{/if}
+
+{#snippet swatches(value, set, label, none = false)}
+  <div class="sw-row" role="group" aria-label={label}>
+    {#if none}<button class="swatch none" class:on={!value} aria-label="None" onclick={() => set('')}></button>{/if}
+    {#each COLORS as c}<button class="swatch" class:on={value === c} style="background:{c}" aria-label="{label} {c}" onclick={() => set(c)}></button>{/each}
+    <input type="color" value={value && value.startsWith('#') ? value : '#ffffff'} aria-label="Any {label.toLowerCase()}" oninput={(e) => set(e.target.value, true)} onchange={commit} />
+  </div>
+{/snippet}
+
+{#snippet arrangeBlock()}
+  <div class="sect">
+    <p class="hint">Position</p>
+    <div class="brow icons">
+      <button class="btn sm" title="Align left" onclick={() => align('left')}>⇤</button>
+      <button class="btn sm" title="Center across" onclick={() => align('center')}>↔</button>
+      <button class="btn sm" title="Align right" onclick={() => align('right')}>⇥</button>
+      <button class="btn sm" title="Align top" onclick={() => align('top')}>⤒</button>
+      <button class="btn sm" title="Center up and down" onclick={() => align('middle')}>↕</button>
+      <button class="btn sm" title="Align bottom" onclick={() => align('bottom')}>⤓</button>
+    </div>
+    {#if selObj}
+      <label class="sl"><span>Turn</span><output>{Math.round(selObj.rot || 0)}°</output>
+        <input type="range" min="-180" max="180" value={selObj.rot || 0} oninput={(e) => (selObj.rot = snapAngle(+e.target.value))} onchange={commit} ondblclick={() => { selObj.rot = 0; commit(); }} /></label>
+      <label class="sl"><span>Opacity</span><output>{Math.round((selObj.o ?? 1) * 100)}</output>
+        <input type="range" min="5" max="100" value={Math.round((selObj.o ?? 1) * 100)} oninput={(e) => (selObj.o = +e.target.value / 100)} onchange={commit} /></label>
+      <div class="brow">
+        <button class="btn sm" onclick={duplicate}><Icon name="copy" size={16} />Duplicate</button>
+        <button class="btn sm" onclick={() => arrange('front')} disabled={sel === recipe.layers.length - 1}><Icon name="front" size={16} />To front</button>
+        <button class="btn sm" onclick={() => arrange('back')} disabled={sel === 0}><Icon name="back" size={16} />To back</button>
+        <button class="btn sm" onclick={() => { selObj.lock = !selObj.lock; commit(); }}><Icon name={selObj.lock ? 'unlock' : 'lock'} size={16} />{selObj.lock ? 'Unlock' : 'Lock'}</button>
+        <button class="btn sm ghost" onclick={() => delLayer(sel)}><Icon name="trash" size={16} />Delete</button>
+      </div>
+    {/if}
+  </div>
+{/snippet}
 
 <div class="editor" role="dialog" aria-modal="true" aria-label="Edit {it.name}">
   <div class="vbar">
@@ -644,28 +1189,67 @@
   <div class="ewrap">
     <nav class="etools" aria-label="Tools">
       {#each TOOLS as [k, l, i]}
-        <button class:on={tool === k} onclick={() => { tool = k; if (k !== 'text') sel = -1; }} aria-pressed={tool === k}><Icon name={i} /><span>{l}</span></button>
+        <button class:on={tool === k} onclick={() => setTool(k)} aria-pressed={tool === k}><Icon name={i} /><span>{l}</span></button>
       {/each}
     </nav>
 
-    <div class="ecanvas" bind:this={stage} class:drawing={tool === 'draw' || tool === 'redact' || tool === 'select'}>
+    <div class="ecanvas" bind:this={stage} class:drawing={tool === 'draw' || tool === 'redact' || tool === 'select'} class:cropping={tool === 'crop'}
+      onpointerdowncapture={gDown} onpointermovecapture={gMove} onpointerupcapture={gUp} onpointercancelcapture={gUp} onwheel={wheel}>
       {#if loadErr}
         <div class="empty"><p>{loadErr}</p></div>
       {:else if !src}
         <span class="spin"></span>
+      {:else if tool === 'crop' && cropGeom}
+        <div class="docwrap crop" class:anim={cropAnim} style="left:{cropGeom.left}px;top:{cropGeom.top}px;width:{cropGeom.w}px;height:{cropGeom.h}px">
+          <canvas bind:this={view} style="width:100%;height:100%"></canvas>
+          <div class="cropbox" style="left:{cropBox.x * 100}%;top:{cropBox.y * 100}%;width:{cropBox.w * 100}%;height:{cropBox.h * 100}%" role="presentation" onpointerdown={(e) => cropDrag(e, 'move')}>
+            <i class="g1"></i><i class="g2"></i>
+            {#each ['tl', 'tr', 'bl', 'br', 't', 'b', 'l', 'r'] as h}
+              <span class="h h-{h}" role="presentation" onpointerdown={(e) => cropDrag(e, h)}></span>
+            {/each}
+          </div>
+        </div>
+        <div class="cropbar">
+          <button class="btn sm" onclick={cropCancel}>Cancel</button>
+          <span class="hint hide-sm">Drag the photo to move it · scroll or pinch to zoom</span>
+          <button class="btn sm pri" onclick={cropDone}><Icon name="check" size={16} />Done</button>
+        </div>
       {:else}
         <div class="docwrap" style="width:{disp.w}px;height:{disp.h}px">
-          <canvas bind:this={view} style="width:{disp.w}px;height:{disp.h}px" onpointerdown={canvasDown}></canvas>
-          {#if tool === 'crop'}
-            <div class="cropbox" style="left:{cropBox.x * 100}%;top:{cropBox.y * 100}%;width:{cropBox.w * 100}%;height:{cropBox.h * 100}%" role="presentation" onpointerdown={(e) => cropDrag(e, 'move')}>
-              <i class="g1"></i><i class="g2"></i>
-              {#each ['tl', 'tr', 'bl', 'br', 't', 'b', 'l', 'r'] as h}
-                <span class="h {h}" role="presentation" onpointerdown={(e) => cropDrag(e, h)}></span>
-              {/each}
+          <canvas bind:this={view} style="width:{disp.w}px;height:{disp.h}px" onpointerdown={canvasDown} ondblclick={canvasDbl}></canvas>
+          {#if guides.v}<i class="guide v"></i>{/if}
+          {#if guides.h}<i class="guide h"></i>{/if}
+          {#if obox}
+            <div class="obox" class:locked={selObj?.lock} style="left:{obox.cx * f}px;top:{obox.cy * f}px;width:{obox.w * f}px;height:{obox.h * f}px;transform:translate(-50%,-50%) rotate({obox.rot}deg)">
+              {#if !selObj?.lock}
+                {#each ['tl', 'tr', 'bl', 'br'] as h}<span class="oh h-{h}" role="presentation" onpointerdown={scaleDrag}></span>{/each}
+                {#if selObj?.t === 'shape'}
+                  <span class="os l" role="presentation" onpointerdown={(e) => stretchDrag(e, 'x')}></span>
+                  <span class="os r" role="presentation" onpointerdown={(e) => stretchDrag(e, 'x')}></span>
+                  {#if selObj.kind !== 'line' && selObj.kind !== 'arrow'}
+                    <span class="os t" role="presentation" onpointerdown={(e) => stretchDrag(e, 'y')}></span>
+                    <span class="os b" role="presentation" onpointerdown={(e) => stretchDrag(e, 'y')}></span>
+                  {/if}
+                {/if}
+                <span class="orot" role="presentation" title="Turn" onpointerdown={rotateDrag}><Icon name="rotate" size={14} /></span>
+              {/if}
             </div>
-          {/if}
-          {#if selBox}
-            <div class="selbox" style="left:{selBox.x * 100}%;top:{selBox.y * 100}%;width:{selBox.w * 100}%;height:{selBox.h * 100}%"></div>
+            {#if otools}
+              <div class="otools" style="left:{otools.left}px;top:{otools.top}px">
+                {#if selText}<button onclick={editText} title="Edit text"><Icon name="edit" size={16} /></button>{/if}
+                {#if selObj?.t === 'sticker' && (O.STYLES[selObj.kind] || 1) > 1}<button onclick={() => nextStyle(selObj)} title="Next look"><Icon name="palette" size={16} /></button>{/if}
+                {#if selObj}
+                  <button onclick={duplicate} title="Duplicate (Ctrl+D)"><Icon name="copy" size={16} /></button>
+                  <button onclick={() => arrange(1)} title="Forward (Ctrl+])" disabled={sel === recipe.layers.length - 1}><Icon name="front" size={16} /></button>
+                  <button onclick={() => arrange(-1)} title="Backward (Ctrl+[)" disabled={sel === 0}><Icon name="back" size={16} /></button>
+                  <button onclick={() => { selObj.lock = !selObj.lock; commit(); }} title={selObj.lock ? 'Unlock' : 'Lock'}><Icon name={selObj.lock ? 'unlock' : 'lock'} size={16} /></button>
+                  <button onclick={() => delLayer(sel)} title="Delete"><Icon name="trash" size={16} /></button>
+                {:else}
+                  <button onclick={() => fitPhoto('fit')} title="Fit inside">Fit</button>
+                  <button onclick={() => fitPhoto('fill')} title="Fill the canvas">Fill</button>
+                {/if}
+              </div>
+            {/if}
           {/if}
         </div>
         <button class="cmpfab show-sm" onpointerdown={() => (comparing = true)} onpointerup={() => (comparing = false)} onpointerleave={() => (comparing = false)}>Hold to compare</button>
@@ -676,16 +1260,31 @@
       {#if tool === 'adjust'}
         <div class="ehead"><h4>Adjust</h4><button class="btn sm" onclick={auto} disabled={!src}><Icon name="wand" size={16} />Auto</button></div>
         {#each R.ADJ as [k, l, mn, mx]}
-          <label class="sl"><span>{l}</span><output>{recipe.adj[k]}</output>
-            <input type="range" min={mn} max={mx} value={recipe.adj[k]} oninput={(e) => setAdj(k, e.target.value)} onchange={commit} ondblclick={() => { setAdj(k, 0); commit(); }} />
+          <label class="sl"><span>{l}</span><output>{recipe.adj[k] || 0}</output>
+            <input type="range" min={mn} max={mx} value={recipe.adj[k] || 0} oninput={(e) => setAdj(k, e.target.value)} onchange={commit} ondblclick={() => { setAdj(k, 0); commit(); }} />
           </label>
         {/each}
+        <div class="sect">
+          <h4>Color</h4>
+          <p class="hint">Tint the shadows and the highlights.</p>
+          {#each [['sh', 'shK', 'Shadows'], ['hi', 'hiK', 'Highlights']] as [ck, kk, label]}
+            <div class="sw-row" role="group" aria-label="{label} color">
+              <span class="lbl">{label}</span>
+              {#each TONES as c}<button class="swatch sm" class:on={recipe.tone?.[ck] === c && recipe.tone?.[kk]} style="background:{c}" aria-label="{label} {c}" onclick={() => { setTone(ck, c); if (!recipe.tone[kk]) recipe.tone[kk] = 40; commit(); }}></button>{/each}
+            </div>
+            <label class="sl"><span>{label} amount</span><output>{recipe.tone?.[kk] || 0}</output>
+              <input type="range" min="0" max="100" value={recipe.tone?.[kk] || 0} oninput={(e) => setTone(kk, +e.target.value)} onchange={commit} ondblclick={() => { setTone(kk, 0); commit(); }} /></label>
+          {/each}
+        </div>
         <p class="hint">Double-click a slider to reset it.</p>
       {:else if tool === 'filters'}
         <h4>Filters</h4>
-        <div class="presets">
+        <div class="fgrid">
           {#each R.FILTERS as [k, l]}
-            <button class:on={recipe.filter === k} onclick={() => { recipe.filter = k; commit(); }}>{l}</button>
+            <button class:on={recipe.filter === k} onclick={() => { recipe.filter = k; commit(); }}>
+              {#if filterThumbs[k]}<img src={filterThumbs[k]} alt="" />{:else}<i></i>{/if}
+              <span>{l}</span>
+            </button>
           {/each}
         </div>
         {#if recipe.filter !== 'none'}
@@ -700,47 +1299,241 @@
         </div>
         <label class="sl"><span>Straighten</span><output>{recipe.straighten}°</output>
           <input type="range" min="-45" max="45" step="0.5" value={recipe.straighten} oninput={(e) => (recipe.straighten = +e.target.value)} onchange={commit} ondblclick={() => { recipe.straighten = 0; commit(); }} /></label>
+        <label class="sl"><span>Zoom</span><output>{Math.round(100 / Math.max(cropBox.w, cropBox.h))}%</output>
+          <input type="range" min="100" max="800" value={Math.round(100 / Math.max(cropBox.w, cropBox.h))} oninput={(e) => { cropAnim = false; zoomCrop({ ...cropBox }, 100 / +e.target.value / Math.max(cropBox.w, cropBox.h)); }} onchange={() => { cropAnim = true; commit(); }} /></label>
         <div class="brow">
           <button class="btn sm" onclick={() => turn(-1)}>Rotate left</button>
           <button class="btn sm" onclick={() => turn(1)}>Rotate right</button>
           <button class="btn sm" onclick={() => flip('flipH')}>Flip ↔</button>
           <button class="btn sm" onclick={() => flip('flipV')}>Flip ↕</button>
         </div>
-        {#if recipe.crop}<button class="btn sm ghost" onclick={() => { recipe.crop = null; aspect = 0; commit(); }}>Reset crop</button>{/if}
-        <p class="hint">Drag the frame or its edges. Switch tools to see the result.</p>
-      {:else if tool === 'resize'}
-        <h4>Resize</h4>
-        <p class="hint">Now {natural.w} × {natural.h}</p>
-        <div class="two">
-          <label class="fld">Width<input class="inp" type="number" min="1" max="20000" value={rw} onchange={(e) => setW(e.target.value)} /></label>
-          <label class="fld">Height<input class="inp" type="number" min="1" max="20000" value={rh} onchange={(e) => setH(e.target.value)} /></label>
-        </div>
-        <label class="ck"><input type="checkbox" bind:checked={keep} /> Keep proportions (off stretches the photo)</label>
+        {#if recipe.crop || recipe.straighten}<button class="btn sm ghost" onclick={() => { recipe.crop = null; recipe.straighten = 0; aspect = 0; commit(); }}>Reset</button>{/if}
+        <p class="hint">Drag the corners to crop: the picture zooms in to the frame when you let go. Drag inside the frame to move the photo, and scroll or pinch to zoom. Nothing is cut until you save, so you can come back and change it.</p>
+      {:else if tool === 'format'}
+        <h4>Format</h4>
+        <p class="hint">Change the shape without cutting the photo. The space around it is filled for you.</p>
         <div class="chips">
-          {#each [100, 75, 50, 25] as pc}<button onclick={() => { setW(Math.round((natural.w * pc) / 100)); if (!keep) setH(Math.round((natural.h * pc) / 100)); }}>{pc}%</button>{/each}
-          {#each [3840, 1920, 1080] as px}<button onclick={() => (natural.w >= natural.h ? setW(px) : setH(px))}>{px} px</button>{/each}
+          <button class:on={!recipe.canvas} onclick={() => setRatio(0)}>Original</button>
+          {#each F.RATIOS as [l, r]}<button class:on={recipe.canvas && Math.abs(recipe.canvas.ratio - r) < 0.001} onclick={() => setRatio(r)}>{l}</button>{/each}
         </div>
-        <button class="btn sm pri" onclick={applySize}>Apply</button>
-      {:else if tool === 'text'}
-        <div class="ehead"><h4>Text</h4><button class="btn sm pri" onclick={addText}><Icon name="plus" size={16} />Add text</button></div>
-        {#if selText}
-          <label class="fld">Text<textarea class="inp" rows="2" value={selText.text} oninput={(e) => (selText.text = e.target.value)} onchange={commit}></textarea></label>
-          <label class="fld">Font
-            <select class="inp" value={selText.font} onchange={(e) => { selText.font = e.target.value; commit(); }}>
-              <option value="sans">Sans</option><option value="serif">Serif</option><option value="mono">Mono</option><option value="hand">Handwriting</option>
-            </select></label>
-          <label class="sl"><span>Size</span><output>{selText.size}</output>
-            <input type="range" min="10" max="400" value={selText.size} oninput={(e) => (selText.size = +e.target.value)} onchange={commit} /></label>
-          <div class="sw-row" role="group" aria-label="Text color">
-            {#each COLORS as c}<button class="swatch" class:on={selText.color === c} style="background:{c}" aria-label="Color {c}" onclick={() => { selText.color = c; commit(); }}></button>{/each}
-            <input type="color" value={selText.color} aria-label="Any color" onchange={(e) => { selText.color = e.target.value; commit(); }} />
+        <div class="two ratio">
+          <label class="fld">Width<input class="inp" type="number" min="1" max="100" bind:value={customW} /></label>
+          <label class="fld">Height<input class="inp" type="number" min="1" max="100" bind:value={customH} /></label>
+          <button class="btn sm" onclick={() => setRatio(Math.max(0.1, Math.min(10, (+customW || 1) / (+customH || 1))))}>Use {customW}:{customH}</button>
+        </div>
+        {#if recipe.canvas}
+          <div class="sect">
+            <h4>Background</h4>
+            <div class="chips">
+              {#each [['blur', 'Blurred photo'], ['color', 'Color'], ['gradient', 'Gradient'], ['photo', 'Another picture']] as [k, l]}
+                <button class:on={recipe.canvas.bg.mode === k} onclick={() => { if (k === 'photo' && !recipe.canvas.bg.id && !recipe.canvas.bg.src) pickBgPhoto(false); else { setCanvasBg({ mode: k }); commit(); } }}>{l}</button>
+              {/each}
+            </div>
+            {#if recipe.canvas.bg.mode === 'blur' || recipe.canvas.bg.mode === 'photo'}
+              {#if recipe.canvas.bg.mode === 'photo'}
+                <div class="brow">
+                  <button class="btn sm" onclick={() => pickBgPhoto(false)}>From the library</button>
+                  <button class="btn sm" onclick={() => pickBgPhoto(true)}><Icon name="upload" size={16} />From this device</button>
+                </div>
+              {/if}
+              <label class="sl"><span>Blur</span><output>{recipe.canvas.bg.blur ?? 0}</output>
+                <input type="range" min="0" max="100" value={recipe.canvas.bg.blur ?? 0} oninput={(e) => setCanvasBg({ blur: +e.target.value })} onchange={commit} /></label>
+              <label class="sl"><span>Darken</span><output>{recipe.canvas.bg.dim || 0}</output>
+                <input type="range" min="0" max="100" value={recipe.canvas.bg.dim || 0} oninput={(e) => setCanvasBg({ dim: +e.target.value })} onchange={commit} /></label>
+            {:else if recipe.canvas.bg.mode === 'color'}
+              {@render swatches(recipe.canvas.bg.color, (c, live) => { setCanvasBg({ color: c }); if (!live) commit(); }, 'Background color')}
+            {:else if recipe.canvas.bg.mode === 'gradient'}
+              <div class="grads">
+                {#each F.GRADIENTS as [a, b]}<button class:on={recipe.canvas.bg.color === a && recipe.canvas.bg.c2 === b} style="background:linear-gradient(160deg,{a},{b})" aria-label="Gradient" onclick={() => { setCanvasBg({ color: a, c2: b }); commit(); }}></button>{/each}
+              </div>
+              <div class="sw-row"><span class="lbl">Colors</span>
+                <input type="color" value={recipe.canvas.bg.color} aria-label="First color" oninput={(e) => setCanvasBg({ color: e.target.value })} onchange={commit} />
+                <input type="color" value={recipe.canvas.bg.c2} aria-label="Second color" oninput={(e) => setCanvasBg({ c2: e.target.value })} onchange={commit} />
+              </div>
+            {/if}
           </div>
-          <label class="ck"><input type="checkbox" checked={selText.bold} onchange={(e) => { selText.bold = e.target.checked; commit(); }} /> Bold</label>
-          <label class="ck"><input type="checkbox" checked={selText.shadow} onchange={(e) => { selText.shadow = e.target.checked; commit(); }} /> Shadow</label>
-          <label class="ck"><input type="checkbox" checked={!!selText.bg} onchange={(e) => { selText.bg = e.target.checked ? 'rgba(0,0,0,.55)' : ''; commit(); }} /> Background</label>
-          <button class="btn sm ghost" onclick={() => delLayer(sel)}><Icon name="trash" size={16} />Remove this text</button>
+          <div class="sect">
+            <h4>Photo</h4>
+            <div class="brow">
+              <button class="btn sm" onclick={() => fitPhoto('fit')}>Fit</button>
+              <button class="btn sm" onclick={() => fitPhoto('fill')}>Fill</button>
+              <button class="btn sm" onclick={() => { selPhoto = true; sel = -1; }}>Select to move</button>
+            </div>
+            <label class="sl"><span>Size</span><output>{Math.round((recipe.canvas.fit.s ?? 1) * 100)}%</output>
+              <input type="range" min="20" max="300" value={Math.round((recipe.canvas.fit.s ?? 1) * 100)} oninput={(e) => (recipe.canvas.fit.s = +e.target.value / 100)} onchange={commit} /></label>
+            <label class="sl"><span>Turn</span><output>{Math.round(recipe.canvas.fit.rot || 0)}°</output>
+              <input type="range" min="-180" max="180" value={recipe.canvas.fit.rot || 0} oninput={(e) => (recipe.canvas.fit.rot = snapAngle(+e.target.value))} onchange={commit} ondblclick={() => { recipe.canvas.fit.rot = 0; commit(); }} /></label>
+            <label class="sl"><span>Rounded corners</span><output>{recipe.canvas.fit.radius || 0}</output>
+              <input type="range" min="0" max="100" value={recipe.canvas.fit.radius || 0} oninput={(e) => (recipe.canvas.fit.radius = +e.target.value)} onchange={commit} /></label>
+            <label class="ck"><input type="checkbox" checked={!!recipe.canvas.fit.shadow} onchange={(e) => { recipe.canvas.fit.shadow = e.target.checked; commit(); }} /> Shadow</label>
+            <p class="hint">Drag the photo to move it. Use the corners, the wheel or two fingers to resize it.</p>
+          </div>
+        {/if}
+        <div class="sect">
+          <h4>Pixel size</h4>
+          <p class="hint">Now {natural.w} × {natural.h}</p>
+          <div class="two">
+            <label class="fld">Width<input class="inp" type="number" min="1" max="20000" value={rw} onchange={(e) => setW(e.target.value)} /></label>
+            <label class="fld">Height<input class="inp" type="number" min="1" max="20000" value={rh} onchange={(e) => setH(e.target.value)} /></label>
+          </div>
+          <label class="ck"><input type="checkbox" bind:checked={keep} /> Keep proportions (off stretches the photo)</label>
+          <div class="chips">
+            {#each [100, 75, 50, 25] as pc}<button onclick={() => { setW(Math.round((natural.w * pc) / 100)); if (!keep) setH(Math.round((natural.h * pc) / 100)); }}>{pc}%</button>{/each}
+            {#each [3840, 1920, 1080] as px}<button onclick={() => (natural.w >= natural.h ? setW(px) : setH(px))}>{px} px</button>{/each}
+          </div>
+          <button class="btn sm pri" onclick={applySize}>Apply size</button>
+        </div>
+      {:else if tool === 'text'}
+        <div class="ehead"><h4>Text</h4><button class="btn sm pri" onclick={() => addText()}><Icon name="plus" size={16} />Add text</button></div>
+        {#if selText}
+          <textarea class="inp tedit" rows="2" bind:this={textBox} value={selText.text} oninput={(e) => (selText.text = e.target.value)} onchange={commit} aria-label="Text"></textarea>
+          <div class="fonts">
+            {#each O.FONT_NAMES as [k, l]}<button class:on={selText.font === k} style="font-family:{O.FONTS[k]}" onclick={() => { selText.font = k; commit(); }}>{l}</button>{/each}
+          </div>
+          {@render swatches(selText.color, (c, live) => { selText.color = c; if (!live) commit(); }, 'Text color')}
+          <label class="sl"><span>Size</span><output>{Math.round(selText.size)}</output>
+            <input type="range" min="10" max="400" value={selText.size} oninput={(e) => (selText.size = +e.target.value)} onchange={commit} /></label>
+          <div class="brow tseg">
+            {#each [['left', 'Left'], ['center', 'Center'], ['right', 'Right']] as [k, l]}<button class="btn sm" class:on={(selText.align || 'center') === k} onclick={() => { selText.align = k; commit(); }}>{l}</button>{/each}
+          </div>
+          <div class="brow tseg">
+            <button class="btn sm" class:on={selText.bold} onclick={() => { selText.bold = !selText.bold; commit(); }}><b>B</b></button>
+            <button class="btn sm" class:on={selText.italic} onclick={() => { selText.italic = !selText.italic; commit(); }}><i>I</i></button>
+            <button class="btn sm" class:on={selText.upper} onclick={() => { selText.upper = !selText.upper; commit(); }}>AA</button>
+            <button class="btn sm" class:on={selText.shadow} onclick={() => { selText.shadow = !selText.shadow; commit(); }}>Shadow</button>
+          </div>
+          <p class="hint">Background</p>
+          <div class="chips">
+            <button class:on={!selText.bg} onclick={() => { selText.bg = ''; commit(); }}>None</button>
+            <button class:on={selText.bg && selText.bgLines} onclick={() => { selText.bg = selText.bg || 'rgba(0,0,0,.6)'; selText.bgLines = true; commit(); }}>Behind each line</button>
+            <button class:on={selText.bg && !selText.bgLines} onclick={() => { selText.bg = selText.bg || 'rgba(0,0,0,.6)'; selText.bgLines = false; commit(); }}>Box</button>
+          </div>
+          {#if selText.bg}{@render swatches(selText.bg, (c, live) => { selText.bg = c; if (!live) commit(); }, 'Background color')}{/if}
+          <p class="hint">Effect</p>
+          <div class="chips">
+            {#each O.TEXT_FX as [k, l]}<button class:on={(selText.fx || 'none') === k} onclick={() => { selText.fx = k; if (k === 'shadow') { selText.fx = 'none'; selText.shadow = true; } commit(); }}>{l}</button>{/each}
+          </div>
+          {#if selText.fx === 'outline' || selText.fx === 'echo'}{@render swatches(selText.fxColor, (c, live) => { selText.fxColor = c; if (!live) commit(); }, 'Effect color')}{/if}
+          <label class="sl"><span>Letter spacing</span><output>{selText.spacing || 0}</output>
+            <input type="range" min="-10" max="60" value={selText.spacing || 0} oninput={(e) => (selText.spacing = +e.target.value)} onchange={commit} ondblclick={() => { selText.spacing = 0; commit(); }} /></label>
+          <label class="sl"><span>Line height</span><output>{(selText.lh || 1.2).toFixed(1)}</output>
+            <input type="range" min="0.8" max="2.5" step="0.1" value={selText.lh || 1.2} oninput={(e) => (selText.lh = +e.target.value)} onchange={commit} /></label>
+          {@render arrangeBlock()}
         {:else}
-          <p class="hint">Add text, or tap text on the photo to change it. Drag it to move it.</p>
+          <p class="hint">Pick a style to start, or tap text on the photo to change it.</p>
+          <div class="tstyles">
+            {#each TEXT_STYLES as [l, s]}
+              <button onclick={() => addText(s)} style="font-family:{O.FONTS[s.font]};font-weight:{s.bold ? 700 : 500};font-style:{s.italic ? 'italic' : 'normal'};{s.fx === 'neon' ? `color:#fff;text-shadow:0 0 8px ${s.color}, 0 0 16px ${s.color}` : ''};{s.bg ? `background:${s.bg};color:${s.color || '#fff'}` : ''};{s.fx === 'outline' ? '-webkit-text-stroke:1px #000' : ''}">{s.upper ? l.toUpperCase() : l}</button>
+            {/each}
+          </div>
+        {/if}
+      {:else if tool === 'elements'}
+        {#if selObj && selObj.t !== 'text'}
+          <div class="ehead"><h4>{O.layerName(selObj)}</h4><button class="btn sm" onclick={() => (sel = -1)}>Done</button></div>
+          {#if selObj.t === 'sticker'}
+            {#if (O.STYLES[selObj.kind] || 1) > 1}
+              <button class="btn sm" onclick={() => nextStyle(selObj)}><Icon name="palette" size={16} />Next look ({(selObj.style || 0) + 1} of {O.STYLES[selObj.kind]})</button>
+            {/if}
+            {#if ['location', 'mention', 'hashtag', 'link'].includes(selObj.kind)}
+              <label class="fld">{{ location: 'Place', mention: 'Who', hashtag: 'Hashtag', link: 'Link' }[selObj.kind]}<input class="inp" value={selObj.text} oninput={(e) => (selObj.text = e.target.value)} onchange={commit} /></label>
+              {#if selObj.kind === 'location' && it.lat != null}<p class="hint">Taken at {it.lat.toFixed(4)}, {it.lon.toFixed(4)}.</p>{/if}
+            {:else if selObj.kind === 'music'}
+              <label class="fld">Song<input class="inp" value={selObj.title} oninput={(e) => (selObj.title = e.target.value)} onchange={commit} /></label>
+              <label class="fld">Artist<input class="inp" value={selObj.artist} oninput={(e) => (selObj.artist = e.target.value)} onchange={commit} /></label>
+              <div class="brow"><button class="btn sm" onclick={pickCover}>Choose a cover</button>{#if selObj.cover}<button class="btn sm ghost" onclick={() => { selObj.cover = null; commit(); }}>No cover</button>{/if}</div>
+            {:else if selObj.kind === 'weather'}
+              <div class="two">
+                <label class="fld">Temperature<input class="inp" type="number" value={selObj.temp} oninput={(e) => (selObj.temp = +e.target.value)} onchange={commit} /></label>
+                <div class="fld">Unit<div class="brow tseg"><button class="btn sm" class:on={selObj.unit !== 'F'} onclick={() => { if (selObj.unit === 'F') selObj.temp = Math.round(((selObj.temp - 32) * 5) / 9); selObj.unit = 'C'; commit(); }}>°C</button><button class="btn sm" class:on={selObj.unit === 'F'} onclick={() => { if (selObj.unit !== 'F') selObj.temp = Math.round((selObj.temp * 9) / 5 + 32); selObj.unit = 'F'; commit(); }}>°F</button></div></div>
+              </div>
+              <div class="emo sm">
+                {#each O.WEATHER as [k, e, l]}<button class:on={selObj.icon === k} title={l} onclick={() => { selObj.icon = k; commit(); }}>{e}</button>{/each}
+              </div>
+              <label class="fld">Place (shown on the card look)<input class="inp" value={selObj.place} oninput={(e) => (selObj.place = e.target.value)} onchange={commit} /></label>
+            {:else if selObj.kind === 'time'}
+              <div class="two">
+                <label class="fld">Time<input class="inp" value={selObj.text} oninput={(e) => (selObj.text = e.target.value)} onchange={commit} /></label>
+                <label class="fld">AM / PM<input class="inp" value={selObj.ampm} oninput={(e) => (selObj.ampm = e.target.value)} onchange={commit} /></label>
+              </div>
+              <p class="hint">Starts at the time the photo was taken.</p>
+            {:else if selObj.kind === 'date'}
+              <label class="fld">Date<input class="inp" type="date" value={dateValue(selObj.ts)} onchange={(e) => { const [y, m, d] = e.target.value.split('-').map(Number); if (y) { selObj.ts = Math.floor(new Date(y, m - 1, d, 12).getTime() / 1000); commit(); } }} /></label>
+              <p class="hint">Starts at the day the photo was taken.</p>
+            {:else if selObj.kind === 'poll'}
+              <label class="fld">Question<input class="inp" value={selObj.q} oninput={(e) => (selObj.q = e.target.value)} onchange={commit} /></label>
+              <div class="two">
+                <label class="fld">Answer 1<input class="inp" value={selObj.a} oninput={(e) => (selObj.a = e.target.value)} onchange={commit} /></label>
+                <label class="fld">Answer 2<input class="inp" value={selObj.b} oninput={(e) => (selObj.b = e.target.value)} onchange={commit} /></label>
+              </div>
+            {:else if selObj.kind === 'countdown'}
+              <label class="fld">Title<input class="inp" value={selObj.title} oninput={(e) => (selObj.title = e.target.value)} onchange={commit} /></label>
+              <label class="fld">When<input class="inp" placeholder="Fri 8 PM" value={selObj.when} oninput={(e) => (selObj.when = e.target.value)} onchange={commit} /></label>
+            {:else if selObj.kind === 'quote'}
+              <label class="fld">Quote<textarea class="inp" rows="2" value={selObj.text} oninput={(e) => (selObj.text = e.target.value)} onchange={commit}></textarea></label>
+              <label class="fld">By<input class="inp" value={selObj.by} oninput={(e) => (selObj.by = e.target.value)} onchange={commit} /></label>
+            {:else if selObj.kind === 'emoji'}
+              <div class="emo">
+                {#each O.EMOJI as e}<button class:on={selObj.ch === e} onclick={() => { selObj.ch = e; commit(); }}>{e}</button>{/each}
+              </div>
+            {/if}
+            <label class="sl"><span>Size</span><output>{Math.round((selObj.s || 1) * 100)}%</output>
+              <input type="range" min="15" max="600" value={Math.round((selObj.s || 1) * 100)} oninput={(e) => (selObj.s = +e.target.value / 100)} onchange={commit} /></label>
+          {:else if selObj.t === 'shape'}
+            <p class="hint">Fill</p>
+            {@render swatches(selObj.fill, (c, live) => { selObj.fill = c; if (!live) commit(); }, 'Fill color', true)}
+            <p class="hint">Outline</p>
+            {@render swatches(selObj.stroke, (c, live) => { selObj.stroke = c; if (!live) commit(); }, 'Outline color', true)}
+            <label class="sl"><span>Outline width</span><output>{Math.round(selObj.sw ?? 8)}</output>
+              <input type="range" min="1" max="80" value={selObj.sw ?? 8} oninput={(e) => (selObj.sw = +e.target.value)} onchange={commit} /></label>
+            {#if selObj.kind === 'rect' || selObj.kind === 'rounded'}
+              <label class="sl"><span>Rounded corners</span><output>{Math.round(selObj.r || 0)}</output>
+                <input type="range" min="0" max="300" value={selObj.r || 0} oninput={(e) => (selObj.r = +e.target.value)} onchange={commit} /></label>
+            {/if}
+            <label class="sl"><span>Width</span><output>{Math.round(selObj.w)}</output>
+              <input type="range" min="10" max="2000" value={selObj.w} oninput={(e) => (selObj.w = +e.target.value)} onchange={commit} /></label>
+            {#if selObj.kind !== 'line' && selObj.kind !== 'arrow'}
+              <label class="sl"><span>Height</span><output>{Math.round(selObj.h)}</output>
+                <input type="range" min="10" max="2000" value={selObj.h} oninput={(e) => (selObj.h = +e.target.value)} onchange={commit} /></label>
+            {/if}
+            <label class="ck"><input type="checkbox" checked={!!selObj.shadow} onchange={(e) => { selObj.shadow = e.target.checked; commit(); }} /> Shadow</label>
+          {:else if selObj.t === 'image'}
+            <label class="sl"><span>Size</span><output>{Math.round(selObj.w * 100)}%</output>
+              <input type="range" min="5" max="150" value={Math.round(selObj.w * 100)} oninput={(e) => (selObj.w = +e.target.value / 100)} onchange={commit} /></label>
+            <p class="hint">Frame</p>
+            <div class="chips">
+              {#each FRAMES as [k, l]}<button class:on={(selObj.frame || 'none') === k} onclick={() => { selObj.frame = k; commit(); }}>{l}</button>{/each}
+            </div>
+            <div class="brow">
+              <button class="btn sm" class:on={selObj.flipH} onclick={() => { selObj.flipH = !selObj.flipH; commit(); }}>Flip ↔</button>
+              <button class="btn sm" class:on={selObj.flipV} onclick={() => { selObj.flipV = !selObj.flipV; commit(); }}>Flip ↕</button>
+            </div>
+            <label class="ck"><input type="checkbox" checked={!!selObj.shadow} onchange={(e) => { selObj.shadow = e.target.checked; commit(); }} /> Shadow</label>
+          {/if}
+          {@render arrangeBlock()}
+        {:else}
+          <div class="tabs2">
+            {#each [['stickers', 'Stickers'], ['emoji', 'Emoji'], ['shapes', 'Shapes'], ['photos', 'Photos']] as [k, l]}<button class:on={elTab === k} onclick={() => (elTab = k)}>{l}</button>{/each}
+          </div>
+          {#if elTab === 'stickers'}
+            <div class="stk">
+              {#each O.STICKERS as [k, l, e]}<button onclick={() => addSticker(k)}><span>{e}</span>{l}</button>{/each}
+            </div>
+            <p class="hint">Tap a sticker on the photo again to change its look, like in stories.</p>
+          {:else if elTab === 'emoji'}
+            <div class="emo">
+              {#each O.EMOJI as e}<button onclick={() => addSticker('emoji', { ch: e })}>{e}</button>{/each}
+            </div>
+          {:else if elTab === 'shapes'}
+            <div class="shp">
+              {#each O.SHAPE_KINDS as [k, l]}<button onclick={() => addLayer(O.newShape(k))} title={l}><svg viewBox="-50 -50 100 100" aria-hidden="true">{@html shapeIcon(k)}</svg><span>{l}</span></button>{/each}
+            </div>
+          {:else}
+            <div class="brow">
+              <button class="btn sm" onclick={() => addPhotoLayer(false)}><Icon name="plus" size={16} />From the library</button>
+              <button class="btn sm" onclick={() => addPhotoLayer(true)}><Icon name="upload" size={16} />From this device</button>
+            </div>
+            <p class="hint">Photos go on top. Give them a frame like a polaroid or a circle.</p>
+          {/if}
         {/if}
       {:else if tool === 'draw'}
         <h4>Draw</h4>
@@ -761,10 +1554,7 @@
           <label class="sl"><span>Size</span><output>{pen.size}</output><input type="range" min="1" max="80" bind:value={pen.size} /></label>
         {/if}
         {#if pen.tool !== 'eraser'}
-          <div class="sw-row" role="group" aria-label="Color">
-            {#each COLORS as c}<button class="swatch" class:on={pen.color === c} style="background:{c}" aria-label="Color {c}" onclick={() => (pen.color = c)}></button>{/each}
-            <input type="color" bind:value={pen.color} aria-label="Any color" />
-          </div>
+          {@render swatches(pen.color, (c) => (pen.color = c), 'Color')}
         {/if}
         <p class="hint">{pen.tool === 'bucket' ? 'Tap an area to fill it and everything like it that touches it.' : pen.tool === 'picker' ? 'Tap the photo to take its color.' : 'Draw on the photo. The eraser only removes drawing.'}</p>
         {#if recipe.layers.some((l) => l.t === 'draw')}<button class="btn sm ghost" onclick={() => { recipe.layers = recipe.layers.filter((l) => l.t !== 'draw'); commit(); }}>Clear drawing</button>{/if}
@@ -791,10 +1581,7 @@
           <button class="btn sm" disabled={!selection} onclick={() => applySel('darken')}>Darken</button>
         </div>
         <label class="sl"><span>Strength</span><output>{selAmount}</output><input type="range" min="5" max="100" bind:value={selAmount} /></label>
-        <div class="sw-row" role="group" aria-label="Fill color">
-          {#each COLORS as c}<button class="swatch" class:on={selColor === c} style="background:{c}" aria-label="Fill with {c}" onclick={() => (selColor = c)}></button>{/each}
-          <input type="color" bind:value={selColor} aria-label="Any fill color" />
-        </div>
+        {@render swatches(selColor, (c) => (selColor = c), 'Fill color')}
       {:else if tool === 'effects'}
         <h4>Effects</h4>
         {#each X.EFFECTS as [k, l, d]}
@@ -811,32 +1598,34 @@
       {:else if tool === 'layers'}
         <div class="ehead"><h4>Layers</h4></div>
         <div class="brow">
-          <button class="btn sm" onclick={addPhotoLayer}><Icon name="plus" size={16} />Photo</button>
-          <button class="btn sm" onclick={() => { tool = 'text'; addText(); }}><Icon name="text" size={16} />Text</button>
-          <button class="btn sm" onclick={() => { tool = 'draw'; pen.tool = 'rect'; }}><Icon name="frame" size={16} />Shape</button>
+          <button class="btn sm" onclick={() => addText()}><Icon name="text" size={16} />Text</button>
+          <button class="btn sm" onclick={() => { setTool('elements'); elTab = 'stickers'; }}><Icon name="smile" size={16} />Sticker</button>
+          <button class="btn sm" onclick={() => { setTool('elements'); elTab = 'shapes'; }}><Icon name="shapes" size={16} />Shape</button>
+          <button class="btn sm" onclick={() => addPhotoLayer(false)}><Icon name="plus" size={16} />Photo</button>
         </div>
         <div class="llist">
           {#each [...recipe.layers.keys()].reverse() as i (i)}
             {@const l = recipe.layers[i]}
-            <div class="lrow" class:on={sel === i} role="button" tabindex="0" onclick={() => (sel = i)} onkeydown={(e) => e.key === 'Enter' && (sel = i)}>
+            <div class="lrow" class:on={sel === i} role="button" tabindex="0" draggable="true"
+              ondragstart={() => (dragFrom = i)} ondragover={(e) => e.preventDefault()} ondrop={() => dropOn(i)}
+              onclick={() => { sel = i; selPhoto = false; }} onkeydown={(e) => e.key === 'Enter' && (sel = i)}>
               <button class="ib sm" onclick={(e) => { e.stopPropagation(); l.hidden = !l.hidden; commit(); }} aria-label={l.hidden ? 'Show' : 'Hide'}><Icon name={l.hidden ? 'eyeoff' : 'eye'} size={16} /></button>
-              <span class="grow">{LNAME[l.t] || l.t}{l.t === 'text' ? `: ${l.text.slice(0, 18)}` : l.t === 'draw' ? ` (${l.tool})` : l.t === 'sel' ? ` (${l.op})` : ''}</span>
+              <span class="grow">{O.layerName(l)}{l.t === 'draw' ? ` (${l.tool})` : l.t === 'sel' ? ` (${l.op})` : ''}</span>
+              {#if O.OBJECT_TYPES.has(l.t)}<button class="ib sm" onclick={(e) => { e.stopPropagation(); l.lock = !l.lock; commit(); }} aria-label={l.lock ? 'Unlock' : 'Lock'}><Icon name={l.lock ? 'lock' : 'unlock'} size={16} /></button>{/if}
               <button class="ib sm" onclick={(e) => { e.stopPropagation(); moveLayer(i, 1); }} disabled={i === recipe.layers.length - 1} aria-label="Move up"><Icon name="up" size={16} /></button>
               <button class="ib sm" onclick={(e) => { e.stopPropagation(); moveLayer(i, -1); }} disabled={i === 0} aria-label="Move down"><Icon name="down" size={16} /></button>
               <button class="ib sm" onclick={(e) => { e.stopPropagation(); delLayer(i); }} aria-label="Delete"><Icon name="trash" size={16} /></button>
             </div>
           {/each}
+          {#if recipe.canvas}<div class="lrow base" role="button" tabindex="0" onclick={() => { setTool('format'); selPhoto = true; }} onkeydown={(e) => e.key === 'Enter' && setTool('format')}><span class="grow">Photo on its canvas</span></div>{/if}
           {#if !recipe.layers.length}<p class="hint">No layers yet. The photo is always the bottom layer and is never changed.</p>{/if}
         </div>
-        {#if selLayer}
+        {#if selLayer && !selObj}
           <label class="sl"><span>Opacity</span><output>{Math.round((selLayer.o ?? 1) * 100)}</output>
             <input type="range" min="0" max="100" value={Math.round((selLayer.o ?? 1) * 100)} oninput={(e) => (selLayer.o = +e.target.value / 100)} onchange={commit} /></label>
-          {#if selLayer.t === 'image'}
-            <label class="sl"><span>Size</span><output>{Math.round(selLayer.w * 100)}%</output>
-              <input type="range" min="5" max="150" value={Math.round(selLayer.w * 100)} oninput={(e) => (selLayer.w = +e.target.value / 100)} onchange={commit} /></label>
-            <p class="hint">Drag the photo on the canvas to move it.</p>
-          {/if}
         {/if}
+        {#if selObj}{@render arrangeBlock()}{/if}
+        <p class="hint">Drag layers to reorder them. Tap an item on the photo to select it; drag its corners to resize and the round handle to turn it.</p>
       {:else if tool === 'redact'}
         <h4>Hide parts</h4>
         <div class="chips">
@@ -867,3 +1656,24 @@
     </aside>
   </div>
 </div>
+
+<script module>
+  // Small drawings of each shape for the Shapes list.
+  const SHAPE_SVG = {
+    rect: '<rect x="-34" y="-34" width="68" height="68"/>',
+    rounded: '<rect x="-34" y="-34" width="68" height="68" rx="16"/>',
+    circle: '<circle r="36"/>',
+    triangle: '<path d="M0-36 38 32H-38Z"/>',
+    star: '<path d="M0-38 10-13 37-12 16 5 23 32 0 17-23 32-16 5-37-12-10-13Z"/>',
+    heart: '<path d="M0 34C-40 8-38-30-14-30-5-30 0-22 0-18 0-22 5-30 14-30 38-30 40 8 0 34Z"/>',
+    diamond: '<path d="M0-38 32 0 0 38-32 0Z"/>',
+    hexagon: '<path d="M36 0 18 31H-18L-36 0-18-31H18Z"/>',
+    arrow: '<path d="M-36 0H24M8-16 30 0 8 16" fill="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>',
+    line: '<path d="M-36 0H36" stroke-width="8" stroke-linecap="round"/>',
+    bubble: '<path d="M-36-30H36V18H-10L-26 34-22 18H-36Z"/>',
+    burst: '<path d="M0-38 8-24 24-31 22-15 37-8 26 3 33 19 16 19 10 35 0 24-10 35-16 19-33 19-26 3-37-8-22-15-24-31-8-24Z"/>',
+  };
+  function shapeIcon(k) {
+    return SHAPE_SVG[k] || SHAPE_SVG.rect;
+  }
+</script>

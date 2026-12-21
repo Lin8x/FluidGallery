@@ -2,26 +2,32 @@
 
 ## Photo editor
 
-Open a photo and choose **Edit** (or press E). The editor runs in the browser or the desktop app, and draws everything from the untouched original.
+Open a photo and choose **Edit** (or press E). The editor runs in the browser or the desktop app, and draws everything from the untouched original, so every step stays editable until you save and after.
 
-- **Adjust:** exposure, contrast, highlights, shadows, whites, blacks, saturation, vibrance, warmth, tint, fade, sharpness, vignette and grain. **Auto** sets a starting point from the photo's brightness and contrast.
-- **Filters:** 12 looks with a strength slider. They add to your own adjustments.
+- **Adjust:** exposure, contrast, highlights, shadows, whites, blacks, saturation, vibrance, warmth, tint, fade, clarity, sharpness, vignette and grain. **Color** tints the shadows and the highlights. **Auto** sets a starting point from the photo's brightness and contrast.
+- **Filters:** 22 looks, each shown as a small preview of your photo, with a strength slider. They add to your own adjustments.
 - **Crop and rotate:**
-  - free or fixed shapes (square, 4:3, 16:9, 9:16, 4:5 and more)
-  - straighten up to 45° (the corners are filled automatically)
-  - rotate and flip
-- **Resize:** by pixels, percent or common sizes. You can keep the proportions or stretch.
-- **Text:** fonts, size, color, bold, shadow and a background. Drag text to move it.
+  - the crop frame stays in the middle: drag a corner or an edge, and when you let go the picture zooms in to the new frame
+  - drag inside the frame to move the photo behind it, and scroll, pinch or use the Zoom slider to zoom
+  - free or fixed shapes (square, 4:5, 9:16, 16:9, 4:3, 3:2 and more)
+  - straighten up to 45° (the corners are filled automatically), rotate and flip
+  - **Done** (or Enter) keeps the crop, **Cancel** (or Esc) puts it back as it was. Reopening Crop later shows the whole photo again with your frame on it.
+- **Format:** change the picture's shape without cutting the photo, for example a 16:9 photo into a 9:16 story. The space around it is filled with a blurred copy of the photo (the default), a color, a gradient or another picture from the library or the device, with blur and darken sliders. Drag the photo to move it, use its corners, the wheel or two fingers to resize and turn it, and choose **Fit** or **Fill**. Rounded corners and a shadow are optional. The exact pixel size is set here too.
+- **Text:** 10 fonts and 8 ready-made styles (Classic, Strong, Neon, Typewriter, Caption and more), any color, alignment, bold, italic, all caps, letter spacing and line height, a background box or one behind each line, and effects: shadow, outline, neon, hollow, echo and lift.
+- **Stickers:**
+  - story stickers: location, music (song, artist and an optional cover), weather (temperature, °C or °F, conditions and place), time and date (from when the photo was taken), mention, hashtag, link, poll, countdown and quote. Tap a selected sticker to switch between its looks.
+  - emoji
+  - shapes: square, rounded, circle, triangle, star, heart, diamond, hexagon, arrow, line, speech bubble and burst, with fill, outline, corners and shadow
+  - photos from the library or the device, with a frame: rounded, circle, polaroid or border
+- **Moving things around:** tap anything you added to select it. Drag to move it (it snaps to the middle), drag a corner to resize it, the round handle to turn it (it snaps to straight and 45°) and a shape's side handles to stretch it. Two fingers move, resize and turn at once. The bar above it duplicates (Ctrl+D), moves forward or back (Ctrl+] and Ctrl+[), locks and deletes. Arrow keys nudge (Shift for bigger steps), and the Position buttons line it up with an edge or the middle.
+- **Layers:** everything you added, top first. Drag to reorder, and hide, lock or delete each one.
 - **Draw:**
-  - pen, marker and highlighter
+  - pen, pencil, marker, highlighter, spray, calligraphy, neon and chalk
   - an eraser that only removes drawing
-  - arrows, lines, boxes and circles
+  - arrows, lines, boxes and circles, a fill bucket and an eyedropper
   - any color
+- **Effects:** soft blur, glow, tilt-shift, motion blur, pixelate, light leak and duotone.
 - **Hide parts:** pixelate, blur or black out faces, number plates, screens and addresses. The saved file contains only the hidden version.
-- **Draw** also has nine brushes (pen, pencil, marker, highlighter, spray, calligraphy, neon, chalk, eraser), filled or outlined shapes, a fill bucket and an eyedropper.
-- **Select:** rectangle, ellipse, lasso, magic wand (with tolerance), sky and subject, plus Select all and Invert. Then erase, fill, blur, pixelate, make black and white, brighten or darken just the selection.
-- **Effects:** blur, glow, tilt-shift, motion blur, pixelate, light leak and duotone, each with a strength.
-- **Layers:** every drawing, text, hidden part, selection change and added photo is a layer. Reorder, hide, set opacity, rename by type or delete. **Add photo** places another picture as a layer.
 
 Undo and redo (Ctrl+Z, Ctrl+Shift+Z) and **Compare** (hold the button, or press `\`) work throughout.
 

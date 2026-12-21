@@ -2,6 +2,28 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- **The photo editor works more like a story editor, with more of a design app's tools.**
+- **Crop stays in the edit:** the frame sits in the middle and the photo zooms in to it when you
+  let go of a corner, instead of switching to the result. Drag the photo behind the frame, pinch
+  or scroll to zoom, and use **Done** or **Cancel**. Reopening Crop shows the whole photo with
+  your frame, so a crop can always be changed.
+- **Format:** turn a photo into any shape, like a 16:9 photo into a 9:16 story, without cutting
+  it. The space around it is filled with a blurred copy of the photo, a color, a gradient or
+  another picture, and the photo can be moved, resized, turned and given rounded corners.
+- **Stickers:** location, music, weather, time, date, mention, hashtag, link, poll, countdown
+  and quote, each with several looks (tap to switch), plus emoji, 12 shapes and photos with
+  polaroid, circle and other frames.
+- **Text:** 10 fonts, ready-made styles, alignment, spacing, a background behind each line, and
+  outline, neon, hollow, echo and lift effects.
+- **Move, resize and turn anything** with handles or two fingers, with snapping to the middle,
+  a bar to duplicate, reorder, lock and delete, alignment buttons and keyboard shortcuts.
+  Layers can be dragged to reorder.
+- **10 more filters** (with live previews of your photo), a Clarity slider and Color to tint the
+  shadows and highlights.
+- The editor's preview now shows the Effects too, not only the saved file.
+
 ## [0.6.6] - 2026-12-18
 
 - **Android back gesture and back button** close what's on top first: the photo viewer, the
