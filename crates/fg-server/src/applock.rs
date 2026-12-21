@@ -131,6 +131,7 @@ pub fn decoy_allows(method: &axum::http::Method, p: &str) -> bool {
             | "/api/ai"
             | "/api/update"
             | "/api/backups/services"
+            | "/api/changes"
     ) || (p.starts_with("/api/items/")
         && p[11..]
             .split('/')
