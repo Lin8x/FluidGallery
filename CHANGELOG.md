@@ -24,6 +24,21 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
   shadows and highlights.
 - The editor's preview now shows the Effects too, not only the saved file.
 
+## [0.6.7] - 2026-12-21
+
+- **New photos show up right away**, like a phone's gallery: a photo you take, save, download
+  or copy into a library folder appears within about a second, with its preview, without
+  waiting for the next check of every folder or reopening the app. Renamed, moved and deleted
+  files update just as quickly.
+  - **Linux, Windows, server and Docker**: FluidGallery watches the library folders and looks
+    only at the files that changed. Folders that can't be watched, such as network shares,
+    are still checked every hour (every half hour in the desktop app).
+  - **Android**: as in Aves, FluidGallery listens to Android's own photo index, and when you
+    come back to the app it asks what changed while you were away. Only those files are read.
+    Photos deleted or put in the trash by another app disappear too.
+- Open pages and windows update as soon as the library changes (a page in the background
+  when it's shown again), and keep your place in the grid.
+
 ## [0.6.6] - 2026-12-18
 
 - **Android back gesture and back button** close what's on top first: the photo viewer, the

@@ -494,3 +494,62 @@ fn big_jpeg_previews_are_decoded_scaled_and_rotated() {
     assert_eq!((full.width(), full.height()), (3000, 4000));
     eprintln!("scaled decode took {fast:?}");
 }
+
+#[test]
+fn index_paths_updates_only_what_changed() {
+    let (t, lib, photos) = setup();
+    lib.scan_all(&|_| {}).unwrap();
+    let count = || {
+        lib.list(&Filter::default())
+            .unwrap()
+            .iter()
+            .filter(|i| !i.missing)
+            .count()
+    };
+    assert_eq!(count(), 4);
+
+    // A new photo, a whole new folder, a hidden one and one outside the library.
+    write_jpeg(&photos.join("2025/new.jpg"), 32, 24, [10, 200, 10], None);
+    write_jpeg(&photos.join("Trip/a.jpg"), 32, 24, [1, 2, 3], None);
+    write_jpeg(&photos.join("Trip/b.jpg"), 32, 24, [4, 5, 6], None);
+    write_jpeg(&photos.join(".hidden/also-skip.jpg"), 8, 8, [9, 9, 9], None);
+    write_jpeg(&t.path().join("elsewhere/x.jpg"), 8, 8, [7, 7, 7], None);
+    let (r, ids) = lib
+        .index_paths(&[
+            photos.join("2025/new.jpg"),
+            photos.join("Trip"),
+            photos.join("Trip/a.jpg"),
+            photos.join(".hidden/also-skip.jpg"),
+            t.path().join("elsewhere/x.jpg"),
+            photos.join("notes.txt"),
+        ])
+        .unwrap();
+    assert_eq!(r.added, 3, "{r:?}");
+    assert_eq!(ids.len(), 1, "files given on their own come back by id");
+    assert_eq!(lib.item(ids[0]).unwrap().name, "new.jpg");
+    assert_eq!(count(), 7);
+
+    // Same again: nothing to do.
+    let (r, ids) = lib.index_paths(&[photos.join("2025/new.jpg")]).unwrap();
+    assert_eq!((r.added, r.updated, ids.len()), (0, 0, 0));
+
+    // Renamed: the same item at its new place, wherever the old name comes in the batch.
+    std::fs::rename(photos.join("2025/new.jpg"), photos.join("2025/renamed.jpg")).unwrap();
+    let (r, _) = lib
+        .index_paths(&[photos.join("2025/new.jpg"), photos.join("2025/renamed.jpg")])
+        .unwrap();
+    assert_eq!((r.moved, r.added), (1, 0), "{r:?}");
+    assert_eq!(count(), 7);
+
+    // A folder deleted: everything in it is missing.
+    std::fs::remove_dir_all(photos.join("Trip")).unwrap();
+    let (r, _) = lib.index_paths(&[photos.join("Trip")]).unwrap();
+    assert_eq!(r.missing, 2, "{r:?}");
+    assert_eq!(count(), 5);
+
+    // Deleted without saying which: check_missing finds it.
+    std::fs::remove_file(photos.join("2025/renamed.jpg")).unwrap();
+    assert_eq!(lib.check_missing().unwrap(), 1);
+    assert_eq!(lib.check_missing().unwrap(), 0);
+    assert_eq!(count(), 4);
+}
