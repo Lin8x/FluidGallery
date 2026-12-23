@@ -93,6 +93,10 @@ pub struct State {
     pub scanning: AtomicBool,
     pub rescan: AtomicBool,
     pub last_scan: Mutex<Option<fg_core::ScanReport>>,
+    /// Previews the screen is waiting for right now; background work pauses while there are any.
+    pub thumbs_wanted: std::sync::atomic::AtomicUsize,
+    /// How many of those are made at the same time.
+    pub thumb_slots: tokio::sync::Semaphore,
     /// Goes up whenever photos are added, changed or go missing, so open pages can update
     /// (`/api/changes`).
     pub changes: tokio::sync::watch::Sender<u64>,
@@ -182,6 +186,12 @@ pub fn open(cfg: Config) -> Result<App, String> {
         scanning: AtomicBool::new(false),
         rescan: AtomicBool::new(false),
         last_scan: Mutex::new(None),
+        thumbs_wanted: Default::default(),
+        thumb_slots: tokio::sync::Semaphore::new(
+            std::thread::available_parallelism()
+                .map_or(2, |n| n.get())
+                .clamp(2, 6),
+        ),
         // Starts from the clock, so a page that saw an earlier run of the server updates too.
         changes: tokio::sync::watch::Sender::new(fg_core::now() as u64),
         closing: tokio::sync::watch::Sender::new(false),

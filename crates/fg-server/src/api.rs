@@ -60,6 +60,7 @@ pub fn router(st: App) -> Router {
         .route("/api/logout", post(logout))
         .route("/api/key", get(key_login))
         .route("/api/items", get(list).patch(patch))
+        .route("/api/index", get(index))
         .route("/api/items/trash", post(trash))
         .route("/api/items/restore", post(restore))
         .route("/api/items/purge", post(purge))
@@ -362,6 +363,8 @@ struct ListQ {
     folder: Option<String>,
     scale: Option<String>,
     cell: Option<f64>,
+    /// Item ids, separated by commas.
+    ids: Option<String>,
 }
 
 impl ListQ {
@@ -376,6 +379,16 @@ impl ListQ {
             }
             None => None,
         };
+        let ids = match &self.ids {
+            Some(s) => {
+                let v: Vec<i64> = s.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                if v.len() > 1000 {
+                    return Err(bad("at most 1000 ids at a time"));
+                }
+                Some(v)
+            }
+            None => None,
+        };
         Ok(Filter {
             view: self.view.unwrap_or_default(),
             album: self.album,
@@ -385,10 +398,11 @@ impl ListQ {
             to: self.to,
             camera: self.camera.clone(),
             bbox,
-            limit: self.limit,
+            limit: self.limit.map(|n| n.min(5000)),
             offset: self.offset,
             sort: self.sort.clone(),
             folder: self.folder.clone(),
+            ids,
             hidden_folders: false,
             decoy: false,
         })
@@ -410,6 +424,16 @@ async fn list(State(st): State<App>, h: HeaderMap, Query(q): Query<ListQ>) -> R<
     let total = blocking(&st, move |l| l.count(&f2)).await?;
     let items = blocking(&st, move |l| l.list(&f)).await?;
     Ok(Json(json!({ "total": total, "items": items })))
+}
+
+/// Every item of a view in order, in the short form the grid lays itself out from (see
+/// `Library::index`). The page gets the rest for the photos it needs with `/api/items?ids=`.
+async fn index(State(st): State<App>, h: HeaderMap, Query(q): Query<ListQ>) -> R<Json<Value>> {
+    let mut f = q.filter()?;
+    f.decoy = crate::applock::access(&st, &h) == crate::applock::Access::Decoy;
+    need_unlock(&st, &h, f.view)?;
+    let rows = blocking(&st, move |l| l.index(&f)).await?;
+    Ok(Json(json!({ "rows": rows })))
 }
 
 async fn timeline(State(st): State<App>, h: HeaderMap, Query(q): Query<ListQ>) -> R<Json<Value>> {
@@ -507,6 +531,16 @@ async fn thumb(
 ) -> R<Response> {
     let it = visible_item(&st, &h, id).await?;
     let size = q.s.unwrap_or(fg_core::thumb::SMALL);
+    // A preview that has to be made waits for a free core. One the page stopped waiting for
+    // (it scrolled past) never starts, so the photos on screen now come first, and the
+    // background work steps aside meanwhile.
+    let cached = fg_core::thumb::path(&st.lib, id, fg_core::thumb::size_for(size));
+    let _turn = if tokio::fs::try_exists(&cached).await.unwrap_or(false) {
+        None
+    } else {
+        let busy = Busy::new(&st);
+        Some((busy, st.thumb_slots.acquire().await.ok()))
+    };
     let st2 = st.clone();
     let res = tokio::task::spawn_blocking(move || fg_core::thumb::get(&st2.lib, &it, size))
         .await
@@ -533,6 +567,22 @@ async fn thumb(
     }
 }
 
+/// Counts the previews the screen is waiting for, for as long as it's kept.
+struct Busy(App);
+
+impl Busy {
+    fn new(st: &App) -> Self {
+        st.thumbs_wanted.fetch_add(1, Ordering::SeqCst);
+        Self(st.clone())
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.thumbs_wanted.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 #[derive(Deserialize)]
 struct WantedQ {
     limit: Option<i64>,
@@ -544,10 +594,10 @@ struct WantedQ {
 async fn previews_wanted(State(st): State<App>, Query(q): Query<WantedQ>) -> R<Json<Value>> {
     let limit = q.limit.unwrap_or(50).clamp(1, 500) as usize;
     let out = blocking(&st, move |l| {
-        Ok(l.without_thumbs(5000)?
+        let ids = l.without_thumbs(limit, &mut Default::default(), &fg_core::thumb::client_only)?;
+        Ok(ids
             .into_iter()
-            .filter(fg_core::thumb::needs_client)
-            .take(limit)
+            .filter_map(|id| l.item(id).ok())
             .map(|it| json!({ "id": it.id, "path": it.path, "kind": it.kind }))
             .collect::<Vec<_>>())
     })
@@ -1196,42 +1246,42 @@ fn make_previews(st: &App, scan_done: &std::sync::atomic::AtomicBool) {
         .map(|n| n.get())
         .unwrap_or(2)
         .clamp(1, 4);
-    let mut failed: std::collections::HashSet<i64> = std::collections::HashSet::new();
+    // Items that have their preview, or whose file can't be read.
+    let mut done: std::collections::HashSet<i64> = std::collections::HashSet::new();
+    let here = |path: &str, kind: &str| !fg_core::thumb::client_only(path, kind);
     loop {
         let finished = scan_done.load(Ordering::SeqCst);
-        let batch: Vec<fg_core::Item> = st
+        let batch = st
             .lib
-            .without_thumbs(5000)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|it| !failed.contains(&it.id) && !fg_core::thumb::needs_client(it))
-            .take(120)
-            .collect();
+            .without_thumbs(240, &mut done, &here)
+            .unwrap_or_default();
         if batch.is_empty() {
             if finished {
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(700));
+            std::thread::sleep(std::time::Duration::from_millis(300));
             continue;
         }
         let next = AtomicUsize::new(0);
-        let bad = std::sync::Mutex::new(Vec::new());
         std::thread::scope(|s| {
             for _ in 0..workers {
                 s.spawn(|| loop {
+                    // Photos on screen first.
+                    while st.thumbs_wanted.load(Ordering::SeqCst) > 0 {
+                        std::thread::sleep(std::time::Duration::from_millis(15));
+                    }
                     let i = next.fetch_add(1, Ordering::SeqCst);
-                    let Some(it) = batch.get(i) else { break };
-                    if fg_core::thumb::get(&st.lib, it, fg_core::thumb::SMALL).is_ok() {
-                        if large {
-                            let _ = fg_core::thumb::get(&st.lib, it, fg_core::thumb::LARGE);
-                        }
-                    } else {
-                        bad.lock().unwrap().push(it.id);
+                    let Some(it) = batch.get(i).map(|id| st.lib.item(*id)) else {
+                        break;
+                    };
+                    let Ok(it) = it else { continue };
+                    if fg_core::thumb::get(&st.lib, &it, fg_core::thumb::SMALL).is_ok() && large {
+                        let _ = fg_core::thumb::get(&st.lib, &it, fg_core::thumb::LARGE);
                     }
                 });
             }
         });
-        failed.extend(bad.into_inner().unwrap());
+        done.extend(batch);
     }
 }
 

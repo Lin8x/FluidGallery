@@ -103,6 +103,8 @@ function captureAnchor() {
   const r = sc.getBoundingClientRect();
   for (const y of [r.top + 24, r.top + 64, r.top + 120]) {
     const el = document.elementFromPoint(r.left + Math.min(60, r.width / 3), y)?.closest('.tile,.card,.row,.grp,section,.memrow,h2,h3,p');
+    // The photo grid keeps its own place (Gallery.svelte).
+    if (el?.closest('.vgrid')) return null;
     if (el && sc.contains(el)) return { el, off: el.getBoundingClientRect().top - r.top };
   }
   return null;

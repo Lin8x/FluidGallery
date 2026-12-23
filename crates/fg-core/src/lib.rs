@@ -29,7 +29,7 @@ pub mod video;
 pub use db::now;
 pub use folders::{FolderEntry, FolderPage};
 pub use model::*;
-pub use query::{Filter, View};
+pub use query::{Filter, IndexRow, View};
 pub use scan::{content_hash, ScanReport};
 
 use std::path::{Path, PathBuf};

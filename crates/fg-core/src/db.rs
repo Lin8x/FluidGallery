@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS items (
   added     INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS items_taken ON items(taken DESC);
+CREATE INDEX IF NOT EXISTS items_unhashed ON items(id) WHERE hash IS NULL;
 CREATE INDEX IF NOT EXISTS items_hash ON items(hash);
 CREATE TABLE IF NOT EXISTS albums (
   id      INTEGER PRIMARY KEY,

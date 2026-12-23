@@ -5,6 +5,7 @@
   import { bytes, coord, dur, fmtDay, fmtFull, fmtTime, timecode } from './fmt.js';
   const fmtDate = fmtDay;
   import * as act from './actions.js';
+  import { details as fullItems, isFull } from './details.js';
   import { isDesktop, canReveal, revealFile } from './desktop.js';
 
   let v = $derived(app.viewer);
@@ -21,11 +22,49 @@
 
   const BROWSER_IMG = /^image\/(jpeg|png|gif|webp|avif|bmp|svg\+xml)$/;
 
+  // Opened from the grid, photos come with only their id and time: get the rest for this one
+  // and those around it, a few ahead of where it's going.
+  const AROUND = 20;
+  const asked = new Set();
+  $effect(() => {
+    const at = index;
+    const items = v.items;
+    const short = (i) => i >= 0 && i < items.length && !isFull(items[i]) && !asked.has(items[i].id);
+    if (![-3, 0, 3].some((d) => short(at + d))) return;
+    const near = [];
+    for (let i = at - AROUND; i <= at + AROUND; i++) if (short(i)) near.push({ ...items[i] });
+    for (const x of near) asked.add(x.id);
+    fullItems(near, v.filter).then((list) => {
+      const by = new Map(list.map((x) => [x.id, x]));
+      // Some may have been deleted or added meanwhile, so look a little further around.
+      for (let i = Math.max(0, at - 2 * AROUND); i <= at + 2 * AROUND && i < items.length; i++) {
+        const full = !isFull(items[i]) && by.get(items[i].id);
+        if (full) items[i] = { ...full, v: items[i].v };
+      }
+    }).catch((e) => {
+      for (const x of near) asked.delete(x.id);
+      errToast(e);
+    });
+  });
+  // The grid's preview shows at once, until the photo itself has loaded over it.
+  let sharp = $state(false);
+  let sharpId = null;
+  $effect.pre(() => {
+    if (it?.id !== sharpId) { sharpId = it?.id; sharp = false; }
+  });
+  // Then have the next and previous ones ready.
+  function loaded() {
+    sharp = true;
+    for (const x of [v.items[index + 1], v.items[index - 1]]) {
+      if (x && isFull(x) && !x.missing && x.kind !== 'video' && BROWSER_IMG.test(x.mime)) new Image().src = api.fileUrl(x.id, { v: x.hash?.slice(0, 8) });
+    }
+  }
+
   $effect(() => {
     void it?.id;
     zoom = 1;
     pan = { x: 0, y: 0 };
-    usePreview = !!it && (it.missing || !BROWSER_IMG.test(it.mime)) && it.kind !== 'video';
+    usePreview = isFull(it) && (it.missing || !BROWSER_IMG.test(it.mime)) && it.kind !== 'video';
     details = null;
     faces = [];
     if (it && info) loadDetails();
@@ -67,7 +106,7 @@
     app.viewer = null;
   }
   const canEdit = $derived(
-    !!it && !it.missing && v.mode !== 'trash' &&
+    isFull(it) && !it.missing && v.mode !== 'trash' &&
       ((it.kind === 'photo' && BROWSER_IMG.test(it.mime) && it.mime !== 'image/svg+xml') || (it.kind === 'video' && !!app.status?.ffmpeg)),
   );
   function edit() {
@@ -235,12 +274,12 @@
 <svelte:window onkeydown={key} />
 
 {#if it}
-  <div class="viewer" class:withinfo={info} role="dialog" aria-modal="true" aria-label={it.name}>
+  <div class="viewer" class:withinfo={info} role="dialog" aria-modal="true" aria-label={it.name || fmtFull(it.taken)}>
     <div class="vbar">
       <button class="ib" onclick={close} aria-label="Back" title="Back (Esc)"><Icon name="left" /></button>
       <div class="vt">
         <b>{fmtDate(it.taken)}</b>
-        <small>{fmtTime(it.taken)} · {it.name}{#if it.missing} · saved preview{/if}</small>
+        <small>{fmtTime(it.taken)} {it.name ? `· ${it.name}` : ''}{#if it.missing} · saved preview{/if}</small>
       </div>
       <span class="grow"></span>
       {#if guest}
@@ -271,19 +310,21 @@
       {#if it.kind === 'video' && !it.missing}
         {#key it.id}
           <!-- svelte-ignore a11y_media_has_caption -->
-          <video bind:this={video} src={api.fileUrl(it.id)} controls autoplay playsinline poster={api.thumbUrl(it.id, 1440)} ontimeupdate={() => (vt = video.currentTime)} onloadedmetadata={() => (video.playbackRate = speed)}></video>
+          <video bind:this={video} src={api.fileUrl(it.id)} controls autoplay playsinline poster={api.thumbUrl(it.id, 320, it.v || it.hash)} ontimeupdate={() => (vt = video.currentTime)} onloadedmetadata={() => (video.playbackRate = speed)}></video>
         {/key}
       {:else}
-        {#key it.id + (usePreview ? 'p' : 'o') + it.hash}
+        {#if !sharp}<img class="soft" src={api.thumbUrl(it.id, 320, it.v || it.hash)} alt="" draggable="false" />{/if}
+        {#if isFull(it)}{#key it.id + (usePreview ? 'p' : 'o') + it.hash}
           <img
             src={usePreview ? api.thumbUrl(it.id, 1440, it.hash) : api.fileUrl(it.id, { v: it.hash?.slice(0, 8) })}
             alt={it.name}
             style="transform:translate({pan.x}px,{pan.y}px) scale({zoom})"
             class:zoomed={zoom > 1}
             draggable="false"
+            onload={loaded}
             onerror={() => !usePreview && (usePreview = true)}
           />
-        {/key}
+        {/key}{/if}
       {/if}
       {#if usePreview && it.missing}
         <div class="prevpill"><Icon name="cloud" size={16} /> Saved preview. The original isn’t on this device.</div>
@@ -306,7 +347,7 @@
 
     {#if info}
       <aside class="vinfo" aria-label="Details">
-        <div class="ih"><div><b>{it.name}</b><small>{[bytes(it.size), it.width && `${it.width} × ${it.height}`, it.width * it.height > 1e6 && `${((it.width * it.height) / 1e6).toFixed(1)} MP`, it.duration && dur(it.duration)].filter(Boolean).join(' · ')}</small></div></div>
+        <div class="ih"><div><b>{it.name || ''}</b><small>{[bytes(it.size), it.width && `${it.width} × ${it.height}`, it.width * it.height > 1e6 && `${((it.width * it.height) / 1e6).toFixed(1)} MP`, it.duration && dur(it.duration)].filter(Boolean).join(' · ')}</small></div></div>
         <div class="icard"><Icon name="calendar" /><div><b>{fmtFull(it.taken)}</b><button class="link" onclick={changeDate}>Change date and time</button></div></div>
         {#if it.make || it.model || it.lens}
           <div class="icard"><Icon name="camera" /><div><b>{[it.make, it.model].filter(Boolean).join(' ') || 'Camera'}</b>{#if it.lens}<small>{it.lens}</small>{/if}

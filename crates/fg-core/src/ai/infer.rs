@@ -258,7 +258,7 @@ impl Library {
             let db = self.db();
             let mut st = db.prepare(
                 "SELECT i.id, i.hash FROM items i LEFT JOIN faces_done d ON d.item=i.id
-                 WHERE i.kind IN ('photo','live') AND i.deleted IS NULL
+                 WHERE i.kind IN ('photo','live') AND i.deleted IS NULL AND i.hash IS NOT NULL
                    AND (d.item IS NULL OR d.hash IS NOT i.hash)
                  ORDER BY i.taken DESC LIMIT ?",
             )?;

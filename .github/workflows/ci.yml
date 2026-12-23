@@ -38,6 +38,10 @@ jobs:
         run: |
           set -o pipefail
           bash scripts/layout-check.sh "$RUNNER_TEMP/layout-shots" 2>&1 | tee "$RUNNER_TEMP/ci.log"
+      - name: Scrolling check on a big library
+        run: |
+          set -o pipefail
+          bash scripts/scroll-check.sh 2>&1 | tee "$RUNNER_TEMP/ci.log"
       - name: Keep the layout screenshots
         if: always()
         uses: actions/upload-artifact@v4

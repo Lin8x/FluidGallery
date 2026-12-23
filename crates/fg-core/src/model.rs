@@ -110,6 +110,7 @@ impl Library {
     }
 
     pub fn patch(&self, ids: &[i64], p: &ItemPatch) -> Result<usize> {
+        self.hash_now(ids)?;
         let mut db = self.db();
         let tx = db.transaction()?;
         let mut n = 0;
@@ -133,6 +134,7 @@ impl Library {
 
     /// Moves items to the trash. Nothing is removed from disk until [`Library::purge`].
     pub fn trash(&self, ids: &[i64]) -> Result<usize> {
+        self.hash_now(ids)?;
         let mut db = self.db();
         let tx = db.transaction()?;
         let t = now();
@@ -148,6 +150,7 @@ impl Library {
     }
 
     pub fn restore(&self, ids: &[i64]) -> Result<usize> {
+        self.hash_now(ids)?;
         let mut db = self.db();
         let tx = db.transaction()?;
         let mut n = 0;
@@ -271,6 +274,7 @@ impl Library {
     }
 
     pub fn add_to_album(&self, album: i64, ids: &[i64]) -> Result<usize> {
+        self.hash_now(ids)?;
         let mut db = self.db();
         let tx = db.transaction()?;
         let t = now();
@@ -286,6 +290,7 @@ impl Library {
     }
 
     pub fn remove_from_album(&self, album: i64, ids: &[i64]) -> Result<usize> {
+        self.hash_now(ids)?;
         let mut db = self.db();
         let tx = db.transaction()?;
         let mut n = 0;

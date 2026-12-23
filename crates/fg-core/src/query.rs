@@ -40,6 +40,9 @@ pub struct Filter {
     /// Only the photos and videos right in this folder (not in its subfolders). Browsing a
     /// folder shows it even when it's hidden from the gallery.
     pub folder: Option<String>,
+    /// Only these items (the rest of the filter still applies).
+    #[serde(default)]
+    pub ids: Option<Vec<i64>>,
     /// Also items in folders hidden from the gallery (backups and previews need every item).
     #[serde(skip)]
     pub hidden_folders: bool,
@@ -47,6 +50,12 @@ pub struct Filter {
     #[serde(skip)]
     pub decoy: bool,
 }
+
+/// One item in [`Library::index`]: id, taken, file time, size, flags and duration in seconds.
+/// Flags: the kind (0 photo, 1 video, 2 GIF, 3 live), plus 4 for a favorite and 8 when the
+/// original is gone. Sent as a plain list to keep it small.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct IndexRow(pub i64, pub i64, pub i64, pub i64, pub i64, pub i64);
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Bucket {
@@ -145,6 +154,10 @@ impl Filter {
             }
             args.push(Value::Text(SEP.into()));
         }
+        if let Some(ids) = &self.ids {
+            let list: Vec<String> = ids.iter().map(i64::to_string).collect();
+            w.push(format!("i.id IN ({})", list.join(",")));
+        }
         if let Some(p) = self.person {
             w.push("i.id IN (SELECT item FROM faces WHERE person=?)".into());
             args.push(Value::Integer(p));
@@ -212,12 +225,45 @@ impl Library {
                 .join(","),
             f.order_sql()
         );
-        args.push(Value::Integer(f.limit.unwrap_or(500).clamp(1, 5000)));
+        args.push(Value::Integer(f.limit.unwrap_or(500).max(1)));
         args.push(Value::Integer(f.offset.unwrap_or(0).max(0)));
         let db = self.db();
         let mut st = db.prepare(&sql)?;
         let v = st
             .query_map(rusqlite::params_from_iter(args), Item::from_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(v)
+    }
+
+    /// Every matching item in order, with only what the grid needs to lay them all out:
+    /// tens of thousands take a few milliseconds and a few hundred kilobytes, so the whole
+    /// library can be scrolled at once. `limit` and `offset` don't apply.
+    pub fn index(&self, f: &Filter) -> Result<Vec<IndexRow>> {
+        let mut args = Vec::new();
+        let w = f.where_sql(&mut args);
+        let db = self.db();
+        let mut st = db.prepare(&format!(
+            "SELECT i.id,i.taken,i.mtime,i.size,i.kind,i.fav,i.missing,i.duration
+             FROM items i WHERE {w} ORDER BY {}",
+            f.order_sql()
+        ))?;
+        let v = st
+            .query_map(rusqlite::params_from_iter(args), |r| {
+                let kind = match r.get_ref(4)?.as_str()? {
+                    "video" => 1,
+                    "gif" => 2,
+                    "live" => 3,
+                    _ => 0,
+                };
+                Ok(IndexRow(
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    kind + 4 * r.get::<_, i64>(5)? + 8 * r.get::<_, i64>(6)?,
+                    r.get::<_, Option<f64>>(7)?.map_or(0, |d| d.round() as i64),
+                ))
+            })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(v)
     }

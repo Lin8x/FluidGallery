@@ -641,3 +641,193 @@ fn folders_browse_and_hide_with_their_subfolders() {
     assert_eq!(all(Filter::default()), 5);
     assert!(lib.browse_folders(Some("/nowhere"), false).is_err());
 }
+
+/// Items straight in the catalog, without files: enough to test big libraries quickly.
+fn fill_catalog(data: &Path, n: i64) {
+    let db = rusqlite::Connection::open(data.join("catalog.db")).unwrap();
+    db.execute(
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x<?)
+         INSERT INTO items(path,name,kind,mime,size,mtime,hash,taken,added)
+         SELECT '/none/'||x||'.jpg', x||'.jpg', 'photo', 'image/jpeg', x, x, 'h'||x, x*86400, 0 FROM c",
+        [n],
+    )
+    .unwrap();
+}
+
+#[test]
+fn big_libraries_are_covered_to_the_oldest_photo() {
+    let t = tempfile::tempdir().unwrap();
+    let lib = Library::open(t.path()).unwrap();
+    fill_catalog(t.path(), 7000);
+    // The grid's short list has everything, newest first.
+    let rows = lib.index(&Filter::default()).unwrap();
+    assert_eq!(rows.len(), 7000);
+    assert_eq!((rows[0].1, rows[6999].1), (7000 * 86400, 86400));
+    // Previews are wanted for all of them, not only the newest 5000, a batch at a time.
+    let mut done = std::collections::HashSet::new();
+    let mut left = 0;
+    loop {
+        let batch = lib.without_thumbs(2000, &mut done, &|_, _| true).unwrap();
+        if batch.is_empty() {
+            break;
+        }
+        left += batch.len();
+        done.extend(batch);
+    }
+    assert_eq!(left, 7000);
+    // Asking for everything, as a backup does, gives everything.
+    let all = lib
+        .list(&Filter {
+            limit: Some(1_000_000),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(all.len(), 7000);
+}
+
+#[test]
+fn index_flags_and_picking_by_id() {
+    let (_t, lib, _p) = setup();
+    lib.scan_all(&|_| {}).unwrap();
+    let all = lib.list(&Filter::default()).unwrap();
+    let ids: Vec<i64> = all.iter().map(|i| i.id).collect();
+    let rows = lib.index(&Filter::default()).unwrap();
+    assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), ids);
+    lib.patch(
+        &ids[..1],
+        &ItemPatch {
+            fav: Some(true),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(lib.index(&Filter::default()).unwrap()[0].4, 4);
+    // Hidden items don't come back by id either, unless the hidden view is asked for.
+    lib.patch(
+        &ids[1..2],
+        &ItemPatch {
+            hidden: Some(true),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let pick = |view| {
+        lib.list(&Filter {
+            view,
+            ids: Some(ids[..2].to_vec()),
+            ..Default::default()
+        })
+        .unwrap()
+        .iter()
+        .map(|i| i.id)
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(pick(View::Library), ids[..1]);
+    assert_eq!(pick(View::Hidden), ids[1..2]);
+}
+
+#[test]
+fn a_scan_ends_with_every_content_hash() {
+    let (_t, lib, photos) = setup();
+    lib.scan_all(&|_| {}).unwrap();
+    for i in lib.list(&Filter::default()).unwrap() {
+        let want = fg_core::content_hash(Path::new(&i.path)).unwrap();
+        assert_eq!(i.hash.as_deref(), Some(want.as_str()), "{}", i.name);
+    }
+    // Moved while nobody watched: still the same item, not a new one and a missing one.
+    let id = |n: &str| {
+        lib.list(&Filter::default())
+            .unwrap()
+            .iter()
+            .find(|i| i.name == n)
+            .map(|i| i.id)
+    };
+    let before = id("beach.jpg").unwrap();
+    let from = lib.item(before).unwrap().path;
+    std::fs::rename(from, photos.join("moved.jpg")).unwrap();
+    let r = lib.scan_all(&|_| {}).unwrap();
+    assert_eq!((r.added, r.moved, r.missing), (0, 1, 0), "{:?}", r.errors);
+    assert_eq!(id("moved.jpg"), Some(before));
+}
+
+/// A minimal EXIF block holding `preview` as the stored small picture, and a rotation.
+fn exif_with_preview(preview: &[u8], orient: u16) -> Vec<u8> {
+    let mut b = b"MM\0*\0\0\0\x08".to_vec();
+    let entry = |tag: u16, typ: u16, v: u32| {
+        let mut e = [tag.to_be_bytes(), typ.to_be_bytes()].concat();
+        e.extend(1u32.to_be_bytes());
+        e.extend(v.to_be_bytes());
+        e
+    };
+    // First directory at 8 (one entry), the preview's at 26 (three), then the picture at 68.
+    b.extend(1u16.to_be_bytes());
+    b.extend(entry(0x0112, 3, (orient as u32) << 16));
+    b.extend(26u32.to_be_bytes());
+    b.extend(3u16.to_be_bytes());
+    b.extend(entry(0x0103, 3, 6 << 16));
+    b.extend(entry(0x0201, 4, 68));
+    b.extend(entry(0x0202, 4, preview.len() as u32));
+    b.extend(0u32.to_be_bytes());
+    assert_eq!(b.len(), 68);
+    b.extend(preview);
+    b
+}
+
+#[test]
+fn the_cameras_own_preview_is_used_when_it_fits() {
+    let t = tempfile::tempdir().unwrap();
+    let small = |w, h| {
+        let p = t.path().join("small.jpg");
+        write_jpeg(&p, w, h, [250, 10, 10], None);
+        std::fs::read(p).unwrap()
+    };
+    let photo = |name: &str, pre: Vec<u8>| {
+        let p = t.path().join(name);
+        write_jpeg(
+            &p,
+            1600,
+            1200,
+            [10, 10, 250],
+            Some(exif_with_preview(&pre, 6)),
+        );
+        p
+    };
+    // Same shape: taken from the stored one (red), turned the way the photo is.
+    let p = photo("good.jpg", small(512, 384));
+    let img = fg_core::thumb::embedded_preview(&p).unwrap().to_rgb8();
+    assert_eq!(img.dimensions(), (384, 512));
+    assert!(img.get_pixel(100, 100)[0] > 200);
+    // Too small, or another shape (black bars): the photo itself is read instead.
+    assert!(fg_core::thumb::embedded_preview(&photo("tiny.jpg", small(160, 120))).is_none());
+    assert!(fg_core::thumb::embedded_preview(&photo("bars.jpg", small(512, 288))).is_none());
+}
+
+#[test]
+fn an_edit_drops_the_stored_preview_of_the_old_version() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path().join("p");
+    let p = dir.join("a.jpg");
+    write_jpeg(&t.path().join("s.jpg"), 512, 384, [250, 10, 10], None);
+    let pre = std::fs::read(t.path().join("s.jpg")).unwrap();
+    write_jpeg(
+        &p,
+        1600,
+        1200,
+        [10, 10, 250],
+        Some(exif_with_preview(&pre, 1)),
+    );
+    assert!(fg_core::thumb::embedded_preview(&p).is_some());
+    let lib = Library::open(t.path().join("data")).unwrap();
+    lib.add_folder(dir.to_str().unwrap()).unwrap();
+    lib.scan_all(&|_| {}).unwrap();
+    let id = lib.list(&Filter::default()).unwrap()[0].id;
+    write_jpeg(&t.path().join("e.jpg"), 1600, 1200, [10, 250, 10], None);
+    let edited = std::fs::read(t.path().join("e.jpg")).unwrap();
+    let copy = lib
+        .save_copy(id, &edited, "image/jpeg", true, None)
+        .unwrap();
+    let c = lib.item(copy).unwrap();
+    assert!(fg_core::thumb::embedded_preview(Path::new(&c.path)).is_none());
+    let th = fg_core::thumb::get(&lib, &c, fg_core::thumb::SMALL).unwrap();
+    assert!(image::open(th).unwrap().to_rgb8().get_pixel(50, 50)[1] > 200);
+}
