@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte';
   import { api } from './api.js';
   import { untrack } from 'svelte';
-  import { app, loadStatus, refresh } from './store.svelte.js';
+  import { app, iconSrc, loadStatus, refresh } from './store.svelte.js';
 
   /** mode: unlock (Hidden) | app (the whole app) | set */
   let { mode = 'unlock', onDone = () => {}, onCancel = null } = $props();
@@ -92,7 +92,7 @@
 <svelte:window onkeydown={key} />
 
 <div class="lock" class:applock={isApp}>
-  {#if isApp}<img src="/icon.svg" alt="" width="48" height="48" /><b class="lk-brand">FluidGallery</b>{:else}<Icon name="lock" size={34} />{/if}
+  {#if isApp}<img src={iconSrc()} alt="" width="48" height="48" /><b class="lk-brand">FluidGallery</b>{:else}<Icon name="lock" size={34} />{/if}
   <h2>{title}</h2>
   <div class="dots" aria-label="{pin.length} digits entered">
     {#each Array(Math.max(4, pin.length)) as _, i}<i class:on={i < pin.length}></i>{/each}

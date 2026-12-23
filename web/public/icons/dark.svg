@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><clipPath id="cut"><path d="M671.8 0.0C773.2 0.0 823.9 0.0 869.6 15.1L878.5 17.3C938.1 39.0 985.0 85.9 1006.7 145.5L1008.9 154.4C1024.0 200.1 1024.0 250.8 1024.0 352.2L1024.0 671.8C1024.0 773.2 1024.0 823.9 1008.9 869.6L1006.7 878.5C985.0 938.1 938.1 985.0 878.5 1006.7L869.6 1008.9C823.9 1024.0 773.2 1024.0 671.8 1024.0L352.2 1024.0C250.8 1024.0 200.1 1024.0 154.4 1008.9L145.5 1006.7C85.9 985.0 39.0 938.1 17.3 878.5L15.1 869.6C0.0 823.9 0.0 773.2 0.0 671.8L0.0 352.2C0.0 250.8 0.0 200.1 15.1 154.4L17.3 145.5C39.0 85.9 85.9 39.0 145.5 17.3L154.4 15.1C200.1 0.0 250.8 0.0 352.2 0.0Z"/></clipPath><g clip-path="url(#cut)"><defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3f52"/><stop offset="1" stop-color="#0b0d16"/></linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a7189"/><stop offset="1" stop-color="#2f3447"/></linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b3a94"/><stop offset="1" stop-color="#0c1138"/></linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a9bff"/><stop offset=".45" stop-color="#3f5fe0"/><stop offset="1" stop-color="#1c2f8c"/></linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ff0ee"/><stop offset=".4" stop-color="#1cb9c6"/><stop offset="1" stop-color="#07667a"/></linearGradient>
+    <linearGradient id="snow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c9d8ff"/></linearGradient>
+    <radialGradient id="orb" cx=".36" cy=".28" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#e6ecfd"/><stop offset="1" stop-color="#9aa9da"/></radialGradient>
+    <radialGradient id="glow"><stop offset="0" stop-color="#cfdcff" stop-opacity=".8"/><stop offset="1" stop-color="#9db4ff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="sheen" cx=".5" cy="-.12" r=".85"><stop offset="0" stop-color="#fff" stop-opacity=".42"/><stop offset=".65" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".35" stop-color="#fff" stop-opacity=".15"/><stop offset="1" stop-color="#000" stop-opacity=".18"/></linearGradient>
+    <filter id="far" filterUnits="userSpaceOnUse" x="-200" y="-200" width="1424" height="1424"><feDropShadow dx="0" dy="26" stdDeviation="26" flood-color="#000" flood-opacity=".38"/></filter>
+    <filter id="near" filterUnits="userSpaceOnUse" x="-200" y="-200" width="1424" height="1424"><feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#000" flood-opacity=".34"/></filter>
+    <clipPath id="window"><rect x="222" y="272" width="580" height="480" rx="62"/></clipPath>
+  </defs><g id="background">
+    <rect width="1024" height="1024" fill="url(#bg)"/>
+    <rect width="1024" height="1024" fill="url(#sheen)"/>
+  </g><g id="object">
+    <g id="frame">
+      <rect x="182" y="232" width="660" height="560" rx="96" fill="url(#panel)" filter="url(#far)"/>
+      <rect x="184.5" y="234.5" width="655" height="555" rx="93.5" fill="none" stroke="url(#edge)" stroke-width="5"/>
+    </g>
+    <g id="picture" clip-path="url(#window)">
+      <rect x="222" y="272" width="580" height="480" fill="url(#sky)"/>
+      <circle id="glow-disc" cx="662" cy="392" r="230" fill="url(#glow)" opacity=".75"/>
+      <g id="stars" fill="#fff"><circle cx="296" cy="346" r="6" opacity=".8"/><circle cx="500" cy="330" r="7" opacity=".9"/><circle cx="556" cy="452" r="5" opacity=".6"/><circle cx="270" cy="470" r="5" opacity=".6"/></g>
+    </g>
+    <rect x="222" y="272" width="580" height="480" rx="62" fill="none" stroke="#050a28" stroke-opacity=".3" stroke-width="6"/>
+    <g id="moon">
+      <circle cx="662" cy="392" r="92" fill="url(#orb)" filter="url(#near)"/>
+      <g id="craters" fill="#8d9bc9"><circle cx="633" cy="363" r="16" opacity=".4"/><circle cx="692" cy="393" r="11" opacity=".36"/><circle cx="664" cy="335" r="8" opacity=".36"/></g>
+    </g>
+    <g id="back-peak">
+      <path d="M176 760L372 456Q412 398 452 456L660 760Q684 808 632 808H214Q154 808 176 760Z" fill="url(#back)" filter="url(#far)"/>
+      <path d="M372 456Q412 398 452 456L504 532Q460 566 418 532Q372 500 322 533.500Z" fill="url(#snow)"/>
+    </g>
+    <g id="front-peak">
+      <path d="M470 766L610 588Q646 546 682 588L848 766Q884 816 828 816H500Q438 816 470 766Z" fill="url(#front)" filter="url(#near)"/>
+      <path d="M610 588Q646 546 682 588L712 620Q662 640 640 620Q610 606 580 626Z" fill="url(#snow)"/>
+    </g>
+  </g></g></svg>

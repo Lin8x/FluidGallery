@@ -10,7 +10,9 @@ in crates/fg-desktop/gen/android (it's not kept in git):
 - Android's share sheet for the Share button,
 - Android's folder picker for adding library folders,
 - "Open with", "Edit with" and Share for photos and videos from other apps, so FluidGallery
-  is offered as a viewer and an editor (MainActivity opens them in the viewer or the editors).
+  is offered as a viewer and an editor (GalleryActivity opens them in the viewer or the editors),
+- the app icons (adaptive, round, themed and the TV banner) and the ones to choose from in
+  Settings: an activity-alias each, with only the default one switched on.
 
 Updates and sharing hand files to other apps through the template's FileProvider, which serves the cache
 folder.
@@ -18,7 +20,9 @@ folder.
 The files it copies in are in crates/fg-desktop/android. Stops with an error if the
 generated project doesn't look as expected, so a Tauri update can't quietly drop any of it.
 """
+import json
 import pathlib
+import re
 import shutil
 import sys
 
@@ -91,12 +95,52 @@ if "android.intent.action.EDIT" not in xml:
         fail("expected one .MainActivity in AndroidManifest.xml")
     end = xml.find("</activity>", start)
     if end < 0 or 'android:launchMode="singleTask"' not in xml[xml.rfind("<activity", 0, start):end]:
-        # MainActivity takes files opened while the app runs in onNewIntent, which needs
+        # The activity takes files opened while the app runs in onNewIntent, which needs
         # the single instance the template asks for.
-        fail("MainActivity isn't singleTask any more")
+        fail("the generated MainActivity isn't singleTask any more")
     line = xml.rfind("\n", 0, end) + 1
     xml = xml[:line] + OPEN_FILTERS.lstrip("\n") + xml[line:]
+
+# The app icon can be switched, which on Android means one activity-alias per icon, all opening
+# the same activity, with one enabled at a time. The default one takes the name MainActivity, the
+# activity's own name until 0.7.1, so icons already on people's home screens keep working; the
+# activity itself becomes GalleryActivity.
+variants = json.loads((crate.parent.parent / "design" / "icons" / "app" / "variants.json").read_text())
+icons = [v["id"] for v in variants["variants"]]
+if icons[0] != variants["default"]:
+    fail("the default icon must come first in variants.json")
+kotlin = (ours / "GalleryActivity.kt").read_text()
+listed = re.search(r"private val ICONS = listOf\((.*?)\)", kotlin)
+if not listed or re.findall(r'"(\w+)"', listed[1]) != icons:
+    fail(f"ICONS in GalleryActivity.kt doesn't match variants.json: {icons}")
+if "<activity-alias" not in xml:
+    launcher = re.search(r"\n *<intent-filter>(?:(?!</intent-filter>).)*android\.intent\.category\.LAUNCHER.*?</intent-filter>", xml, re.S)
+    if not launcher:
+        fail("MainActivity has no launcher filter to move to the icons")
+    xml = xml.replace(launcher[0], "", 1).replace('android:name=".MainActivity"', 'android:name=".GalleryActivity"')
+    aliases = ""
+    for i, icon in enumerate(icons):
+        res = "ic_launcher" + (f"_{icon}" if i else "")
+        aliases += f"""
+        <activity-alias
+            android:name=".{f"Icon_{icon}" if i else "MainActivity"}"
+            android:targetActivity=".GalleryActivity"
+            android:enabled="{"false" if i else "true"}"
+            android:exported="true"
+            android:icon="@mipmap/{res}"
+            android:roundIcon="@mipmap/{res}_round"
+            android:label="@string/main_activity_title">{launcher[0]}
+        </activity-alias>"""
+    end = xml.index("</activity>") + len("</activity>")
+    xml = xml[:end] + aliases + xml[end:]
+if "android:banner" not in xml:
+    xml = xml.replace(
+        "<application",
+        '<application\n        android:banner="@drawable/banner"\n        android:roundIcon="@mipmap/ic_launcher_round"',
+        1,
+    )
 manifest.write_text(xml)
+shutil.copytree(ours / "res", main / "res", dirs_exist_ok=True)
 
 (main / "res" / "xml").mkdir(parents=True, exist_ok=True)
 shutil.copy(ours / "network_security_config.xml", main / "res" / "xml" / "network_security_config.xml")
@@ -106,6 +150,7 @@ if len(activities) != 1:
     fail(f"expected one generated MainActivity.kt, found {len(activities)}")
 if "package io.github.lin8x.fluidgallery" not in activities[0].read_text():
     fail("the generated MainActivity isn't in package io.github.lin8x.fluidgallery")
-shutil.copy(ours / "MainActivity.kt", activities[0])
+(activities[0].parent / "GalleryActivity.kt").write_text(kotlin)
+activities[0].unlink()
 
-print("android-prepare: added media access, the loopback HTTP rule, system bar padding, sharing, updates and opening files from other apps")
+print("android-prepare: added media access, the loopback HTTP rule, system bar padding, sharing, updates, opening files from other apps and the app icons")

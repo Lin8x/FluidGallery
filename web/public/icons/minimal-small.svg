@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 1024 1024"><clipPath id="cut"><path d="M671.8 0.0C773.2 0.0 823.9 0.0 869.6 15.1L878.5 17.3C938.1 39.0 985.0 85.9 1006.7 145.5L1008.9 154.4C1024.0 200.1 1024.0 250.8 1024.0 352.2L1024.0 671.8C1024.0 773.2 1024.0 823.9 1008.9 869.6L1006.7 878.5C985.0 938.1 938.1 985.0 878.5 1006.7L869.6 1008.9C823.9 1024.0 773.2 1024.0 671.8 1024.0L352.2 1024.0C250.8 1024.0 200.1 1024.0 154.4 1008.9L145.5 1006.7C85.9 985.0 39.0 938.1 17.3 878.5L15.1 869.6C0.0 823.9 0.0 773.2 0.0 671.8L0.0 352.2C0.0 250.8 0.0 200.1 15.1 154.4L17.3 145.5C39.0 85.9 85.9 39.0 145.5 17.3L154.4 15.1C200.1 0.0 250.8 0.0 352.2 0.0Z"/></clipPath><g clip-path="url(#cut)"><defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a5cc0"/><stop offset="1" stop-color="#0d1236"/></linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdfeff"/><stop offset="1" stop-color="#ccd7f0"/></linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b3a94"/><stop offset="1" stop-color="#0c1138"/></linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a9bff"/><stop offset=".45" stop-color="#3f5fe0"/><stop offset="1" stop-color="#1c2f8c"/></linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ff0ee"/><stop offset=".4" stop-color="#1cb9c6"/><stop offset="1" stop-color="#07667a"/></linearGradient>
+    <radialGradient id="orb" cx=".36" cy=".28" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#e6ecfd"/><stop offset="1" stop-color="#9aa9da"/></radialGradient>
+  </defs><g id="background">
+    <rect width="1024" height="1024" fill="url(#bg)"/>
+  </g><g fill="#ffffff" transform="translate(512 512) scale(1.16) translate(-512 -512)"><g id="object">
+    <path fill-rule="evenodd" d="M278 212H746A96 96 0 0 1 842 308V716A96 96 0 0 1 746 812H278A96 96 0 0 1 182 716V308A96 96 0 0 1 278 212ZM290 276A44 44 0 0 0 246 320V704A44 44 0 0 0 290 748H734A44 44 0 0 0 778 704V320A44 44 0 0 0 734 276Z"/>
+    <circle cx="650" cy="404" r="68"/>
+    <path d="M290 640L392 470Q420 430 448 470L538 610 594 546Q622 516 650 546L734 640Q746 700 700 700H320Q276 700 290 640Z"/>
+  </g></g></g></svg>

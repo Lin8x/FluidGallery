@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>Ribbon wave</title>
+  <defs>
+    <radialGradient id="sheen" cx=".5" cy="-.12" r=".85"><stop offset="0" stop-color="#fff" stop-opacity="0.42"/><stop offset="0.65" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <filter id="drop" filterUnits="userSpaceOnUse" x="-200" y="-200" width="1424" height="1424"><feDropShadow dx="0" dy="26" stdDeviation="26" flood-color="#000" flood-opacity=".38"/></filter>
+    <filter id="near" filterUnits="userSpaceOnUse" x="-200" y="-200" width="1424" height="1424"><feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#000" flood-opacity=".34"/></filter>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e3e7ef"/></linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.95"/><stop offset="0.35" stop-color="#fff" stop-opacity="0.15"/><stop offset="1" stop-color="#000" stop-opacity="0.18"/></linearGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34384a"/><stop offset="1" stop-color="#0a0b12"/></linearGradient>
+    <linearGradient id="r1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff5f8f"/><stop offset="0.5" stop-color="#ff9a4d"/><stop offset="1" stop-color="#ffd24d"/></linearGradient><linearGradient id="r2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7a5cff"/><stop offset="0.5" stop-color="#2f8bff"/><stop offset="1" stop-color="#28e0d8"/></linearGradient><linearGradient id="r3" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1fbf9a"/><stop offset="1" stop-color="#b8f56a"/></linearGradient>
+  </defs>
+  <g id="background">
+    <rect width="1024" height="1024" fill="url(#bg)"/>
+    <rect width="1024" height="1024" fill="url(#sheen)" opacity="0.7"/>
+  </g>
+  <g id="object">
+    <path d="M196 364C300 220 420 220 512 330S724 440 828 296" fill="none" stroke="url(#r1)" stroke-width="132" stroke-linecap="round" filter="url(#drop)"/><path d="M196 364C300 220 420 220 512 330S724 440 828 296" transform="translate(0 -46)" fill="none" stroke="#fff" stroke-opacity=".42" stroke-width="16" stroke-linecap="round"/><path d="M196 364C300 220 420 220 512 330S724 440 828 296" transform="translate(0 56)" fill="none" stroke="#000" stroke-opacity=".12" stroke-width="22" stroke-linecap="round"/>
+    <path d="M196 546C300 402 420 402 512 512S724 622 828 478" fill="none" stroke="url(#r2)" stroke-width="132" stroke-linecap="round" filter="url(#drop)"/><path d="M196 546C300 402 420 402 512 512S724 622 828 478" transform="translate(0 -46)" fill="none" stroke="#fff" stroke-opacity=".42" stroke-width="16" stroke-linecap="round"/><path d="M196 546C300 402 420 402 512 512S724 622 828 478" transform="translate(0 56)" fill="none" stroke="#000" stroke-opacity=".12" stroke-width="22" stroke-linecap="round"/>
+    <path d="M196 728C300 584 420 584 512 694S724 804 828 660" fill="none" stroke="url(#r3)" stroke-width="132" stroke-linecap="round" filter="url(#drop)"/><path d="M196 728C300 584 420 584 512 694S724 804 828 660" transform="translate(0 -46)" fill="none" stroke="#fff" stroke-opacity=".42" stroke-width="16" stroke-linecap="round"/><path d="M196 728C300 584 420 584 512 694S724 804 828 660" transform="translate(0 56)" fill="none" stroke="#000" stroke-opacity=".12" stroke-width="22" stroke-linecap="round"/>
+  </g>
+</svg>

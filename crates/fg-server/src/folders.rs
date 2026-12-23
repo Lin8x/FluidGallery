@@ -104,7 +104,7 @@ pub fn home_folders() -> Vec<PathBuf> {
 
 /// The phone's own storage as Android names it for this app. Usually /storage/emulated/0, but
 /// not for a second user, a work profile or a cloned app (/storage/emulated/10, /150…), so
-/// MainActivity passes Android's own answer in `FG_STORAGE`.
+/// GalleryActivity passes Android's own answer in `FG_STORAGE`.
 pub fn android_storage() -> PathBuf {
     std::env::var_os("FG_STORAGE")
         .map(PathBuf::from)

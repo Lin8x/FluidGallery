@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>Pop-out landscape by moonlight, for 16 to 32 px</title>
+  <!-- The same picture without stars, craters, glow or shadows, drawn larger. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a5cc0"/><stop offset="1" stop-color="#0d1236"/></linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdfeff"/><stop offset="1" stop-color="#ccd7f0"/></linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b3a94"/><stop offset="1" stop-color="#0c1138"/></linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a9bff"/><stop offset=".45" stop-color="#3f5fe0"/><stop offset="1" stop-color="#1c2f8c"/></linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ff0ee"/><stop offset=".4" stop-color="#1cb9c6"/><stop offset="1" stop-color="#07667a"/></linearGradient>
+    <radialGradient id="orb" cx=".36" cy=".28" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#e6ecfd"/><stop offset="1" stop-color="#9aa9da"/></radialGradient>
+  </defs>
+  <g id="background">
+    <rect width="1024" height="1024" fill="url(#bg)"/>
+  </g>
+  <g id="object">
+    <rect x="128" y="176" width="768" height="672" rx="112" fill="url(#panel)"/>
+    <rect x="200" y="248" width="624" height="528" rx="52" fill="url(#sky)"/>
+    <circle cx="672" cy="396" r="108" fill="url(#orb)"/>
+    <path d="M116 800L342 446Q390 380 438 446L680 800Q708 864 640 864H160Q88 864 116 800Z" fill="url(#back)"/>
+    <path d="M448 800L612 604Q656 556 700 604L906 800Q944 864 880 864H484Q412 864 448 800Z" fill="url(#front)"/>
+  </g>
+</svg>

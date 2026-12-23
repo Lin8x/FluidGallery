@@ -2,7 +2,7 @@
   // About and updates: its own page, as in the approved mockup.
   import Icon from '../lib/Icon.svelte';
   import Updates from '../lib/Updates.svelte';
-  import { app, toast } from '../lib/store.svelte.js';
+  import { app, iconSrc, toast } from '../lib/store.svelte.js';
   import { bytes, plural } from '../lib/fmt.js';
   import { isDesktop, isAndroid } from '../lib/desktop.js';
 
@@ -17,7 +17,7 @@
 
 <div class="settings narrow">
   <div class="about-h">
-    <img src="/icon.svg" alt="" width="84" height="84" />
+    <img src={iconSrc()} alt="" width="84" height="84" />
     <h2>FluidGallery</h2>
     <p class="muted">Version {st.version} · {platform}{#if st.stats}{' · '}{plural(st.stats.items, 'item')} · {bytes(st.stats.bytes)}{/if}</p>
   </div>

@@ -4,11 +4,21 @@
   import PrivacyLocks from '../lib/PrivacyLocks.svelte';
   import DecoyBuilder from '../lib/DecoyBuilder.svelte';
   import { api } from '../lib/api.js';
-  import { app, confirm, errToast, go, loadSettings, loadStatus, LOOKS, refresh, setSetting, setSettings, SURF, toast, isOffline, setOffline } from '../lib/store.svelte.js';
+  import { app, confirm, errToast, go, iconId, iconSrc, setAppIcon, loadSettings, loadStatus, LOOKS, refresh, setSetting, setSettings, SURF, toast, isOffline, setOffline } from '../lib/store.svelte.js';
   import { bytes, plural } from '../lib/fmt.js';
   import FolderChecklist from '../lib/FolderChecklist.svelte';
   import { isDesktop, isAndroid } from '../lib/desktop.js';
   import { layout } from '../lib/layout.svelte.js';
+  import { APP_ICONS } from '../lib/app-icons.js';
+
+  // What switching the app icon reaches here, and what it can't.
+  const iconNote = isAndroid
+    ? 'Changes on your home screen in a few seconds. Some home screens drop the app when its icon changes; it’s still in the app list.'
+    : !isDesktop
+      ? 'Changes the browser tab and the logo in here. Browsers don’t let an installed web app switch its icon, so that one stays the same.'
+      : /Windows/.test(navigator.userAgent)
+        ? 'Changes the window and the taskbar. Windows doesn’t let apps switch their Start menu or pinned icon, so those stay the same.'
+        : 'Changes the window, the dock and the app menu. The dock and menu may show the old one until you sign in again.';
 
   /** What makes video previews and removes a video's details here, in words for this device. */
   function videoTools(ffmpeg) {
@@ -148,7 +158,7 @@
 </script>
 
 {#snippet nav(href, color, icon, title, small)}
-  <a class="row nav-row" class:on={two && href === `#/settings/${openSection}`} aria-current={two && href === `#/settings/${openSection}` ? 'page' : undefined} {href}><span class="stile" style="background:{color}"><Icon name={icon} size={18} /></span><span class="two"><b>{title}</b>{#if small}<small class="muted">{small}</small>{/if}</span><span class="chev"><Icon name="right" size={18} /></span></a>
+  <a class="row nav-row" class:on={two && href === `#/settings/${openSection}`} aria-current={two && href === `#/settings/${openSection}` ? 'page' : undefined} {href}><span class="stile" style="--c:{color}"><Icon name={icon} size={18} /></span><span class="two"><b>{title}</b>{#if small}<small class="muted">{small}</small>{/if}</span><span class="chev"><Icon name="right" size={18} /></span></a>
 {/snippet}
 
 {#snippet index()}
@@ -165,8 +175,8 @@
       <h3>Privacy and data</h3>
       <div class="rows">
         {@render nav('#/settings/privacy', '#1f9d55', 'shield', 'Privacy and security', st.lockSet ? 'Hidden is locked with a PIN' : 'Hidden, sharing, recently deleted')}
-        {@render nav('#/backups', '#17b8c4', 'cloudok', 'Backup and free up space', 'Destinations, schedule, restore')}
-        {@render nav('#/devices', '#0b62f5', 'devices', 'Devices and transfer', 'Link and sync your devices')}
+        {@render nav('#/backups', '#0e9fb0', 'cloudok', 'Backup and free up space', 'Destinations, schedule, restore')}
+        {@render nav('#/devices', '#e0603a', 'devices', 'Devices and transfer', 'Link and sync your devices')}
       </div>
     </section>
     <section>
@@ -177,15 +187,15 @@
     <section>
       <h3>Your settings</h3>
       <div class="rows">
-        <button class="row nav-row" onclick={exportSettings}><span class="stile" style="background:#0b62f5"><Icon name="download" size={18} /></span><span class="two"><b>Export settings</b><small class="muted">A small file with your look, layout and preferences. No PINs, passwords or keys.</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
-        <label class="row nav-row"><span class="stile" style="background:#1f9d55"><Icon name="upload" size={18} /></span><span class="two"><b>Import settings</b><small class="muted">From a file exported on another device</small></span><span class="chev"><Icon name="right" size={18} /></span><input type="file" accept=".json,application/json" hidden onchange={importSettings} /></label>
-        <button class="row nav-row" onclick={resetAll}><span class="stile" style="background:#e5484d"><Icon name="refresh" size={18} /></span><span class="two"><b>Reset settings</b><small class="muted">Everything back to how it was at the start. Your photos, albums, people, PIN, backups and linked devices stay.</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
+        <button class="row nav-row" onclick={exportSettings}><span class="stile" style="--c:#0b62f5"><Icon name="download" size={18} /></span><span class="two"><b>Export settings</b><small class="muted">A small file with your look, layout and preferences. No PINs, passwords or keys.</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
+        <label class="row nav-row"><span class="stile" style="--c:#1f9d55"><Icon name="upload" size={18} /></span><span class="two"><b>Import settings</b><small class="muted">From a file exported on another device</small></span><span class="chev"><Icon name="right" size={18} /></span><input type="file" accept=".json,application/json" hidden onchange={importSettings} /></label>
+        <button class="row nav-row" onclick={resetAll}><span class="stile" style="--c:#e5484d"><Icon name="refresh" size={18} /></span><span class="two"><b>Reset settings</b><small class="muted">Everything back to how it was at the start. Your photos, albums, people, PIN, backups and linked devices stay.</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
       </div>
     </section>
     <section>
       <h3>Help</h3>
       <div class="rows">
-        <button class="row nav-row" onclick={async () => { localStorage.removeItem('fg-onboarded'); sessionStorage.setItem('fg-replay', '1'); await setSetting('onboarded', false); location.reload(); }}><span class="stile" style="background:#5b616b"><Icon name="sparkle" size={18} /></span><span class="two"><b>Replay the welcome tour</b><small class="muted">The intro from the first start</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
+        <button class="row nav-row" onclick={async () => { localStorage.removeItem('fg-onboarded'); sessionStorage.setItem('fg-replay', '1'); await setSetting('onboarded', false); location.reload(); }}><span class="stile" style="--c:#5b616b"><Icon name="sparkle" size={18} /></span><span class="two"><b>Replay the welcome tour</b><small class="muted">The intro from the first start</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
         {#if st.auth && !isDesktop}<div class="row"><span class="two"><b>Signed in</b><small class="muted">On this browser</small></span><button class="btn sm ghost" onclick={signOut}>Sign out</button></div>{/if}
       </div>
     </section>
@@ -215,6 +225,17 @@
           {/each}
           <button class="look" class:on={s.look === 'custom'} onclick={() => setSetting('look', 'custom')}><span class="lk custom" style="--a:{s.accent || '#0b62f5'}"><i></i></span>Custom</button>
         </div></div>
+      </div>
+    </section>
+    <section>
+      <h3>App icon</h3>
+      <div class="rows">
+        <div class="row"><div class="looks icons" role="radiogroup" aria-label="App icon">
+          {#each APP_ICONS as [id, name]}
+            <button class="look" class:on={iconId() === id} role="radio" aria-checked={iconId() === id} onclick={() => setAppIcon(id)}><img src={iconSrc(64, id)} alt="" width="64" height="64" />{name}</button>
+          {/each}
+        </div></div>
+        <div class="row"><small class="muted">{iconNote}</small></div>
       </div>
     </section>
     <section>

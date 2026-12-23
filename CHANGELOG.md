@@ -2,6 +2,17 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.8.0] - 2026-12-23
+
+- **New app icon**: a moonlit landscape stepping out of its picture, on every platform. It has a
+  simpler drawing for the smallest sizes, and a one-color version for Android's themed icons.
+- **Choose your app icon** in Settings › Appearance and themes: Moonlit, Dark, Light, Minimal,
+  Violet, Sky or Sunrise. It changes the home screen icon on Android, the window and dock on Linux,
+  the window and taskbar on Windows, and the tab in a browser. Settings says what each one can't
+  change.
+- Settings icons and empty pages have small lit tiles, with one color per section.
+- Android TV shows a proper banner, and installed web apps an icon that fits every shape.
+
 ## [0.7.1] - 2026-12-23
 
 - **Scrolling is smooth in a library of any size.** The grid used to load photos a page at a time

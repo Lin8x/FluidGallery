@@ -87,7 +87,7 @@
         {#if s.decoy.set}<button class="btn sm ghost" disabled={!proven} onclick={() => removePin('decoy')}>Turn off</button>{/if}
         <button class="btn sm" disabled={!proven} onclick={() => newPin('decoy')}>{s.decoy.set ? 'Change' : 'Set up'}</button></div>
       {#if s.decoy.set}
-        <a class="row nav-row" href="#/settings/decoy"><span class="stile" style="background:#d98a00"><Icon name="key" size={18} /></span><span class="two"><b>Decoy photos</b><small class="muted">{plural(s.decoy.count, 'photo')} · {{ random: 'random safe photos', hand: 'picked by hand', both: 'picked plus random' }[s.decoy.cfg.mode]}</small></span><span class="chev"><Icon name="right" size={18} /></span></a>
+        <a class="row nav-row" href="#/settings/decoy"><span class="stile" style="--c:#d98a00"><Icon name="key" size={18} /></span><span class="two"><b>Decoy photos</b><small class="muted">{plural(s.decoy.count, 'photo')} · {{ random: 'random safe photos', hand: 'picked by hand', both: 'picked plus random' }[s.decoy.cfg.mode]}</small></span><span class="chev"><Icon name="right" size={18} /></span></a>
         <label class="row"><span class="two grow"><b>Always open in decoy mode</b><small class="muted">No PIN needed to see the decoy. To reach your real library, choose Lock now and type your real PIN.</small></span>
           <input type="checkbox" class="sw" checked={s.decoy.always} disabled={!proven || !s.on} onchange={(e) => save({ decoy_always: e.target.checked })} /></label>
         {#if !s.on}<div class="row warn">Turn on Lock the whole app for the decoy PIN to work.</div>{/if}

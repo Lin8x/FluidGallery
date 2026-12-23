@@ -1,0 +1,20 @@
+{
+  "name": "icons",
+  "title": "App icon concepts and in-app icon tiles",
+  "artifact": "https://claude.ai/artifact/YWXpNGgDuyBeA3KzswfFnn",
+  "status": "approved",
+  "approved": "2026-12-23",
+  "version": "0.8.0",
+  "commit": "",
+  "sources": [
+    "design/icons/app/**",
+    "scripts/icons.mjs",
+    "web/src/lib/app-icons.js"
+  ],
+  "covers": "Twelve original app icon concepts in one 3D style, each at 16 to 128 px on light, dark and colored backgrounds, on a phone, in a dock and next to the other Fluid apps; the gradient tiles for Settings and feature icons.",
+  "choice": "11, pop-out landscape, as a moonlit view",
+  "notes": [
+    "Round 1, 2026-12-23: 12 concepts in one 3D style.",
+    "Picked 2026-12-23 by Dan: \"11. pop-out landscape but make it moonlit view\". The sun became a moon, the sky night, the peaks blue and teal with snow. Alternates: Dark, Light, Minimal, Violet, Sky and Sunrise (the original daytime colors)."
+  ]
+}

@@ -3,7 +3,7 @@ const T = typeof window !== 'undefined' ? window.__TAURI__ : undefined;
 
 export const isDesktop = !!T;
 
-/** The Android app's own bridge (MainActivity.kt): the share sheet and the folder picker. */
+/** The Android app's own bridge (GalleryActivity.kt): the share sheet and the folder picker. */
 const bridge = () => (typeof window !== 'undefined' ? window.FluidAndroid : undefined);
 
 /** The Android app: no file manager to show files in. */
@@ -162,4 +162,13 @@ export function androidShare(files) {
     window.addEventListener('fg-share', done);
     b.share(JSON.stringify(files));
   });
+}
+
+/**
+ * Switches the installed app's icon: the window and dock on Linux and Windows, the home screen
+ * on Android. Does nothing in a browser, which has no way to do it.
+ */
+export async function nativeAppIcon(id) {
+  if (isAndroid) bridge()?.setAppIcon?.(id);
+  else if (T?.core) await T.core.invoke('set_app_icon', { id });
 }

@@ -39,3 +39,4 @@ that as a warning, and `./scripts/status.sh` shows the summary.
 | Mockup | Status | What it covers |
 | --- | --- | --- |
 | [gallery](gallery/) | approved | The whole app: library, viewer, editors, player, albums, privacy, backup, devices, settings |
+| [icons](icons/) | approved | App icon concepts at real sizes, and the tiles behind Settings and feature icons |

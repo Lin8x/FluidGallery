@@ -1,0 +1,20 @@
+{
+  "default": "moonlit",
+  "variants": [
+    { "id": "moonlit", "name": "Moonlit" },
+    { "id": "dark", "name": "Dark", "colors": {
+      "bg": ["#3a3f52", "#0b0d16"], "panel": ["#6a7189", "#2f3447"] } },
+    { "id": "light", "name": "Light", "colors": {
+      "bg": ["#ffffff", "#cfd6e4"] } },
+    { "id": "minimal", "name": "Minimal", "glyph": "#ffffff" },
+    { "id": "violet", "name": "Violet", "colors": {
+      "bg": ["#8a7bff", "#2b1a86"], "sky": ["#3b2f8f", "#120d3a"],
+      "back": ["#b79bff", "#7355e6", "#3a2496"], "front": ["#7fb6ff", "#3f7cf0", "#1d3fa6"] } },
+    { "id": "sky", "name": "Sky", "colors": {
+      "bg": ["#7fd0ff", "#1463e6"] } },
+    { "id": "sunrise", "name": "Sunrise", "hide": ["stars", "craters", "glow-disc"], "colors": {
+      "bg": ["#ffb27a", "#e0436a"], "sky": ["#8fd0ff", "#ffe6c2"],
+      "back": ["#ff9f8f", "#e8587c", "#8f2f6b"], "front": ["#ffd98a", "#ff9a45", "#d9571f"],
+      "orb": ["#fffbe0", "#ffd84f", "#f5a01c"] } }
+  ]
+}

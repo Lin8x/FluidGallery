@@ -15,7 +15,7 @@
   import Devices from './views/Devices.svelte';
   import People from './views/People.svelte';
   import { api, setLockedHandler, setUnauthorizedHandler } from './lib/api.js';
-  import { app, clearSel, go, loadSettings, loadStatus, isOffline, refresh, setOffline, setSetting, toast } from './lib/store.svelte.js';
+  import { app, clearSel, go, iconSrc, loadSettings, loadStatus, isOffline, refresh, setOffline, setSetting, toast } from './lib/store.svelte.js';
   import { autoCheck } from './lib/updates.svelte.js';
   import { bytes, plural } from './lib/fmt.js';
   import Onboarding from './lib/Onboarding.svelte';
@@ -253,7 +253,7 @@
       androidLeave();
     }
   });
-  // Android's back button and back gesture (MainActivity asks this first): close what's on top,
+  // Android's back button and back gesture (GalleryActivity asks this first): close what's on top,
   // the way a phone app does, before going back a page or leaving the app. Answers true when
   // something was closed.
   function back() {
@@ -369,7 +369,7 @@
   <div class="boot"><Lock mode="app" onDone={afterUnlock} /></div>
 {:else if !app.status?.signedIn}
   <form class="login" onsubmit={login}>
-    <img src="/icon.svg" alt="" width="56" height="56" />
+    <img src={iconSrc()} alt="" width="56" height="56" />
     <h1>FluidGallery</h1>
     <p class="muted">Sign in to your library</p>
     <input class="inp" type="password" autocomplete="current-password" placeholder="Password" bind:value={password} aria-label="Password" />
@@ -379,7 +379,7 @@
 {:else}
   <div class="shell" class:tuck style:--toph="{topH}px">
     <nav class="side" class:open={drawer} aria-label="Main">
-      <div class="brand"><img src="/icon.svg" alt="" width="32" height="32" /> <span>FluidGallery</span></div>
+      <div class="brand"><img src={iconSrc(32)} alt="" width="32" height="32" /> <span>FluidGallery</span></div>
       <div class="nav">
         {#each NAV as n}
           {#if typeof n === 'string'}<h4>{n}</h4>
