@@ -41,12 +41,21 @@ const qs = (o) => {
   return s ? '?' + s : '';
 };
 
+const KINDS = ['photo', 'video', 'gif', 'live'];
+
 export const api = {
   status: () => req('GET', '/api/status'),
   login: (password) => req('POST', '/api/login', { password }),
   logout: () => req('POST', '/api/logout'),
 
   items: (f) => req('GET', '/api/items' + qs(f)),
+  /** Every item of a view in order, in short form: { id, taken, v, size, kind, fav, missing, duration }. */
+  index: async (f) => {
+    const { rows } = await req('GET', '/api/index' + qs(f));
+    return rows.map(([id, taken, mtime, size, flags, duration]) => ({
+      id, taken, size, v: `${mtime.toString(36)}-${size.toString(36)}`, kind: KINDS[flags & 3], fav: (flags & 4) > 0, missing: (flags & 8) > 0, duration,
+    }));
+  },
   item: (id) => req('GET', `/api/items/${id}`),
   /** The desktop and Android apps: the item for a file another app opened (added if new). */
   openPath: (path) => req('POST', '/api/open', { path }),
@@ -165,7 +174,7 @@ export const api = {
   startUpdate: (version) => req('POST', '/api/update', { version }),
   updateProgress: () => req('GET', '/api/update/progress'),
 
-  thumbUrl: (id, s = 320, v) => `/api/items/${id}/thumb?s=${s}` + (v ? `&v=${String(v).slice(0, 8)}` : ''),
+  thumbUrl: (id, s = 320, v) => `/api/items/${id}/thumb?s=${s}` + (v ? `&v=${String(v).slice(0, 20)}` : ''),
   fileUrl: (id, o = {}) => `/api/items/${id}/file` + qs(o),
   putThumb: async (id, blob) => {
     const r = await fetch(`/api/items/${id}/thumb`, { method: 'POST', headers: { 'content-type': blob.type || 'image/jpeg' }, body: blob });

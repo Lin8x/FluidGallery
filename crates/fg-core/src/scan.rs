@@ -3,7 +3,7 @@ use crate::meta;
 use crate::{Library, Result};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -34,7 +34,7 @@ impl Library {
             }
             // One folder that can't be read (not allowed, or an SD card that's out) shouldn't
             // stop the others from being scanned.
-            let r = match self.scan_folder(Path::new(f), progress) {
+            let r = match self.list_folder(Path::new(f), progress) {
                 Ok(r) => r,
                 Err(e) => {
                     total
@@ -50,7 +50,8 @@ impl Library {
             total.missing += r.missing;
             total.errors.extend(r.errors);
         }
-        if total.added + total.updated + total.moved > 0 {
+        let hashed = self.hash_pending()? as u64;
+        if total.added + total.updated + total.moved + hashed > 0 {
             // Files that just turned up get the favorites, albums and so on that linked
             // devices gave them.
             self.reconcile()?;
@@ -61,10 +62,20 @@ impl Library {
     /// Adds new and changed files under `root`, notices moved files (same content, new place)
     /// and marks files that are gone as missing. Missing items keep their thumbnails.
     pub fn scan_folder(&self, root: &Path, progress: &dyn Fn(&ScanReport)) -> Result<ScanReport> {
+        let rep = self.list_folder(root, progress)?;
+        self.hash_pending()?;
+        Ok(rep)
+    }
+
+    /// `scan_folder` without reading whole files: new photos are in the catalog as soon as
+    /// their details are read, newest first, and [`Library::hash_pending`] fills in their
+    /// content hashes afterwards. Reading every byte of every photo first is what made a big
+    /// library take minutes to show up.
+    fn list_folder(&self, root: &Path, progress: &dyn Fn(&ScanReport)) -> Result<ScanReport> {
         let mut rep = ScanReport::default();
         let data = std::fs::canonicalize(self.data_dir()).ok();
         let root = std::fs::canonicalize(root)?;
-        let mut seen: HashSet<String> = HashSet::new();
+        let mut files: Vec<Found> = Vec::new();
         let walker = walkdir::WalkDir::new(&root)
             .follow_links(false)
             .into_iter()
@@ -88,14 +99,72 @@ impl Library {
             };
             rep.seen += 1;
             let path = e.path().to_string_lossy().to_string();
-            seen.insert(path.clone());
-            if let Err(err) = self.index_file(e.path(), &path, kind, mime, &mut rep) {
-                rep.errors.push(format!("{path}: {err}"));
-            }
+            // A file that can't be looked at is still there: it's in the list, so it isn't
+            // marked missing, and the error is reported when it's read below.
+            let (size, mtime) =
+                std::fs::symlink_metadata(e.path()).map_or((-1, 0), |m| size_mtime(&m));
+            files.push(Found {
+                file: e.into_path(),
+                path,
+                kind,
+                mime,
+                size,
+                mtime,
+            });
             if rep.seen % 200 == 0 {
                 progress(&rep);
             }
         }
+        files.sort_by_key(|f| std::cmp::Reverse(f.mtime));
+        let seen: HashSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
+
+        // What the catalog has already, by path and by size.
+        let mut known: HashMap<String, (i64, i64, i64, bool)> = HashMap::new();
+        let mut sizes: HashMap<i64, Vec<String>> = HashMap::new();
+        {
+            let db = self.db();
+            let mut st = db.prepare("SELECT path,id,size,mtime,missing FROM items")?;
+            let mut rows = st.query([])?;
+            while let Some(r) = rows.next()? {
+                let path: String = r.get(0)?;
+                let size: i64 = r.get(2)?;
+                sizes.entry(size).or_default().push(path.clone());
+                known.insert(path, (r.get(1)?, size, r.get(3)?, r.get::<_, i64>(4)? != 0));
+            }
+        }
+        let mut fresh: Vec<&Found> = Vec::new();
+        for f in &files {
+            match known.get(&f.path) {
+                Some((id, size, mtime, missing)) if (*size, *mtime) == (f.size, f.mtime) => {
+                    if *missing {
+                        self.db()
+                            .execute("UPDATE items SET missing=0 WHERE id=?", [id])?;
+                    }
+                    continue;
+                }
+                // New, and no item of the same size lost its file: it can't be a moved one.
+                None if f.size >= 0
+                    && !sizes
+                        .get(&f.size)
+                        .is_some_and(|p| p.iter().any(|p| !Path::new(p).exists())) =>
+                {
+                    fresh.push(f);
+                    if fresh.len() == NEW_BATCH {
+                        self.add_new(&fresh, &mut rep)?;
+                        fresh.clear();
+                        progress(&rep);
+                    }
+                    continue;
+                }
+                // Changed or perhaps moved: this needs the content.
+                _ => {}
+            }
+            if let Err(err) = self.index_file(&f.file, &f.path, f.kind, f.mime, &mut rep) {
+                rep.errors.push(format!("{}: {err}", f.path));
+            }
+        }
+        self.add_new(&fresh, &mut rep)?;
+        progress(&rep);
         // Anything under this root we didn't see is missing now.
         let prefix = format!(
             "{}{}",
@@ -114,7 +183,7 @@ impl Library {
             let mut v = Vec::new();
             for r in rows {
                 let (id, p) = r?;
-                if !seen.contains(&p) {
+                if !seen.contains(p.as_str()) {
                     v.push(id);
                 }
             }
@@ -133,6 +202,141 @@ impl Library {
         Ok(rep)
     }
 
+    /// Adds files that aren't in the catalog yet, without their content hash.
+    fn add_new(&self, files: &[&Found], rep: &mut ScanReport) -> Result<()> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        let workers = std::thread::available_parallelism()
+            .map_or(2, |n| n.get())
+            .clamp(1, 4);
+        let part = files.len().div_ceil(workers);
+        let details: Vec<meta::Basic> = std::thread::scope(|s| {
+            let jobs: Vec<_> = files
+                .chunks(part)
+                .map(|c| {
+                    s.spawn(move || {
+                        c.iter()
+                            .map(|f| meta::read_basic(&f.file, f.kind))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            jobs.into_iter()
+                .flat_map(|j| j.join().unwrap_or_default())
+                .collect()
+        });
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        {
+            // Ignored when the folder watcher added the same file a moment ago.
+            let mut st = tx.prepare(
+                "INSERT OR IGNORE INTO items(path,name,kind,mime,size,mtime,hash,width,height,taken,duration,lat,lon,make,model,lens,iso,fnumber,exposure,focal,orient,added)
+                 VALUES(?,?,?,?,?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            )?;
+            for (f, b) in files.iter().zip(details) {
+                let name = f
+                    .file
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                rep.added += st.execute(params![
+                    f.path,
+                    name,
+                    f.kind,
+                    f.mime,
+                    f.size,
+                    f.mtime,
+                    b.width,
+                    b.height,
+                    b.taken.unwrap_or(f.mtime),
+                    b.duration,
+                    b.lat,
+                    b.lon,
+                    b.make,
+                    b.model,
+                    b.lens,
+                    b.iso,
+                    b.fnumber,
+                    b.exposure,
+                    b.focal,
+                    b.orient,
+                    now()
+                ])? as u64;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Fills in the content hashes `list_folder` left out, newest first. They're for finding
+    /// duplicates and moved files and for matching photos across linked devices.
+    pub fn hash_pending(&self) -> Result<usize> {
+        let ids: Vec<i64> = {
+            let db = self.db();
+            let mut st = db.prepare(
+                "SELECT id FROM items WHERE hash IS NULL AND missing=0 ORDER BY taken DESC",
+            )?;
+            let v = st
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            v
+        };
+        let mut n = 0;
+        for id in ids {
+            n += self.hash_item(id)? as usize;
+        }
+        Ok(n)
+    }
+
+    /// Makes sure these items have their content hash, before something is done to them that
+    /// linked devices should hear about (that log goes by hash).
+    pub(crate) fn hash_now(&self, ids: &[i64]) -> Result<()> {
+        let any: bool = self.db().query_row(
+            "SELECT EXISTS(SELECT 1 FROM items WHERE hash IS NULL AND missing=0)",
+            [],
+            |r| r.get(0),
+        )?;
+        if any {
+            for id in ids {
+                self.hash_item(*id)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Hashes one item's file if that wasn't done yet. A file that can't be read, or that
+    /// changed since it was listed, is left for the next scan.
+    fn hash_item(&self, id: i64) -> Result<bool> {
+        let row: Option<(String, String, i64, i64)> = self
+            .db()
+            .query_row(
+                "SELECT path,kind,size,mtime FROM items WHERE id=? AND hash IS NULL AND missing=0",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        let Some((path, kind, size, mtime)) = row else {
+            return Ok(false);
+        };
+        let p = Path::new(&path);
+        let same = || std::fs::metadata(p).is_ok_and(|m| size_mtime(&m) == (size, mtime));
+        if !same() {
+            return Ok(false);
+        }
+        let Ok(hash) = hash_file(p, kind == "video", size as u64) else {
+            return Ok(false);
+        };
+        if !same() {
+            return Ok(false);
+        }
+        let n = self.db().execute(
+            "UPDATE items SET hash=? WHERE id=? AND hash IS NULL AND size=? AND mtime=?",
+            params![hash, id, size, mtime],
+        )?;
+        Ok(n > 0)
+    }
+
     pub(crate) fn index_file(
         &self,
         p: &Path,
@@ -142,13 +346,7 @@ impl Library {
         rep: &mut ScanReport,
     ) -> Result<Option<i64>> {
         let md = std::fs::metadata(p)?;
-        let size = md.len() as i64;
-        let mtime = md
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
+        let (size, mtime) = size_mtime(&md);
         let existing: Option<(i64, i64, i64, i64)> = self
             .db()
             .query_row(
@@ -329,25 +527,68 @@ impl Library {
         Ok(gone.len() as u64)
     }
 
-    /// Items that don't have a grid thumbnail yet (for background generation after a scan).
-    pub fn without_thumbs(&self, limit: i64) -> Result<Vec<crate::Item>> {
-        let items = self.list(&crate::Filter {
-            limit: Some(5000),
-            hidden_folders: true,
-            ..Default::default()
-        })?;
-        let hidden = self.list(&crate::Filter {
-            view: crate::View::Hidden,
-            limit: Some(5000),
-            ..Default::default()
-        })?;
-        Ok(items
-            .into_iter()
-            .chain(hidden)
-            .filter(|i| !i.missing && !crate::thumb::path(self, i.id, crate::thumb::SMALL).exists())
-            .take(limit as usize)
-            .collect())
+    /// Items that don't have a grid thumbnail yet, newest first, from the whole library: at
+    /// most `limit` of those `want` (path, kind) picks. Items found to have theirs are added
+    /// to `done`, and items in `done` aren't looked at.
+    pub fn without_thumbs(
+        &self,
+        limit: usize,
+        done: &mut HashSet<i64>,
+        want: &dyn Fn(&str, &str) -> bool,
+    ) -> Result<Vec<i64>> {
+        let all: Vec<(i64, String, String)> = {
+            let db = self.db();
+            let mut st = db.prepare(
+                "SELECT id,path,kind FROM items WHERE deleted IS NULL AND missing=0 ORDER BY taken DESC, id DESC",
+            )?;
+            let mut rows = st.query([])?;
+            let mut v = Vec::new();
+            while let Some(r) = rows.next()? {
+                let id = r.get(0)?;
+                if !done.contains(&id) {
+                    v.push((id, r.get(1)?, r.get(2)?));
+                }
+            }
+            v
+        };
+        let mut out = Vec::new();
+        for (id, path, kind) in all {
+            if out.len() >= limit {
+                break;
+            }
+            if !want(&path, &kind) {
+                continue;
+            }
+            if crate::thumb::path(self, id, crate::thumb::SMALL).exists() {
+                done.insert(id);
+            } else {
+                out.push(id);
+            }
+        }
+        Ok(out)
     }
+}
+
+/// A file a scan came across.
+struct Found {
+    file: PathBuf,
+    path: String,
+    kind: &'static str,
+    mime: &'static str,
+    size: i64,
+    mtime: i64,
+}
+
+/// How many new files are added at a time; each batch shows up in the library at once.
+const NEW_BATCH: usize = 64;
+
+fn size_mtime(m: &std::fs::Metadata) -> (i64, i64) {
+    let mtime = m
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64);
+    (m.len() as i64, mtime)
 }
 
 /// Folders and files a scan leaves out: hidden ones, NAS thumbnail folders and the recycle bin.

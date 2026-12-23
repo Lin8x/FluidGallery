@@ -124,6 +124,7 @@ pub fn decoy_allows(method: &axum::http::Method, p: &str) -> bool {
         p,
         "/api/status"
             | "/api/items"
+            | "/api/index"
             | "/api/timeline"
             | "/api/settings"
             | "/api/app"

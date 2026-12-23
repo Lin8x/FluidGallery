@@ -169,7 +169,7 @@ impl Library {
     pub fn faces_pending(&self) -> Result<usize> {
         let n: i64 = self.db().query_row(
             "SELECT COUNT(*) FROM items i LEFT JOIN faces_done d ON d.item=i.id
-             WHERE i.kind IN ('photo','live') AND i.deleted IS NULL
+             WHERE i.kind IN ('photo','live') AND i.deleted IS NULL AND i.hash IS NOT NULL
                AND (d.item IS NULL OR d.hash IS NOT i.hash)",
             [],
             |r| r.get(0),

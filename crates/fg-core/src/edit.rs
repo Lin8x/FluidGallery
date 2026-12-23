@@ -178,6 +178,7 @@ fn carry_metadata(original: &[u8], edited: &[u8], d: Details) -> Option<Vec<u8>>
     let src = img_parts::jpeg::Jpeg::from_bytes(Bytes::copy_from_slice(original)).ok()?;
     let mut exif = src.exif()?.to_vec();
     upright(&mut exif);
+    drop_preview(&mut exif);
     if d == Details::NoLocation {
         // img-parts hands the block with its "Exif\0\0" header when present.
         let start = if exif.starts_with(b"Exif\0\0") { 6 } else { 0 };
@@ -186,6 +187,30 @@ fn carry_metadata(original: &[u8], edited: &[u8], d: Details) -> Option<Vec<u8>>
     let mut out = img_parts::jpeg::Jpeg::from_bytes(Bytes::copy_from_slice(edited)).ok()?;
     out.set_exif(Some(Bytes::from(exif)));
     Some(out.encoder().bytes().to_vec())
+}
+
+/// Unlinks the small preview stored in an EXIF block: it shows the photo before the edit.
+fn drop_preview(exif: &mut [u8]) {
+    let start = if exif.starts_with(b"Exif\0\0") { 6 } else { 0 };
+    let t = &mut exif[start..];
+    let le = t.starts_with(b"II");
+    let int = |b: &[u8]| {
+        b.iter().enumerate().fold(0usize, |v, (i, x)| {
+            let shift = if le { i } else { b.len() - 1 - i };
+            v | (*x as usize) << (8 * shift)
+        })
+    };
+    // The first directory: a count, 12 bytes for each entry, then where the preview's one is.
+    let Some(dir) = t.get(4..8).map(int) else {
+        return;
+    };
+    let Some(n) = t.get(dir..dir.saturating_add(2)).map(int) else {
+        return;
+    };
+    let next = dir + 2 + n * 12;
+    if let Some(p) = t.get_mut(next..next + 4) {
+        p.fill(0);
+    }
 }
 
 fn write_atomic(dest: &Path, data: &[u8]) -> Result<()> {
@@ -343,6 +368,7 @@ impl Library {
         details: Details,
     ) -> Result<i64> {
         check_image(data, mime)?;
+        self.hash_now(&[id])?;
         let it = self.item(id)?;
         let path = PathBuf::from(&it.path);
         if !same_format(&path, mime) {

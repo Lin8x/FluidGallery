@@ -52,6 +52,8 @@ pub fn get(lib: &Library, it: &Item, size: u32) -> Result<PathBuf> {
     }
     let img = if it.kind == "video" {
         video_frame(Path::new(&it.path))?
+    } else if let Some(i) = (size == SMALL).then(|| camera_preview(lib, it)).flatten() {
+        i
     } else {
         match decode_at_least(Path::new(&it.path), size) {
             Ok(i) => i,
@@ -69,10 +71,15 @@ pub fn get(lib: &Library, it: &Item, size: u32) -> Result<PathBuf> {
 /// video without FFmpeg, or a photo format the decoder here doesn't read (HEIC, AVIF, RAW…).
 /// The Android app makes those with Android's own decoders.
 pub fn needs_client(it: &Item) -> bool {
-    if it.kind == "video" {
+    client_only(&it.path, &it.kind)
+}
+
+/// [`needs_client`] from the path and kind alone.
+pub fn client_only(path: &str, kind: &str) -> bool {
+    if kind == "video" {
         return !ffmpeg_available();
     }
-    let ext = Path::new(&it.path)
+    let ext = Path::new(path)
         .extension()
         .and_then(|e| e.to_str())
         .map(|e| e.to_ascii_lowercase())
@@ -93,6 +100,51 @@ pub fn put(lib: &Library, id: i64, data: &[u8]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The small preview cameras and phones store inside a JPEG, when it's big enough for a grid
+/// tile: read from the start of the file in a millisecond or two, instead of decoding the
+/// whole photo. Not for photos edited here, whose stored preview may show the old version,
+/// nor when its shape differs from the photo's (some cameras add black bars).
+fn camera_preview(lib: &Library, it: &Item) -> Option<DynamicImage> {
+    if it.mime != "image/jpeg" || lib.edit_info(it.id).ok()?.is_some() {
+        return None;
+    }
+    embedded_preview(Path::new(&it.path))
+}
+
+pub fn embedded_preview(p: &Path) -> Option<DynamicImage> {
+    use exif::{In, Tag};
+    let mut f = std::io::BufReader::new(std::fs::File::open(p).ok()?);
+    let ex = exif::Reader::new().read_from_container(&mut f).ok()?;
+    let num = |t, i| ex.get_field(t, i)?.value.get_uint(0);
+    let at = num(Tag::JPEGInterchangeFormat, In::THUMBNAIL)? as usize;
+    let len = num(Tag::JPEGInterchangeFormatLength, In::THUMBNAIL)? as usize;
+    let data = ex.buf().get(at..at.checked_add(len)?)?;
+    let size = |r: ImageReader<std::io::Cursor<&[u8]>>| r.into_dimensions().ok();
+    let (tw, th) = size(ImageReader::with_format(
+        std::io::Cursor::new(data),
+        image::ImageFormat::Jpeg,
+    ))?;
+    if tw.max(th) < SMALL {
+        return None;
+    }
+    let (w, h) = ImageReader::open(p)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
+    let (a, b) = (tw as f64 / th as f64, w as f64 / h as f64);
+    if (a / b - 1.0).abs() > 0.02 {
+        return None;
+    }
+    let mut img = image::load_from_memory_with_format(data, image::ImageFormat::Jpeg).ok()?;
+    let o = num(Tag::Orientation, In::PRIMARY)
+        .and_then(|o| image::metadata::Orientation::from_exif(o as u8))
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    img.apply_orientation(o);
+    Some(img)
 }
 
 /// Decodes an image for a preview of `size`, with its EXIF rotation applied. A JPEG is decoded
@@ -170,7 +222,10 @@ fn save(img: &DynamicImage, p: &Path, size: u32) -> Result<()> {
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let tmp = p.with_extension("tmp");
+    // Its own name each time: the same preview can be made for the screen and in the background.
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = p.with_extension(format!("{n}.tmp"));
     let mut out = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
     image::codecs::jpeg::JpegEncoder::new_with_quality(
         &mut out,

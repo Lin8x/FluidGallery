@@ -2,6 +2,25 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.7.1] - 2026-12-23
+
+- **Scrolling is smooth in a library of any size.** The grid used to load photos a page at a time
+  and keep every one it had passed, so it got slower the further you went, and the oldest photos
+  took ages to reach. Now it knows the whole library from the start and keeps only what's on
+  screen: any year is one tap or one scroll away.
+- **Every photo gets its preview ahead of time.** Only the newest 5,000 did; anything older was
+  made while you looked at it. Photos on screen are made first, and ones you scrolled past no
+  longer hold them up. The small preview phones and cameras store in their photos is used when
+  it's good enough, which is much faster.
+- **Photos show up right after the app finds them,** newest first, instead of after each file has
+  been read from start to end.
+- **Opening a photo shows it at once,** then sharpens it, and the next and previous ones are
+  loaded ahead.
+- Group headings stay fully visible while scrolling, and "Select all" really selects everything,
+  not only what had loaded.
+- **Backups include every item.** In libraries with more than 5,000 photos and videos, only the
+  newest 5,000 were backed up. Run a backup after updating to add the rest.
+
 ## [0.7.0] - 2026-12-21
 
 - **Folders**: browse your library as it's kept on disk. Each folder shows the folders inside
