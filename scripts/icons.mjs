@@ -1,41 +1,56 @@
-// Exports one app icon for every platform. Run it through scripts/icons.sh.
+// Exports the app icon and its alternates for every platform. Run it through scripts/icons.sh.
 //
-// The source is a 1024x1024 SVG with two groups, <g id="background"> and <g id="object">.
-// Two optional files beside it are used when they exist:
-//   <name>.small.svg   the same two groups without fine detail, for 32 px and smaller
-//   <name>.glyph.svg   one flat shape, for themed (Android), tinted (iOS) and symbolic (Linux) icons
+// The sources are in design/icons/app:
+//   icon.svg         1024x1024, with two groups, <g id="background"> and <g id="object">
+//   icon.small.svg   the same two groups without fine detail, for 32 px and smaller
+//   icon.glyph.svg   one flat shape, for themed (Android), tinted (iOS) and symbolic (Linux) icons
+//   variants.json    the icons people can choose from: other colors for icon.svg's gradients
 // The shape every icon is cut to is design/icons/shape.svg.
 import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { chromium } = createRequire(join(root, 'web/'))('playwright-core');
-const [, , src, out] = process.argv;
+const out = process.argv[2];
+const SRC = join(root, 'design/icons/app');
+const { default: DEFAULT, variants } = JSON.parse(readFileSync(join(SRC, 'variants.json'), 'utf8'));
 const SHAPE = readFileSync(join(root, 'design/icons/shape.svg'), 'utf8').match(/\bd="([^"]+)"/)[1];
 
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' });
 const page = await browser.newPage();
 
-/** The layers of a source file, as SVG text. */
-async function layersOf(kind, need) {
-  const f = src.replace(/\.svg$/, `${kind}.svg`);
-  if (!existsSync(f)) return null;
-  const got = await page.evaluate((text) => {
+/** The layers of a source file in a variant's colors, as SVG text. */
+async function layersOf(kind, need, variant = {}) {
+  const f = join(SRC, `icon${kind}.svg`);
+  const got = await page.evaluate(([text, colors, hide]) => {
     const svg = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
-    const part = (sel) => [...svg.querySelectorAll(sel)].map((e) => e.outerHTML).join('');
+    for (const id of hide) svg.querySelector(`#${id}`)?.remove();
+    for (const [id, stops] of Object.entries(colors)) {
+      const at = [...svg.querySelectorAll(`#${id} > stop`)];
+      if (at.length && at.length !== stops.length) return { error: `#${id} has ${at.length} colors, the variant gives ${stops.length}` };
+      at.forEach((e, i) => e.setAttribute('stop-color', stops[i]));
+    }
+    const part = (sel) => [...svg.querySelectorAll(sel)].map((e) => e.outerHTML.replaceAll(' xmlns="http://www.w3.org/2000/svg"', '')).join('');
     return { defs: part(':scope > defs'), background: part(':scope > #background'), object: part(':scope > #object'), box: svg.getAttribute('viewBox') };
-  }, readFileSync(f, 'utf8'));
+  }, [readFileSync(f, 'utf8'), variant.colors || {}, variant.hide || []]);
+  if (got.error) throw new Error(`${f}: ${got.error}`);
   if (got.box !== '0 0 1024 1024') throw new Error(`${f}: the viewBox must be 0 0 1024 1024`);
   for (const k of need) if (!got[k]) throw new Error(`${f}: no <g id="${k}">`);
   return got;
 }
-const full = await layersOf('', ['background', 'object']);
-const small = await layersOf('.small', ['background', 'object']);
 const glyph = await layersOf('.glyph', ['object']);
+// The variant being exported.
+let full, small;
+async function use(v) {
+  full = await layersOf('', ['background', 'object'], v);
+  small = await layersOf('.small', ['background', 'object'], v);
+  if (v.glyph) full.object = small.object = `<g fill="${v.glyph}" filter="url(#far)">${glyph.object}</g>`;
+  if (v.glyph) small.object = `<g fill="${v.glyph}" transform="translate(512 512) scale(1.16) translate(-512 -512)">${glyph.object}</g>`;
+}
 
-const art = (size) => (size <= 32 && small ? small : full);
+const art = (size) => (size <= 32 ? small : full);
 const svg = (w, h, body, view = '0 0 1024 1024') => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${view}">${body}</svg>`;
 const all = (a) => a.defs + a.background + a.object;
 const cut = (body) => `<clipPath id="cut"><path d="${SHAPE}"/></clipPath><g clip-path="url(#cut)">${body}</g>`;
@@ -53,15 +68,17 @@ const mac = (s) =>
 const LAYER = '-256 -256 1536 1536';
 const androidBack = (s) => svg(s, s, full.defs + full.background);
 const androidFront = (s) => svg(s, s, full.defs + full.object, LAYER);
-const flat = (s, color, view) => svg(s, s, `<g color="${color}" fill="${color}">${glyph.defs}${glyph.object}</g>`, view);
+const flat = (s, color, view) => svg(s, s, `<g color="${color}" fill="${color}">${glyph.object}</g>`, view);
 // Wide art: the background fills it and the object sits in the middle.
 const wide = (w, h, k = 1) =>
   svg(w, h, `${full.defs}<svg width="${w}" height="${h}" viewBox="0 0 1024 1024" preserveAspectRatio="none">${full.background}</svg><svg x="${(w - h * k) / 2}" y="${(h - h * k) / 2}" width="${h * k}" height="${h * k}" viewBox="0 0 1024 1024" overflow="visible">${full.object}</svg>`, `0 0 ${w} ${h}`);
 
 let files = 0;
+/** Writes into the output folder, or into the repository when the path starts with '/'. */
 function write(name, data) {
-  mkdirSync(dirname(join(out, name)), { recursive: true });
-  writeFileSync(join(out, name), data);
+  const f = name.startsWith('/') ? join(root, name) : join(out, name);
+  mkdirSync(dirname(f), { recursive: true });
+  writeFileSync(f, data);
   files++;
 }
 async function render(body, w, h = w, solid = false) {
@@ -100,25 +117,34 @@ function icns(bySize) {
   return part('icns', Buffer.concat(TYPES.map(([t, s]) => part(t, bySize[s]))));
 }
 
-// Android
+await use(variants.find((v) => v.id === DEFAULT));
+
+// Android: the default icon in every density, and the TV banner. scripts/android-prepare.py
+// copies these into the generated project.
+const RES = '/crates/fg-desktop/android/res';
 const DENSITY = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 };
-for (const [d, k] of Object.entries(DENSITY)) {
-  const dir = `android/res/mipmap-${d}`;
-  await png(`${dir}/ic_launcher_background.png`, androidBack(108 * k), 108 * k, 108 * k, true);
-  await png(`${dir}/ic_launcher_foreground.png`, androidFront(108 * k), 108 * k);
-  if (glyph) await png(`${dir}/ic_launcher_monochrome.png`, flat(108 * k, '#fff', LAYER), 108 * k);
-  await png(`${dir}/ic_launcher.png`, icon(48 * k), 48 * k);
-  await png(`${dir}/ic_launcher_round.png`, round(48 * k), 48 * k);
-}
-const adaptive = `<?xml version="1.0" encoding="utf-8"?>
+async function android(name, densities) {
+  for (const d of densities) {
+    const k = DENSITY[d];
+    const dir = `${RES}/mipmap-${d}`;
+    await png(`${dir}/${name}_background.png`, androidBack(108 * k), 108 * k, 108 * k, true);
+    await png(`${dir}/${name}_foreground.png`, androidFront(108 * k), 108 * k);
+    if (name === 'ic_launcher') await png(`${dir}/ic_launcher_monochrome.png`, flat(108 * k, '#fff', LAYER), 108 * k);
+    await png(`${dir}/${name}.png`, icon(48 * k), 48 * k);
+    await png(`${dir}/${name}_round.png`, round(48 * k), 48 * k);
+  }
+  const xml = `<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@mipmap/ic_launcher_background" />
-    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
-${glyph ? '    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />\n' : ''}</adaptive-icon>
+    <background android:drawable="@mipmap/${name}_background" />
+    <foreground android:drawable="@mipmap/${name}_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
+</adaptive-icon>
 `;
-write('android/res/mipmap-anydpi-v26/ic_launcher.xml', adaptive);
-write('android/res/mipmap-anydpi-v26/ic_launcher_round.xml', adaptive);
-await png('android/res/drawable-xhdpi/banner.png', wide(320, 180), 320, 180, true);
+  write(`${RES}/mipmap-anydpi-v26/${name}.xml`, xml);
+  write(`${RES}/mipmap-anydpi-v26/${name}_round.xml`, xml);
+}
+await android('ic_launcher', Object.keys(DENSITY));
+await png(`${RES}/drawable-xhdpi/banner.png`, wide(320, 180), 320, 180, true);
 
 // iOS and iPadOS: one 1024 px image for each appearance
 const ios = 'ios/AppIcon.appiconset';
@@ -127,10 +153,8 @@ const images = [[null, 'light.png']];
 await png(`${ios}/light.png`, square(1024), 1024, 1024, true);
 await png(`${ios}/dark.png`, svg(1024, 1024, full.defs + full.object), 1024); // the system adds the dark background
 images.push(['dark', 'dark.png']);
-if (glyph) {
-  await png(`${ios}/tinted.png`, `<div style="background:#000">${flat(1024, '#fff')}</div>`, 1024, 1024, true);
-  images.push(['tinted', 'tinted.png']);
-}
+await png(`${ios}/tinted.png`, `<div style="background:#000">${flat(1024, '#fff')}</div>`, 1024, 1024, true);
+images.push(['tinted', 'tinted.png']);
 write(`${ios}/Contents.json`, JSON.stringify({ images: images.map(([v, filename]) => ({ filename, idiom: 'universal', platform: 'ios', size: '1024x1024', ...look(v) })), info: { author: 'xcode', version: 1 } }, null, 2) + '\n');
 
 // macOS
@@ -155,25 +179,48 @@ await png('windows/StoreLogo.png', icon(50), 50);
 const APP = 'io.github.lin8x.fluidgallery';
 for (const s of [16, 22, 24, 32, 48, 64, 96, 128, 256, 512]) await png(`linux/hicolor/${s}x${s}/apps/${APP}.png`, icon(s), s);
 write(`linux/hicolor/scalable/apps/${APP}.svg`, icon(1024) + '\n');
-if (glyph) write(`linux/hicolor/symbolic/apps/${APP}-symbolic.svg`, flat(16, '#2e3436') + '\n');
+write(`linux/hicolor/symbolic/apps/${APP}-symbolic.svg`, flat(16, '#2e3436') + '\n');
+
+// The desktop app (Tauri): what its bundles and window use
+const DESK = '/crates/fg-desktop/icons';
+write(`${DESK}/icon.ico`, ico(ICO.map((s) => [s, wins[s]])));
+write(`${DESK}/32x32.png`, wins[32]);
+write(`${DESK}/128x128.png`, wins[128]);
+write(`${DESK}/128x128@2x.png`, wins[256]);
+await png(`${DESK}/icon.png`, icon(512), 512);
+write(`${DESK}/linux/scalable.svg`, icon(1024) + '\n');
+write(`${DESK}/linux/symbolic.svg`, flat(16, '#2e3436') + '\n');
 
 // Web and PWA
-write('web/icon.svg', icon(1024) + '\n');
-write('web/favicon.ico', ico([16, 32, 48].map((s) => [s, wins[s]])));
+const WEB = '/web/public';
+write(`${WEB}/icon.svg`, icon(1024) + '\n');
+write(`${WEB}/favicon.ico`, ico([16, 32, 48].map((s) => [s, wins[s]])));
 for (const s of [192, 512]) {
-  await png(`web/icon-${s}.png`, icon(s), s);
-  await png(`web/maskable-${s}.png`, maskable(s), s, s, true);
+  await png(`${WEB}/icons/pwa-${s}.png`, icon(s), s);
+  await png(`${WEB}/icons/maskable-${s}.png`, maskable(s), s, s, true);
 }
-if (glyph) await png('web/monochrome-512.png', flat(512, '#fff'), 512);
-await png('web/apple-touch-icon.png', square(180), 180, 180, true);
+await png(`${WEB}/icons/monochrome-512.png`, flat(512, '#fff'), 512);
+await png(`${WEB}/apple-touch-icon.png`, square(180), 180, 180, true);
 
 // Stores and README
 await png('store/play-icon-512.png', square(512), 512, 512, true);
 await png('store/play-feature-1024x500.png', wide(1024, 500, 1.15), 1024, 500, true);
-await png('store/social-preview-1280x640.png', wide(1280, 640, 1.1), 1280, 640, true);
-await png('store/readme-logo.png', icon(256), 256);
+await png('/docs/images/social-preview.png', wide(1280, 640, 1.1), 1280, 640, true);
+await png('/docs/images/logo.png', icon(256), 256);
+
+// The icons to choose from in Settings › Appearance › App icon
+for (const v of variants) {
+  await use(v);
+  write(`${WEB}/icons/${v.id}.svg`, icon(1024) + '\n');
+  write(`${WEB}/icons/${v.id}-small.svg`, icon(32) + '\n');
+  await png(`${DESK}/choice/${v.id}.png`, icon(256), 256);
+  // Android scales these down for screens with fewer dots, which keeps the app small.
+  if (v.id !== DEFAULT) await android(`ic_launcher_${v.id}`, ['xxhdpi']);
+}
+write('/web/src/lib/app-icons.js', `// Written by scripts/icons.sh from design/icons/app/variants.json.
+export const DEFAULT_ICON = '${DEFAULT}';
+export const APP_ICONS = [${variants.map((v) => `['${v.id}', '${v.name}']`).join(', ')}];
+`);
 
 await browser.close();
-if (!small) console.log('icons: no .small.svg, so 32 px and smaller use the full drawing');
-if (!glyph) console.log('icons: no .glyph.svg, so the themed, tinted and symbolic icons were left out');
-console.log(`icons: ${files} files in ${out}`);
+console.log(`icons: ${files} files, in the repository and in ${out}`);

@@ -1151,7 +1151,7 @@ struct PathsBody {
 }
 
 /// Brings just these paths up to date: what Android's media index says changed (see
-/// MainActivity.kt). Only paths inside library folders are looked at.
+/// GalleryActivity.kt). Only paths inside library folders are looked at.
 async fn scan_paths(State(st): State<App>, Json(b): Json<PathsBody>) -> R<Json<Value>> {
     if b.paths.len() > 10_000 {
         return Err(ApiError(StatusCode::BAD_REQUEST, "too many paths".into()));

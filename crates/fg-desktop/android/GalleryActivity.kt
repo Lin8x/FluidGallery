@@ -1,8 +1,11 @@
-// Copied over the generated MainActivity by scripts/android-prepare.py.
+// Replaces the generated MainActivity (scripts/android-prepare.py). The name MainActivity now
+// belongs to the alias with the default app icon, so icons people already have on their home
+// screen, which point to that name, keep working after an update.
 package io.github.lin8x.fluidgallery
 
 import android.Manifest
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Intent
@@ -48,7 +51,11 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
-class MainActivity : TauriActivity() {
+/** The app icons, the default one first. android-prepare.py checks them against variants.json. */
+private val ICONS = listOf("moonlit", "dark", "light", "minimal", "violet", "sky", "sunrise")
+private const val ICON_PACKAGE = "io.github.lin8x.fluidgallery"
+
+class GalleryActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     // Where this app sees the phone's storage, for the library server (folders.rs). It's
     // /storage/emulated/0 for most people, but another number for a second user, a work
@@ -739,11 +746,11 @@ class MainActivity : TauriActivity() {
 
     /** How much of the phone's storage the app may read: all, media, partial or none. */
     @JavascriptInterface
-    fun access(): String = this@MainActivity.access()
+    fun access(): String = this@GalleryActivity.access()
 
     /** The Android half of the folder report (see report()). */
     @JavascriptInterface
-    fun report(): String = try { this@MainActivity.report() } catch (e: Exception) { JSONObject().put("error", e.toString()).toString() }
+    fun report(): String = try { this@GalleryActivity.report() } catch (e: Exception) { JSONObject().put("error", e.toString()).toString() }
 
     /** Whether Android has an "all files" setting for apps (Android 11 and later). */
     @JavascriptInterface
@@ -839,6 +846,28 @@ class MainActivity : TauriActivity() {
           )
         }
       }.start()
+    }
+
+    /**
+     * Switches the home screen icon. Each icon is an activity-alias (android-prepare.py adds
+     * them), and the one that's on is the one Android shows. The new one goes on first, so
+     * there's never a moment with none.
+     */
+    @JavascriptInterface
+    fun setAppIcon(id: String) {
+      val names = ICONS.associateWith { ComponentName(packageName, "$ICON_PACKAGE.${if (it == ICONS[0]) "MainActivity" else "Icon_$it"}") }
+      val wanted = if (id in names) id else ICONS[0]
+      val on = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+      val off = PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+      for ((icon, name) in names.entries.sortedByDescending { it.key == wanted }) {
+        // Untouched aliases are as the manifest has them: only the first one on.
+        val now = when (val s = packageManager.getComponentEnabledSetting(name)) {
+          PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> if (icon == ICONS[0]) on else off
+          else -> s
+        }
+        val want = if (icon == wanted) on else off
+        if (now != want) packageManager.setComponentEnabledSetting(name, want, PackageManager.DONT_KILL_APP)
+      }
     }
 
     /** Done with what another app opened: back to that app, as its back button would. */

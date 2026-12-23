@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/logo.png" width="128" height="128" alt=""></p>
+
 # FluidGallery
 
 A private photo and video library that stays on your devices. Light on every platform: the

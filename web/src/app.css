@@ -222,6 +222,7 @@ img.face.sm{width:36px;height:36px;border-radius:50%;object-fit:cover}
 .lk{width:56px;height:40px;border-radius:10px;background:var(--s);border:1px solid var(--line);display:grid;place-items:center}
 .lk i{width:22px;height:22px;border-radius:50%;background:var(--a)}
 .lk.custom{background:conic-gradient(#e5484d,#d98a00,#1f9d55,#17b8c4,#0b62f5,#7b4fe0,#e5484d)}.lk.custom i{border:2px solid #fff}
+.look img{display:block}
 .swatches{display:flex;flex-wrap:wrap;gap:8px}
 .swatches button{width:30px;height:30px;border-radius:50%;border:2px solid var(--bg);box-shadow:0 0 0 1px var(--line)}
 .swatches button.on{box-shadow:0 0 0 2px var(--ink)}

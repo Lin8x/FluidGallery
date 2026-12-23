@@ -5,13 +5,13 @@
 //! changed paths are gathered until things go quiet for a moment (a copy of many photos is
 //! one batch), then only those paths are brought up to date (`Library::index_paths`) and open
 //! pages are told (`/api/changes`). On Android the app hears the same from Android's media
-//! index instead (MainActivity.kt, `/api/scan/paths`). The full scan every `scan_minutes`
+//! index instead (GalleryActivity.kt, `/api/scan/paths`). The full scan every `scan_minutes`
 //! stays, for folders that can't be watched, such as network shares.
 
 #[cfg(not(target_os = "android"))]
 pub use imp::spawn;
 
-/// Android: MainActivity listens to Android's media index instead.
+/// Android: GalleryActivity listens to Android's media index instead.
 #[cfg(target_os = "android")]
 pub fn spawn(_st: &crate::App) {}
 

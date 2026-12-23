@@ -3,7 +3,7 @@
   // Every step has a real choice; Skip or Done never shows it again (Settings → Help replays it).
   import Icon from './Icon.svelte';
   import { api } from './api.js';
-  import { app, LOOKS, setSetting, setSettings } from './store.svelte.js';
+  import { app, iconSrc, LOOKS, setSetting, setSettings } from './store.svelte.js';
   import FolderChecklist from './FolderChecklist.svelte';
   import { isDesktop, isAndroid } from './desktop.js';
 
@@ -38,7 +38,7 @@
       <div class="obv" aria-hidden="true">
         {#if k === 'welcome'}
           <div class="ob-float">{#each TILES as c, n}<i class="obt f{n}" style="background:linear-gradient(135deg,{c},color-mix(in srgb,{c} 55%,#123))"></i>{/each}</div>
-          <img class="ob-logo" src="/icon.svg" alt="" width="120" height="120" />
+          <img class="ob-logo" src={iconSrc()} alt="" width="120" height="120" />
         {:else if k === 'private'}
           <div class="ob-shield"><Icon name="shield" size={64} /></div>
           <div class="ob-chips">{#each ['No account', 'No ads', 'No tracking', 'Open source'] as c, n}<span class="chip" style="animation-delay:{0.3 + n * 0.15}s"><Icon name="check" size={14} />{c}</span>{/each}</div>
@@ -47,7 +47,7 @@
         {:else if k === 'look'}
           <div class="ob-looks">{#each LOOKS.slice(0, 6) as l, n}<i style="--a:{l[2]};animation-delay:{n * 0.06}s"></i>{/each}</div>
         {:else}
-          <img class="ob-logo" src="/icon.svg" alt="" width="110" height="110" />
+          <img class="ob-logo" src={iconSrc()} alt="" width="110" height="110" />
         {/if}
       </div>
 

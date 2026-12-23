@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Layout check: starts a release server on a throwaway library of generated photos and opens the
 # app at every window shape (narrow-tall, medium, wide, very wide, short-wide, very short, and a
-# desktop window dragged narrow), then drags it from full size to phone size and back.
+# desktop window dragged narrow), then drags it from full size to phone size and back. Then checks
+# the app icon picker and takes pictures of every icon at its real sizes.
 # Screenshots land in layout-shots/ (or the folder given).
 # Usage: ./scripts/layout-check.sh [screenshot folder]   (needs cargo, ffmpeg, node and Chrome)
 set -euo pipefail
@@ -19,4 +20,4 @@ done
 cargo build --release -q -p fluidgallery-server
 ./target/release/fluidgallery-server --data "$T/data" --library "$T/lib" --bind "127.0.0.1:$PORT" --scan-minutes 0 >"$T/log" 2>&1 & PID=$!
 for _ in $(seq 1 100); do curl -sf "$U/api/status" | grep -q '"scanning":false' && break; sleep 0.2; done
-(cd web && FG_URL="$U" node tests/layout.mjs "$OUT")
+(cd web && FG_URL="$U" node tests/layout.mjs "$OUT" && FG_URL="$U" node tests/icons.mjs "$OUT")

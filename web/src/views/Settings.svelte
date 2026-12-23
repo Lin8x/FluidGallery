@@ -4,11 +4,21 @@
   import PrivacyLocks from '../lib/PrivacyLocks.svelte';
   import DecoyBuilder from '../lib/DecoyBuilder.svelte';
   import { api } from '../lib/api.js';
-  import { app, confirm, errToast, go, loadSettings, loadStatus, LOOKS, refresh, setSetting, setSettings, SURF, toast, isOffline, setOffline } from '../lib/store.svelte.js';
+  import { app, confirm, errToast, go, iconId, iconSrc, setAppIcon, loadSettings, loadStatus, LOOKS, refresh, setSetting, setSettings, SURF, toast, isOffline, setOffline } from '../lib/store.svelte.js';
   import { bytes, plural } from '../lib/fmt.js';
   import FolderChecklist from '../lib/FolderChecklist.svelte';
   import { isDesktop, isAndroid } from '../lib/desktop.js';
   import { layout } from '../lib/layout.svelte.js';
+  import { APP_ICONS } from '../lib/app-icons.js';
+
+  // What switching the app icon reaches here, and what it can't.
+  const iconNote = isAndroid
+    ? 'Changes on your home screen in a few seconds. Some home screens drop the app when its icon changes; it’s still in the app list.'
+    : !isDesktop
+      ? 'Changes the browser tab and the logo in here. Browsers don’t let an installed web app switch its icon, so that one stays the same.'
+      : /Windows/.test(navigator.userAgent)
+        ? 'Changes the window and the taskbar. Windows doesn’t let apps switch their Start menu or pinned icon, so those stay the same.'
+        : 'Changes the window, the dock and the app menu. The dock and menu may show the old one until you sign in again.';
 
   /** What makes video previews and removes a video's details here, in words for this device. */
   function videoTools(ffmpeg) {
@@ -215,6 +225,17 @@
           {/each}
           <button class="look" class:on={s.look === 'custom'} onclick={() => setSetting('look', 'custom')}><span class="lk custom" style="--a:{s.accent || '#0b62f5'}"><i></i></span>Custom</button>
         </div></div>
+      </div>
+    </section>
+    <section>
+      <h3>App icon</h3>
+      <div class="rows">
+        <div class="row"><div class="looks icons" role="radiogroup" aria-label="App icon">
+          {#each APP_ICONS as [id, name]}
+            <button class="look" class:on={iconId() === id} role="radio" aria-checked={iconId() === id} onclick={() => setAppIcon(id)}><img src={iconSrc(64, id)} alt="" width="64" height="64" />{name}</button>
+          {/each}
+        </div></div>
+        <div class="row"><small class="muted">{iconNote}</small></div>
       </div>
     </section>
     <section>

@@ -36,4 +36,4 @@ If any check fails, nothing is changed and Settings says why.
 
 The code is in `crates/fg-server/src/updates.rs` (checking, downloading, installing),
 `web/src/lib/updates.svelte.js` and `web/src/lib/Updates.svelte` (About and updates), and
-`crates/fg-desktop/android/MainActivity.kt` (handing the APK to Android's installer).
+`crates/fg-desktop/android/GalleryActivity.kt` (handing the APK to Android's installer).

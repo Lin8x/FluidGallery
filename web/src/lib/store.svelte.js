@@ -1,6 +1,8 @@
 // App-wide state (Svelte 5 runes).
 import { api } from './api.js';
 import { SCALES } from './fmt.js';
+import { APP_ICONS, DEFAULT_ICON } from './app-icons.js';
+import { nativeAppIcon } from './desktop.js';
 
 const SCALE_KEYS = SCALES.map((x) => x[0]);
 
@@ -95,6 +97,7 @@ export async function loadStatus() {
 export async function loadSettings() {
   try {
     app.settings = await api.settings();
+    Promise.resolve(applyIcon()).catch(() => {});
   } catch {
     app.settings = {};
   }
@@ -117,6 +120,27 @@ export async function setSetting(k, v) {
   } catch (e) {
     errToast(e);
   }
+}
+
+/** The app icon picked in Settings, or the default one. */
+export const iconId = () => (APP_ICONS.some(([k]) => k === app.settings?.app_icon) ? app.settings.app_icon : DEFAULT_ICON);
+/** Its picture; at 32 px and below the simpler drawing. */
+export const iconSrc = (size = 64, id = iconId()) => `/icons/${id}${size <= 32 ? '-small' : ''}.svg`;
+
+/** Shows the picked icon on the browser tab, and on the app itself where the system allows it. */
+function applyIcon() {
+  document.getElementById('tab-icon')?.setAttribute('href', iconSrc(32));
+  return nativeAppIcon(iconId());
+}
+
+export async function setAppIcon(id) {
+  const saved = setSetting('app_icon', id);
+  try {
+    await applyIcon();
+  } catch (e) {
+    errToast(e);
+  }
+  await saved;
 }
 
 // Themes from the approved mockup: [key, name, accent, background].
