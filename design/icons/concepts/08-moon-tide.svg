@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>Moon tide</title>
+  <defs>
+    <radialGradient id="sheen" cx=".5" cy="-.12" r=".85"><stop offset="0" stop-color="#fff" stop-opacity="0.42"/><stop offset="0.65" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <filter id="drop" filterUnits="userSpaceOnUse" x="-200" y="-200" width="1424" height="1424"><feDropShadow dx="0" dy="26" stdDeviation="26" flood-color="#000" flood-opacity=".38"/></filter>
+    <filter id="near" filterUnits="userSpaceOnUse" x="-200" y="-200" width="1424" height="1424"><feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#000" flood-opacity=".34"/></filter>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e3e7ef"/></linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.95"/><stop offset="0.35" stop-color="#fff" stop-opacity="0.15"/><stop offset="1" stop-color="#000" stop-opacity="0.18"/></linearGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34408f"/><stop offset="1" stop-color="#0a0d26"/></linearGradient>
+    <linearGradient id="mSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26306b"/><stop offset="1" stop-color="#0a0d22"/></linearGradient><radialGradient id="mGlow" ><stop offset="0" stop-color="#b9c8ff" stop-opacity="0.75"/><stop offset="1" stop-color="#9db4ff" stop-opacity="0"/></radialGradient><linearGradient id="mMoon" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#d3dbf6"/></linearGradient><linearGradient id="mW2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5277ff"/><stop offset="1" stop-color="#1b2f86"/></linearGradient><linearGradient id="mW1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2fe0e4"/><stop offset="1" stop-color="#087184"/></linearGradient><radialGradient id="orb" cx=".36" cy=".28" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset="0.6" stop-color="#e3e9fb"/><stop offset="1" stop-color="#93a2d4"/></radialGradient><linearGradient id="s1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7f9cff"/><stop offset="0.35" stop-color="#3f62ea"/><stop offset="1" stop-color="#1a2c86"/></linearGradient><linearGradient id="s2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7ff6f3"/><stop offset="0.3" stop-color="#1fc6cf"/><stop offset="1" stop-color="#066273"/></linearGradient>
+  </defs>
+  <g id="background">
+    <rect width="1024" height="1024" fill="url(#bg)"/>
+    <rect width="1024" height="1024" fill="url(#sheen)" opacity="1"/>
+  </g>
+  <g id="object">
+    <circle cx="372" cy="352" r="290" fill="url(#mGlow)" opacity=".7"/>
+    <circle cx="372" cy="352" r="146" fill="url(#orb)" filter="url(#drop)"/><g fill="#8d9bc9"><circle cx="326" cy="306" r="26" opacity=".4"/><circle cx="420" cy="354" r="17" opacity=".36"/><circle cx="376" cy="262" r="12" opacity=".36"/></g>
+    <path d="M-60 700C120 540 300 450 480 510S760 690 1084 540V1100H-60Z" fill="url(#s1)" filter="url(#drop)"/><path d="M-60 712C120 552 300 462 480 522S760 702 1084 552" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="12"/>
+    <path d="M-60 850C140 690 330 640 510 700S800 850 1084 720V1100H-60Z" fill="url(#s2)" filter="url(#drop)"/><path d="M-60 863C140 703 330 653 510 713S800 863 1084 733" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="13"/>
+  </g>
+</svg>

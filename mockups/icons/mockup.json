@@ -1,0 +1,20 @@
+{
+  "name": "icons",
+  "title": "App icon concepts and in-app icon tiles",
+  "artifact": "https://claude.ai/artifact/YWXpNGgDuyBeA3KzswfFnn",
+  "status": "draft",
+  "approved": "",
+  "version": "0.7.1",
+  "commit": "",
+  "sources": [
+    "design/icons/**",
+    "scripts/icons.mjs",
+    "web/public/icon.svg",
+    "crates/fg-desktop/icons/**"
+  ],
+  "covers": "Twelve original app icon concepts in one 3D style, each at 16 to 128 px on light, dark and colored backgrounds, on a phone, in a dock and next to the other Fluid apps; the gradient tiles for Settings and feature icons.",
+  "choice": "",
+  "notes": [
+    "Round 1, 2026-12-23: 12 concepts, waiting for Dan's pick. The pick then gets alternate icons (dark, light, minimal, colors), simpler 16-32 px versions, a one-color glyph and the Settings > Appearance > App icon picker."
+  ]
+}

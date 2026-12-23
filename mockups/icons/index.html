@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FluidGallery icon concepts</title>
+<meta name="claude:search" content="Twelve original 3D app icon concepts for the FluidGallery photo app, to compare and pick from. Tapping one shows it on a phone, in a dock, at real sizes from 16 to 128 pixels on light, dark and colored backgrounds, and next to other Fluid apps. Also previews the new gradient tiles for the settings list.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9e9ec,#1b1c20);--ink:light-dark(#15161a,#f3f3f6);--dim:light-dark(#565962,#a9acb8);--card:light-dark(#fff,#282a30);--line:light-dark(#d3d4da,#3a3d45);--ac:light-dark(#0b57e0,#7fb0ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1200px;margin:auto;padding:36px max(16px,3vw) 64px}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.08;letter-spacing:-.025em;margin:0 0 8px}
+h2{font-size:24px;letter-spacing:-.015em;margin:52px 0 14px}h3{font-size:15px;margin:0 0 10px}
+p{margin:0;max-width:66ch;color:var(--dim)}
+.ic{display:block;mask:var(--sq) center/100% 100% no-repeat;-webkit-mask:var(--sq) center/100% 100% no-repeat}
+.sh{display:block;filter:drop-shadow(0 6px 10px #0005)}
+#grid{display:grid;align-items:start;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:22px 14px;margin-top:28px}
+@media(min-width:900px){#grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
+#grid button{font:inherit;color:inherit;background:none;border:2px solid transparent;border-radius:22px;padding:12px;cursor:pointer;text-align:left}
+#grid button:hover{background:color-mix(in srgb,var(--card) 60%,transparent)}
+#grid button[aria-pressed=true]{background:var(--card);border-color:var(--ac)}
+#grid .ic{width:100%;aspect-ratio:1}
+#grid b{display:block;margin-top:12px;font-weight:600}
+button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px}
+.wall{border-radius:24px;padding:26px;min-height:230px;display:grid;align-content:center;gap:20px}
+.phone{background:linear-gradient(160deg,#f7b6c8,#8f7be8 55%,#3e6fe0)}
+.phone div{display:grid;grid-template-columns:repeat(3,1fr);justify-items:center;gap:8px}
+.phone span{font-size:13px;color:#fff;text-align:center;text-shadow:0 1px 3px #0007}
+.desk{background:linear-gradient(170deg,#16324f,#2f6f7e 60%,#d9a06a);align-content:end}
+.dock{display:flex;gap:14px;justify-self:center;padding:10px 14px;border-radius:22px;background:#ffffff40;border:1px solid #ffffff55}
+.sizes{border-radius:18px;padding:20px;display:flex;flex-wrap:wrap;gap:18px;align-items:end}
+.sizes figure{margin:0;text-align:center;font-size:13px}.sizes figcaption{margin-top:6px}
+.stackb{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr))}
+.rows{background:var(--card);border-radius:18px;overflow:hidden}
+.row{display:flex;gap:14px;align-items:center;padding:12px 16px;border-top:1px solid var(--line)}.row:first-child{border:0}
+.row small{display:block;color:var(--dim);font-size:13px}
+.tile{width:34px;height:34px;flex:none;display:grid;place-items:center;color:#fff;border-radius:9px;background:linear-gradient(180deg,color-mix(in oklab,var(--c),#fff 24%),var(--c) 60%,color-mix(in oklab,var(--c),#000 14%));box-shadow:inset 0 1px 0 #ffffff70,inset 0 -1px 0 #0003,0 1px 2px #0004}
+.tile svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px #0004)}
+.flat{background:var(--c);box-shadow:none}.flat svg{filter:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Pick an app icon</h1>
+<p>Twelve original ideas, all cut to the same shape and lit from above. Tap one to see it in use below. Colors, scenes and parts can be mixed.</p>
+<div id="grid"></div>
+
+<h2 id="name"></h2>
+<p id="about" style="margin-bottom:18px"></p>
+<div class="two">
+  <div class="wall phone"><div id="phone"></div></div>
+  <div class="wall desk"><div class="dock" id="dock"></div></div>
+</div>
+<h2>At real sizes</h2>
+<p style="margin-bottom:14px">These are the full drawings scaled down. The icon you pick also gets simpler versions, redrawn for 16 to 32 px.</p>
+<div class="stackb" id="sizes"></div>
+
+<h2>Icons inside the app</h2>
+<p style="margin-bottom:18px">Settings and feature icons sit on small tiles with a soft gradient, one color per section. Toolbar buttons stay flat.</p>
+<div class="two"><div><h3>Now</h3><div class="rows" id="old"></div></div><div><h3>New</h3><div class="rows" id="new"></div></div></div>
+</main>
+<script>
+{
+const base=location.protocol==='file:'?'../../design/icons/concepts/':'concepts/';
+const sq=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><path d="M671.8 0.0C773.2 0.0 823.9 0.0 869.6 15.1L878.5 17.3C938.1 39.0 985.0 85.9 1006.7 145.5L1008.9 154.4C1024.0 200.1 1024.0 250.8 1024.0 352.2L1024.0 671.8C1024.0 773.2 1024.0 823.9 1008.9 869.6L1006.7 878.5C985.0 938.1 938.1 985.0 878.5 1006.7L869.6 1008.9C823.9 1024.0 773.2 1024.0 671.8 1024.0L352.2 1024.0C250.8 1024.0 200.1 1024.0 154.4 1008.9L145.5 1006.7C85.9 985.0 39.0 938.1 17.3 878.5L15.1 869.6C0.0 823.9 0.0 773.2 0.0 671.8L0.0 352.2C0.0 250.8 0.0 200.1 15.1 154.4L17.3 145.5C39.0 85.9 85.9 39.0 145.5 17.3L154.4 15.1C200.1 0.0 250.8 0.0 352.2 0.0Z"/></svg>`;
+document.documentElement.style.setProperty('--sq',`url("data:image/svg+xml,${encodeURIComponent(sq)}")`);
+const C=[
+['01-moonlit-print','Moonlit print','Your moon and blue and teal waves, now a photo you could pick up.'],
+['02-gallery-wall','Gallery wall','A framed picture under a brass gallery lamp, on a terracotta wall.'],
+['03-print-stack','Print stack','Three prints in a loose pile, a sunset on top, on violet.'],
+['04-album','Photo album','A teal album with a gold-edged window on the cover, on white.'],
+['05-slide','Slide','A 35 mm slide with a mountain landscape, on warm red.'],
+['06-film-strip','Film strip','Two frames of film, for photos and video, on yellow.'],
+['07-keepsake-box','Keepsake box','A box of prints: everything kept in one place, on sea green.'],
+['08-moon-tide','Moon tide','The icon you have now, sculpted: a round moon over thick, glossy waves.'],
+['09-glass-tiles','Glass tiles','Four glossy tiles like a photo grid, on white.'],
+['10-private-print','Private print','A print with a brass padlock, for the privacy side. Its keyhole echoes FluidMessages.'],
+['11-pop-out','Pop-out landscape','A sun and two peaks standing out of their picture, on sky blue.'],
+['12-ribbon-wave','Ribbon wave','Three glossy waves of color on near-black. The most abstract one.']];
+const $=i=>document.getElementById(i),img=(src,s,alt='')=>`<span class="sh"><img class="ic" src="${src}" width="${s}" height="${s}" alt="${alt}"></span>`;
+const fam=['family/messages.svg','family/transfer.png'];
+function show(i){
+  const [f,n,d]=C[i],u=base+f+'.svg';
+  document.querySelectorAll('#grid button').forEach((b,k)=>b.setAttribute('aria-pressed',k===i));
+  $('name').textContent=`${i+1}. ${n}`;$('about').textContent=d;
+  $('phone').innerHTML=[[fam[0],'Messages'],[u,'Gallery'],[fam[1],'Transfer']].map(([s,l])=>`<span>${img(s,60)}${l}</span>`).join('');
+  $('dock').innerHTML=[fam[0],u,fam[1]].map(s=>img(s,56)).join('');
+  $('sizes').innerHTML=[['#fff','#333'],['#17181c','#ccc'],['#1f8a6f','#fff'],['#e8b23c','#222']].map(([b,c])=>`<div class="sizes" style="background:${b};color:${c}">${[128,64,48,32,24,16].map(s=>`<figure><img class="ic" src="${u}" width="${s}" height="${s}" alt="" style="margin:auto"><figcaption>${s}</figcaption></figure>`).join('')}</div>`).join('');
+}
+$('grid').innerHTML=C.map(([f,n],i)=>`<button id="c${i+1}">${img(base+f+'.svg',160,n).replace(/ width="160" height="160"/,'')}<b>${i+1}. ${n}</b></button>`).join('');
+$('grid').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(+b.id.slice(1)-1)});
+show(0);
+const P={"palette":"<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"8\" cy=\"10\" r=\"1.2\"/><circle cx=\"12\" cy=\"7.5\" r=\"1.2\"/><circle cx=\"16\" cy=\"10\" r=\"1.2\"/><path d=\"M12 21c-1.5 0-2-1-2-2 0-1.5 1-2 2.5-2H15a3 3 0 0 0 3-3\"/>","folder":"<path d=\"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z\"/>","sparkle":"<path d=\"M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z\"/>","shield":"<path d=\"M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6Z\"/><path d=\"m9 12 2 2 4-4\"/>","cloudok":"<path d=\"M7 18a4.5 4.5 0 0 1-.5-9 6 6 0 0 1 11.5 1.5A3.8 3.8 0 0 1 17.5 18Z\"/><path d=\"m9.5 13 2 2 3.5-4\"/>","devices":"<rect x=\"2\" y=\"4\" width=\"14\" height=\"10\" rx=\"2\"/><path d=\"M6 18h6\"/><rect x=\"17\" y=\"8\" width=\"5\" height=\"12\" rx=\"1.5\"/>","info":"<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v6M12 7.5v.01\"/>"};
+const R=[['palette','#7b4fe0','Appearance and themes'],['folder','#0b62f5','Library and folders'],['sparkle','#d46aa0','Smart features'],['shield','#1f9d55','Privacy and security'],['cloudok','#0e9fb0','Backup and free up space'],['devices','#e0603a','Devices and transfer'],['info','#5b616b','About and updates']];
+for(const [id,cl] of [['old',' flat'],['new','']])$(id).innerHTML=R.map(([i,c,t])=>`<div class="row"><span class="tile${cl}" style="--c:${id==='old'&&i==='devices'?'#0b62f5':c}"><svg viewBox="0 0 24 24">${P[i]}</svg></span><b>${t}</b></div>`).join('');
+}
+</script>
+</body>
+</html>

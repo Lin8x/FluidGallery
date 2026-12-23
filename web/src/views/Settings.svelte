@@ -148,7 +148,7 @@
 </script>
 
 {#snippet nav(href, color, icon, title, small)}
-  <a class="row nav-row" class:on={two && href === `#/settings/${openSection}`} aria-current={two && href === `#/settings/${openSection}` ? 'page' : undefined} {href}><span class="stile" style="background:{color}"><Icon name={icon} size={18} /></span><span class="two"><b>{title}</b>{#if small}<small class="muted">{small}</small>{/if}</span><span class="chev"><Icon name="right" size={18} /></span></a>
+  <a class="row nav-row" class:on={two && href === `#/settings/${openSection}`} aria-current={two && href === `#/settings/${openSection}` ? 'page' : undefined} {href}><span class="stile" style="--c:{color}"><Icon name={icon} size={18} /></span><span class="two"><b>{title}</b>{#if small}<small class="muted">{small}</small>{/if}</span><span class="chev"><Icon name="right" size={18} /></span></a>
 {/snippet}
 
 {#snippet index()}
@@ -165,8 +165,8 @@
       <h3>Privacy and data</h3>
       <div class="rows">
         {@render nav('#/settings/privacy', '#1f9d55', 'shield', 'Privacy and security', st.lockSet ? 'Hidden is locked with a PIN' : 'Hidden, sharing, recently deleted')}
-        {@render nav('#/backups', '#17b8c4', 'cloudok', 'Backup and free up space', 'Destinations, schedule, restore')}
-        {@render nav('#/devices', '#0b62f5', 'devices', 'Devices and transfer', 'Link and sync your devices')}
+        {@render nav('#/backups', '#0e9fb0', 'cloudok', 'Backup and free up space', 'Destinations, schedule, restore')}
+        {@render nav('#/devices', '#e0603a', 'devices', 'Devices and transfer', 'Link and sync your devices')}
       </div>
     </section>
     <section>
@@ -177,15 +177,15 @@
     <section>
       <h3>Your settings</h3>
       <div class="rows">
-        <button class="row nav-row" onclick={exportSettings}><span class="stile" style="background:#0b62f5"><Icon name="download" size={18} /></span><span class="two"><b>Export settings</b><small class="muted">A small file with your look, layout and preferences. No PINs, passwords or keys.</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
-        <label class="row nav-row"><span class="stile" style="background:#1f9d55"><Icon name="upload" size={18} /></span><span class="two"><b>Import settings</b><small class="muted">From a file exported on another device</small></span><span class="chev"><Icon name="right" size={18} /></span><input type="file" accept=".json,application/json" hidden onchange={importSettings} /></label>
-        <button class="row nav-row" onclick={resetAll}><span class="stile" style="background:#e5484d"><Icon name="refresh" size={18} /></span><span class="two"><b>Reset settings</b><small class="muted">Everything back to how it was at the start. Your photos, albums, people, PIN, backups and linked devices stay.</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
+        <button class="row nav-row" onclick={exportSettings}><span class="stile" style="--c:#0b62f5"><Icon name="download" size={18} /></span><span class="two"><b>Export settings</b><small class="muted">A small file with your look, layout and preferences. No PINs, passwords or keys.</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
+        <label class="row nav-row"><span class="stile" style="--c:#1f9d55"><Icon name="upload" size={18} /></span><span class="two"><b>Import settings</b><small class="muted">From a file exported on another device</small></span><span class="chev"><Icon name="right" size={18} /></span><input type="file" accept=".json,application/json" hidden onchange={importSettings} /></label>
+        <button class="row nav-row" onclick={resetAll}><span class="stile" style="--c:#e5484d"><Icon name="refresh" size={18} /></span><span class="two"><b>Reset settings</b><small class="muted">Everything back to how it was at the start. Your photos, albums, people, PIN, backups and linked devices stay.</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
       </div>
     </section>
     <section>
       <h3>Help</h3>
       <div class="rows">
-        <button class="row nav-row" onclick={async () => { localStorage.removeItem('fg-onboarded'); sessionStorage.setItem('fg-replay', '1'); await setSetting('onboarded', false); location.reload(); }}><span class="stile" style="background:#5b616b"><Icon name="sparkle" size={18} /></span><span class="two"><b>Replay the welcome tour</b><small class="muted">The intro from the first start</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
+        <button class="row nav-row" onclick={async () => { localStorage.removeItem('fg-onboarded'); sessionStorage.setItem('fg-replay', '1'); await setSetting('onboarded', false); location.reload(); }}><span class="stile" style="--c:#5b616b"><Icon name="sparkle" size={18} /></span><span class="two"><b>Replay the welcome tour</b><small class="muted">The intro from the first start</small></span><span class="chev"><Icon name="right" size={18} /></span></button>
         {#if st.auth && !isDesktop}<div class="row"><span class="two"><b>Signed in</b><small class="muted">On this browser</small></span><button class="btn sm ghost" onclick={signOut}>Sign out</button></div>{/if}
       </div>
     </section>

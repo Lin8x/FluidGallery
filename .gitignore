@@ -8,3 +8,4 @@ fg-password.txt
 *.db-shm
 /crates/fg-desktop/binaries
 /layout-shots
+/icons-out

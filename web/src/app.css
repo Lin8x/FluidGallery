@@ -208,7 +208,12 @@ img.face.sm{width:36px;height:36px;border-radius:50%;object-fit:cover}
 .nav-row{width:100%;text-align:left;color:inherit;text-decoration:none;flex-wrap:nowrap!important;cursor:pointer}
 .nav-row:hover{background:var(--bg2)}
 .nav-row .chev{color:var(--ink2);display:grid;flex:none;margin-left:auto}
-.stile{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:#fff;flex:none}
+/* Feature icons: a glyph on a small lit tile, one color (--c) per section. An empty page shows a
+   large one. Toolbar and action icons stay flat. */
+.stile,.empty>svg.i{--c:var(--acc);color:#fff;background:linear-gradient(color-mix(in oklab,var(--c),#fff 24%),var(--c) 60%,color-mix(in oklab,var(--c),#000 14%));box-shadow:inset 0 1px 0 #ffffff70,inset 0 -1px 0 #0003,0 1px 2px #0004}
+.stile{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;flex:none}
+.stile svg{filter:drop-shadow(0 1px 1px #0004)}
+.empty>svg.i{width:76px;height:76px;padding:18px;border-radius:20px;box-shadow:inset 0 1.5px 0 #ffffff70,inset 0 -1.5px 0 #0003,0 8px 18px #0003}
 .back{margin-bottom:10px}.sub-t{font-size:24px;margin:0}
 .about-h{text-align:center;margin:10px 0 0}.about-h img{border-radius:20px}.about-h h2{margin:10px 0 2px}.about-h p{margin:0}
 .looks{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px;width:100%}
