@@ -45,10 +45,11 @@ clickable mockup in [`mockups/gallery/`](mockups/gallery/).
   See [docs/backups.md](docs/backups.md).
 - **Photo editor**: adjust, filters, crop and straighten, resize, text, nine brushes and
   shapes, hiding parts, select tools (lasso, magic wand, sky, subject), effects and layers.
+  Removes watermarks, logos and date stamps, found by itself or marked by you.
   Save as JPEG, WebP, PNG, TIFF or AVIF with your own size, details and watermark. The
   original is always kept, and every edit can be changed or reverted later.
 - **Video editor**: trim, cut parts out and split, losslessly or frame-exact; speed, filters,
-  crop, stabilize, slow zoom, captions and a music track; save as MP4, MOV, WebM or GIF
+  crop, stabilize, slow zoom, watermark removal, captions and a music track; save as MP4, MOV, WebM or GIF
   (needs FFmpeg).
   See [docs/editors.md](docs/editors.md).
 - **Linked devices**: link with a one-time code. Favorites, hidden items, albums, date fixes and

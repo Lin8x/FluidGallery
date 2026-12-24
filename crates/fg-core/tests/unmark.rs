@@ -176,6 +176,19 @@ fn finds_and_removes_a_still_mark() {
     for (at, gone) in [(0.12, false), (0.5, true), (1.1, false)] {
         assert_eq!(white(Path::new(&out), at) < 0.02, gone, "at {at}");
     }
+    assert!(!lib.item(ids[0]).unwrap().hidden);
+    let hide = fg_core::ItemPatch {
+        hidden: Some(true),
+        ..Default::default()
+    };
+    lib.patch(&[moving], &hide).unwrap();
+    let ids = lib
+        .edit_video(moving, &part, false, false, None, &look)
+        .unwrap();
+    assert!(
+        lib.item(ids[0]).unwrap().hidden,
+        "hidden, like the original"
+    );
     assert_eq!(std::fs::read(&src).unwrap(), before, "original unchanged");
     let left = std::fs::read_dir(t.path().join(data).join("tmp")).unwrap();
     assert_eq!(left.count(), 0, "masks are cleaned up");

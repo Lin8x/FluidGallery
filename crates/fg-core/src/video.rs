@@ -634,6 +634,13 @@ impl Library {
                 "UPDATE items SET taken=? WHERE id=?",
                 rusqlite::params![it.taken, nid],
             )?;
+            // A video made from a hidden one is just as private.
+            if it.hidden {
+                self.db()
+                    .execute("UPDATE items SET hidden=1 WHERE id=?", [nid])?;
+                self.hash_now(&[nid])?;
+                self.log_item_state(nid)?;
+            }
             ids.push(nid);
         }
         Ok(ids)

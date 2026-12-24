@@ -23,7 +23,8 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
 - **Pinch to zoom works on the photo itself,** around your fingers. Before, it zoomed the whole
   page, buttons included. Scrolling and double-clicking zoom in where you point, and a zoomed
   photo can no longer be dragged off the screen.
-- A copy saved from a hidden photo is hidden too. It used to show up in the library.
+- A copy saved from a hidden photo, or a video made from a hidden one, is hidden too. It used to
+  show up in the library.
 
 ## [0.8.0] - 2026-12-23
 
