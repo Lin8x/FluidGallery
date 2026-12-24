@@ -10,6 +10,12 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
   sheet, draw, crop, resize to a story and adjust in a tap. Drag anything to the bin to remove
   it. Nothing was taken away: **More** lists every tool and opens it, and **All tools**
   opens the full editor. The editor remembers which one you like.
+- **Remove a watermark, logo or date stamp from a photo**: **Remove** in the photo editor looks for
+  one near the edges by itself, or you drag a box around it or brush over it. Only the lettering is
+  filled in where it can be told apart, from the photo around it. Undo or change it any time.
+- **Remove a watermark from a video**: **Remove** in the video editor finds a logo that stays put
+  while the picture moves, or you box it yourself, with a start and an end for ones that jump
+  around. **See the result** shows the frame you're on before you save.
 
 ## [0.8.0] - 2026-12-23
 

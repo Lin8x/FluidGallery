@@ -8,7 +8,8 @@ use crate::App;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::routing::post;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -18,6 +19,8 @@ pub fn router() -> Router<App> {
         .route("/api/items/{id}/edit", post(save))
         .route("/api/items/{id}/revert", post(revert))
         .route("/api/items/{id}/cut", post(cut))
+        .route("/api/items/{id}/marks", get(marks))
+        .route("/api/items/{id}/marks/preview", post(marks_preview))
         .route("/api/edits/upload", post(upload))
         .layer(DefaultBodyLimit::max(512 * 1024 * 1024))
 }
@@ -150,4 +153,43 @@ async fn cut(
     .await
     .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
     Ok(Json(json!({ "ids": ids })))
+}
+
+/// Watermarks and logos in a video that never move, as boxes (fractions of the frame).
+async fn marks(State(st): State<App>, h: HeaderMap, Path(id): Path<i64>) -> R<Json<Value>> {
+    visible(&st, &h, id).await?;
+    let st2 = st.clone();
+    let f = tokio::task::spawn_blocking(move || st2.lib.find_marks(id))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    Ok(Json(json!({ "boxes": f.boxes, "still": f.still })))
+}
+
+#[derive(Deserialize)]
+struct PreviewBody {
+    marks: Vec<fg_core::unmark::Mark>,
+    /// Seconds into the original.
+    t: f64,
+}
+
+/// One frame with the marks removed, as a JPEG.
+async fn marks_preview(
+    State(st): State<App>,
+    h: HeaderMap,
+    Path(id): Path<i64>,
+    Json(b): Json<PreviewBody>,
+) -> R<Response> {
+    visible(&st, &h, id).await?;
+    let st2 = st.clone();
+    let jpg = tokio::task::spawn_blocking(move || st2.lib.preview_marks(id, &b.marks, b.t))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    Ok((
+        [
+            ("content-type", "image/jpeg"),
+            ("cache-control", "no-store"),
+        ],
+        jpg,
+    )
+        .into_response())
 }

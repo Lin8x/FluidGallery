@@ -163,6 +163,16 @@ export const api = {
   },
   revertEdit: (id) => req('POST', `/api/items/${id}/revert`),
   cutVideo: (id, b) => req('POST', `/api/items/${id}/cut`, b),
+  videoMarks: (id) => req('GET', `/api/items/${id}/marks`),
+  /** One frame with the marks removed, as a Blob. */
+  marksPreview: async (id, marks, t) => {
+    const r = await fetch(`/api/items/${id}/marks/preview`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marks, t }) });
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      throw new ApiError(r.status, d.error || r.statusText, d);
+    }
+    return r.blob();
+  },
   editUpload: async (kind, blob) => {
     const r = await fetch('/api/edits/upload' + qs({ kind }), { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/octet-stream' }, body: blob });
     const d = await r.json().catch(() => ({}));

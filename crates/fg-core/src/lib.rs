@@ -24,6 +24,7 @@ pub mod crypto {
     pub use crate::backup::{argon2id, hex, open_blob, random, seal, unhex};
 }
 pub mod thumb;
+pub mod unmark;
 pub mod video;
 
 pub use db::now;
