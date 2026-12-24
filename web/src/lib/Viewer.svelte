@@ -8,6 +8,7 @@
   import { details as fullItems, isFull } from './details.js';
   import { isDesktop, canReveal, revealFile } from './desktop.js';
   import { saveView, visibleArea } from './capture.js';
+  import { MAX_ZOOM, zoomSteps } from './zoom.js';
 
   let v = $derived(app.viewer);
   let index = $state(app.viewer.index);
@@ -217,9 +218,9 @@
   }
 
   // ---------- zoom and pan ----------
-  const MAX_ZOOM = 8;
   let stage = $state();
   let photo = $state();
+  const shown = $derived(it?.kind === 'video' ? video : photo);
   let moving = $state(false); // under a finger or the mouse: follows at once, without easing
 
   // The larger text sizes zoom the whole page, so screen distances aren't the photo's own.
@@ -231,9 +232,9 @@
   }
   /** Keeps the photo's edges from coming further in than the screen's. */
   function kept(p, z) {
-    if (z === 1 || !photo) return { x: 0, y: 0 };
-    const mx = Math.max(0, (photo.offsetWidth * z - stage.clientWidth) / 2);
-    const my = Math.max(0, (photo.offsetHeight * z - stage.clientHeight) / 2);
+    if (z === 1 || !shown) return { x: 0, y: 0 };
+    const mx = Math.max(0, (shown.offsetWidth * z - stage.clientWidth) / 2);
+    const my = Math.max(0, (shown.offsetHeight * z - stage.clientHeight) / 2);
     return { x: Math.max(-mx, Math.min(mx, p.x)), y: Math.max(-my, Math.min(my, p.y)) };
   }
   /** Zooms so that what's at `at` (the middle, unless given) stays there. */
@@ -244,18 +245,72 @@
     zoom = z;
   }
   function wheel(e) {
-    if (it.kind === 'video') return;
     e.preventDefault();
     setZoom(zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), fromMiddle(e.clientX, e.clientY));
   }
-  function dbl(e) {
-    if (it.kind === 'video' || e.target.closest('button')) return;
-    setZoom(zoom > 1 ? 1 : 2.5, fromMiddle(e.clientX, e.clientY));
+  function doubleTap(x, y) {
+    if (!shown) return;
+    const steps = zoomSteps({
+      natural: shown.naturalWidth || shown.videoWidth || 0,
+      w: shown.offsetWidth, h: shown.offsetHeight, sw: stage.clientWidth, sh: stage.clientHeight,
+      dpr: devicePixelRatio * unit(),
+    });
+    setZoom(steps.find((z) => z > zoom * 1.05) || 1, fromMiddle(x, y));
   }
+  // Once is play or pause on a video, twice zooms.
+  let lastTap = null;
+  let single = 0;
+  function tapped(x, y) {
+    clearTimeout(single);
+    const now = performance.now();
+    if (lastTap && now - lastTap.t < 300 && Math.hypot(x - lastTap.x, y - lastTap.y) < 40) {
+      lastTap = null;
+      doubleTap(x, y);
+      return;
+    }
+    lastTap = { x, y, t: now };
+    if (it.kind === 'video') single = setTimeout(playPause, 300);
+  }
+  // Holding the left or right side of a video plays it faster until let go.
+  const holdSpeed = $derived(Number(app.settings.hold_speed ?? 2));
+  let holdTimer = 0;
+  let held = $state(null);
+  function hold(x) {
+    const r = stage.getBoundingClientRect();
+    const at = (x - r.left) / r.width;
+    if (it.kind !== 'video' || !holdSpeed || (at > 1 / 3 && at < 2 / 3)) return;
+    holdTimer = setTimeout(() => {
+      if (!video) return;
+      held = { paused: video.paused, rate: speed * holdSpeed };
+      drag = touch = tap = null;
+      video.playbackRate = held.rate;
+      if (held.paused) video.play().catch(() => {});
+    }, 350);
+  }
+  function letGo() {
+    clearTimeout(holdTimer);
+    if (!held) return;
+    if (video) {
+      video.playbackRate = speed;
+      if (held.paused) video.pause();
+    }
+    held = null;
+  }
+  const itemId = $derived(it?.id);
+  $effect(() => {
+    void itemId;
+    return () => {
+      letGo();
+      clearTimeout(single);
+      lastTap = null;
+    };
+  });
+
   const fingers = new Map();
   let drag = null; // where the photo was picked up, from its own middle
   let pinch = null;
   let touch = null;
+  let tap = null; // a finger that hasn't moved yet
   const mid = () => {
     const [a, b] = fingers.values();
     return { ...fromMiddle((a.x + b.x) / 2, (a.y + b.y) / 2), d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
@@ -267,13 +322,17 @@
   function down(e) {
     if (e.target.closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (it.kind !== 'video') stage.setPointerCapture(e.pointerId);
-    if (fingers.size === 2 && it.kind !== 'video') {
+    stage.setPointerCapture(e.pointerId);
+    if (held) return;
+    if (fingers.size === 2) {
+      clearTimeout(holdTimer);
       const m = mid();
       pinch = { d: m.d, zoom, x: (m.x - pan.x) / zoom, y: (m.y - pan.y) / zoom };
-      drag = touch = null;
+      drag = touch = tap = null;
       moving = true;
     } else if (fingers.size === 1) {
+      tap = { x: e.clientX, y: e.clientY, t: performance.now() };
+      hold(e.clientX);
       if (zoom > 1) {
         pickUp(e.clientX, e.clientY);
         moving = true;
@@ -283,6 +342,11 @@
   function move(e) {
     if (!fingers.has(e.pointerId)) return;
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (held) return;
+    if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10) {
+      tap = null;
+      clearTimeout(holdTimer);
+    }
     if (pinch && fingers.size >= 2) {
       const m = mid();
       const z = Math.max(1, Math.min(MAX_ZOOM, (pinch.zoom * m.d) / pinch.d));
@@ -295,6 +359,9 @@
   }
   function up(e) {
     if (!fingers.delete(e.pointerId)) return;
+    letGo();
+    if (e.type === 'pointerup' && tap && performance.now() - tap.t < 300) tapped(e.clientX, e.clientY);
+    tap = null;
     if (e.type === 'pointerup' && touch && Math.abs(e.clientX - touch.x) > 60 && Math.abs(e.clientY - touch.y) < 80) step(e.clientX < touch.x ? 1 : -1);
     drag = touch = null;
     if (fingers.size < 2) pinch = null;
@@ -316,11 +383,11 @@
     if (isVideo ? !(video?.readyState >= 2 && video.videoWidth) : !sharp || !photo) return;
     if (!isVideo && zoom <= 1) return toast('Zoom in first, then save what you see');
     let area;
-    if (isVideo) area = { x: 0, y: 0, w: video.videoWidth, h: video.videoHeight };
+    if (zoom <= 1) area = { x: 0, y: 0, w: video.videoWidth, h: video.videoHeight };
     else {
       // Where it's going, not where the easing has got to.
-      photo.getAnimations?.().forEach((a) => a.finish());
-      area = visibleArea(photo.getBoundingClientRect(), stage.getBoundingClientRect(), photo.naturalWidth, photo.naturalHeight);
+      from.getAnimations?.().forEach((a) => a.finish());
+      area = visibleArea(from.getBoundingClientRect(), stage.getBoundingClientRect(), from.naturalWidth || from.videoWidth, from.naturalHeight || from.videoHeight);
     }
     if (!area) return;
     saving = true;
@@ -355,16 +422,76 @@
     video.pause();
     video.currentTime = Math.max(0, Math.min(video.duration || 0, video.currentTime + d / FPS));
   }
+  let paused = $state(true);
+  let length = $state(0);
+  let muted = $state(false);
+  function playPause() {
+    if (!video) return;
+    if (video.paused) video.play().catch(() => {});
+    else video.pause();
+  }
+  function seek(t) {
+    if (!video) return;
+    video.currentTime = t;
+    vt = t;
+  }
+  let volume = $state(1);
+  function setVolume(x) {
+    volume = x;
+    muted = x === 0;
+  }
+  function toggleMute() {
+    muted = !muted;
+    if (!muted && volume === 0) volume = 1;
+  }
+  const canPip = document.pictureInPictureEnabled;
+  async function pip() {
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture();
+      else await video?.requestPictureInPicture();
+    } catch (e) { errToast(e); }
+  }
+  // Full screen shows the video alone; the bars come back when the mouse or a finger moves.
+  const canFill = document.fullscreenEnabled;
+  let full = $state(false);
+  let idle = $state(false);
+  let idleTimer = 0;
+  function awake() {
+    idle = false;
+    clearTimeout(idleTimer);
+    if (full) idleTimer = setTimeout(() => (idle = true), 2500);
+  }
+  function leaveFull() {
+    if (full && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }
+  function fullScreen() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else document.documentElement.requestFullscreen().catch(errToast);
+  }
+  function fullChanged() {
+    full = !!document.fullscreenElement && it?.kind === 'video';
+    awake();
+  }
+  const isVideoNow = $derived(it?.kind === 'video');
+  $effect(() => {
+    if (isVideoNow) return () => {
+      leaveFull();
+      clearTimeout(idleTimer);
+    };
+  });
   function setSpeed(s) {
     speed = s;
     if (video) video.playbackRate = s;
   }
 
   function key(e) {
-    if (app.dialog || app.editor || e.target.closest('input,textarea,select')) return;
+    if (app.dialog || app.editor || e.target.closest('input:not([type=range]),textarea,select')) return;
     const k = e.key;
+    // On the position or volume slider, the arrows move that.
+    if (e.target.type === 'range' && /^(Arrow|Home|End|Page)/.test(k)) return;
     if (guest && !['Escape', 'ArrowRight', 'ArrowLeft'].includes(k)) return;
-    if (k === 'Escape') close();
+    if (k === 'Escape' && full) leaveFull();
+    else if (k === 'Escape') close();
     else if (k === 'e' && !e.ctrlKey && !e.metaKey) edit();
     else if (k === 'ArrowRight' && !(it.kind === 'video' && e.target === video)) step(1);
     else if (k === 'ArrowLeft' && !(it.kind === 'video' && e.target === video)) step(-1);
@@ -375,16 +502,17 @@
     else if (it.kind === 'video' && (k === ',' || k === '.')) frame(k === '.' ? 1 : -1);
     else if (it.kind === 'video' && k === ' ' && e.target !== video) {
       e.preventDefault();
-      video?.paused ? video.play() : video?.pause();
+      playPause();
     } else return;
   }
   const albumNames = $derived(details?.albums?.length ? details.albums.length : 0);
 </script>
 
 <svelte:window onkeydown={key} />
+<svelte:document onfullscreenchange={fullChanged} />
 
 {#if it}
-  <div class="viewer" class:withinfo={info} role="dialog" aria-modal="true" aria-label={it.name || fmtFull(it.taken)}>
+  <div class="viewer" class:withinfo={info} class:full class:idle={full && idle && !paused} onpointermove={awake} onpointerdown={awake} role="dialog" aria-modal="true" aria-label={it.name || fmtFull(it.taken)}>
     <div class="vbar">
       <button class="ib" onclick={close} aria-label="Back" title="Back (Esc)"><Icon name="left" /></button>
       <div class="vt">
@@ -416,11 +544,27 @@
       {/if}
     </div>
 
-    <div class="vstage" class:still={it.kind !== 'video'} class:moving role="presentation" bind:this={stage} onwheel={wheel} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} ondblclick={dbl}>
+    <div class="vstage" class:moving role="presentation" bind:this={stage} onwheel={wheel} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} oncontextmenu={(e) => it.kind === 'video' && e.pointerType !== 'mouse' && e.preventDefault()}>
       {#if it.kind === 'video' && !it.missing}
         {#key it.id}
           <!-- svelte-ignore a11y_media_has_caption -->
-          <video bind:this={video} src={api.fileUrl(it.id)} controls autoplay playsinline poster={api.thumbUrl(it.id, 320, it.v || it.hash)} ontimeupdate={() => (vt = video.currentTime)} onloadedmetadata={() => (video.playbackRate = speed)} onloadeddata={() => (videoReady = !!video.videoWidth)}></video>
+          <video
+            bind:this={video}
+            src={api.fileUrl(it.id)}
+            autoplay
+            playsinline
+            bind:muted
+            bind:volume
+            poster={api.thumbUrl(it.id, 320, it.v || it.hash)}
+            style="transform:translate({pan.x}px,{pan.y}px) scale({zoom})"
+            class:zoomed={zoom > 1}
+            onplay={() => (paused = false)}
+            onpause={() => (paused = true)}
+            ontimeupdate={() => (vt = video.currentTime)}
+            onseeked={() => (vt = video.currentTime)}
+            onloadedmetadata={() => { video.playbackRate = speed; length = Number.isFinite(video.duration) ? video.duration : it.duration || 0; }}
+            onloadeddata={() => (videoReady = !!video.videoWidth)}
+          ></video>
         {/key}
       {:else}
         {#if !sharp}<img class="soft" src={api.thumbUrl(it.id, 320, it.v || it.hash)} alt="" draggable="false" />{/if}
@@ -443,18 +587,28 @@
       {#if canSaveView && it.kind !== 'video' && zoom > 1 && sharp}
         <button class="saveview" onclick={save} disabled={saving} title="Save what you see as a new photo (S)"><Icon name="crop" size={18} />{saving ? 'Saving…' : 'Save this view'}</button>
       {/if}
+      {#if held}<div class="heldpill" role="status">{held.rate}× <Icon name="ff" size={16} /></div>{/if}
       {#key flash}{#if flash}<div class="vflash"></div>{/if}{/key}
       {#if index > 0}<button class="nav-l" onclick={() => step(-1)} aria-label="Previous"><Icon name="left" size={28} /></button>{/if}
       {#if index < v.items.length - 1}<button class="nav-r" onclick={() => step(1)} aria-label="Next"><Icon name="right" size={28} /></button>{/if}
     </div>
 
     {#if it.kind === 'video' && !it.missing}
+      <div class="vctl seekbar">
+        <button class="btn sm" onclick={playPause} title={paused ? 'Play (Space)' : 'Pause (Space)'} aria-label={paused ? 'Play' : 'Pause'}><Icon name={paused ? 'play' : 'pause'} size={16} /></button>
+        <input type="range" class="grow" min="0" max={length || 1} step="any" value={vt} aria-label="Position" aria-valuetext="{dur(vt)} of {dur(length)}" oninput={(e) => seek(+e.target.value)} />
+        <small class="muted">{dur(length)}</small>
+        {#if canSaveView}<button class="btn sm" onclick={save} disabled={saving || !videoReady} title="Save this frame as a photo (S)" aria-label="Save this frame as a photo"><Icon name="camera" size={16} /><span class="hide-sm">{saving ? 'Saving…' : 'Save frame'}</span></button>{/if}
+        <button class="btn sm" onclick={toggleMute} title={muted ? 'Sound on' : 'Mute'} aria-label={muted ? 'Sound on' : 'Mute'} aria-pressed={muted}><Icon name={muted ? 'mute' : 'vol'} size={16} /></button>
+        <input type="range" class="volume hide-sm" min="0" max="1" step="0.05" value={muted ? 0 : volume} aria-label="Volume" title="Volume" oninput={(e) => setVolume(+e.target.value)} />
+        {#if canPip}<button class="btn sm" onclick={pip} title="Picture in picture" aria-label="Picture in picture"><Icon name="pip" size={16} /></button>{/if}
+        {#if canFill}<button class="btn sm" onclick={fullScreen} title={full ? 'Leave full screen' : 'Full screen'} aria-label={full ? 'Leave full screen' : 'Full screen'}><Icon name="full" size={16} /></button>{/if}
+      </div>
       <div class="vctl">
         <button class="btn sm" onclick={() => frame(-1)} title="Previous frame (,)"><Icon name="skipb" size={16} /></button>
         <span class="tc">{timecode(vt, FPS)}</span>
         <button class="btn sm" onclick={() => frame(1)} title="Next frame (.)"><Icon name="skipf" size={16} /></button>
         <span class="grow"></span>
-        {#if canSaveView}<button class="btn sm" onclick={save} disabled={saving || !videoReady} title="Save this frame as a photo (S)" aria-label="Save this frame as a photo"><Icon name="camera" size={16} /><span class="hide-sm">{saving ? 'Saving…' : 'Save frame'}</span></button>{/if}
         <div class="seg sm">
           {#each [0.25, 0.5, 1, 1.5, 2] as s}<button class:on={speed === s} onclick={() => setSpeed(s)}>{s}×</button>{/each}
         </div>
