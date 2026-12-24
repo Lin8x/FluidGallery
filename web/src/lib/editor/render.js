@@ -1,7 +1,7 @@
 // The photo editor's renderer. Everything is described by a recipe (plain JSON) and drawn
 // from the untouched original, so any edit can be changed or undone later.
 //
-// Pipeline: orient (rotate, flip, straighten) → crop → tone and color → effects → the new
+// Pipeline: remove marked parts (remove.js) → background → orient (rotate, flip, straighten) → crop → tone and color → effects → the new
 // canvas shape with its background → layers (drawing, text, stickers, shapes, photos) → resize. The same code draws the small preview and the
 // full-size file that gets saved.
 
@@ -68,6 +68,7 @@ export function blankRecipe() {
     tone: null, // split toning: {sh: color, shK 0..100, hi: color, hiK 0..100}
     crop: null, // {x,y,w,h} as fractions of the oriented image
     size: null, // {w,h} output pixels, or null for natural size
+    remove: [], // watermarks and other marked parts filled in from around them, see remove.js
     bg: null, // background: {mode: 'remove'|'color'|'blur', color, blur}; needs the subject mask
     canvas: null, // a new shape with a background around the photo, see format.js
     layers: [],
@@ -92,7 +93,7 @@ export function effective(r) {
 export function isBlank(r) {
   const a = effective(r);
   return (
-    Object.values(a).every((v) => !v) && !r.rotate && !r.flipH && !r.flipV && !r.straighten && !r.crop && !r.size && !r.bg && !r.canvas && !(r.tone && (r.tone.shK || r.tone.hiK)) && !r.layers.length && !Object.entries(r.fx || {}).some(([k, v]) => typeof v === 'number' && v)
+    Object.values(a).every((v) => !v) && !r.rotate && !r.flipH && !r.flipV && !r.straighten && !r.crop && !r.size && !r.bg && !r.remove?.length && !r.canvas && !(r.tone && (r.tone.shK || r.tone.hiK)) && !r.layers.length && !Object.entries(r.fx || {}).some(([k, v]) => typeof v === 'number' && v)
   );
 }
 
@@ -147,7 +148,7 @@ export function orientedSize(w, h, r) {
 }
 
 /** Scale that hides the empty corners a straighten would leave. */
-function straightenScale(w, h, deg) {
+export function straightenScale(w, h, deg) {
   const a = Math.abs((deg * Math.PI) / 180);
   if (!a) return 1;
   return Math.max((w * Math.cos(a) + h * Math.sin(a)) / w, (w * Math.sin(a) + h * Math.cos(a)) / h);

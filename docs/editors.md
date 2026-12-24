@@ -25,6 +25,7 @@ The editor opens in a simple mode that works like editing a story:
 - **Stickers:** location, music, weather, time, date, mention, hashtag, link, poll, countdown, quote, photos and emoji. Stickers you can write on open a short form. Tap a sticker again to change its look.
 - **Draw:** pen, marker, neon, highlighter and eraser, any color, size on the left.
 - **Crop** and **Resize** (change the shape, like a 16:9 photo into a 9:16 story, with the space around it filled in).
+- **Remove:** takes out a watermark, logo or date stamp, see [Removing a watermark](#removing-a-watermark).
 - **Adjust:** brightness, contrast, saturation, warmth, structure and vignette. **Auto** enhances in one tap, and tapping it again takes it off.
 - Drag anything you added to move it, pinch to resize and turn it, and drop it on the bin at the bottom to remove it.
 
@@ -57,8 +58,21 @@ The editor opens in a simple mode that works like editing a story:
   - any color
 - **Effects:** soft blur, glow, tilt-shift, motion blur, pixelate, light leak and duotone.
 - **Hide parts:** pixelate, blur or black out faces, number plates, screens and addresses. The saved file contains only the hidden version.
+- **Remove:** takes out a watermark, logo, date stamp or anything else you mark, see below.
 
 Undo and redo (Ctrl+Z, Ctrl+Shift+Z) and **Compare** (hold the button, or press `\`) work throughout.
+
+### Removing a watermark
+
+Choose **Remove**, then one of these:
+
+- **Find it for me** looks for a line of lettering near the top or bottom edge and removes it. It leaves signs and labels further in alone, and it can miss marks that are very faint, on a busy background, or only a picture without letters. Mark those yourself.
+- **Box:** drag around the mark. Where the lettering can be told from the photo, only the lettering is filled, so the photo between the letters stays as it was. If traces are left, turn on **Fill the whole box**.
+- **Brush:** paint over exactly what should go. This also works for small things that aren't watermarks.
+
+What was behind the mark isn't in the file, so it's made up from similar parts of the photo close by. That looks right on skies, walls, grass, wood and fabric, and less so where a mark covers a face, text or a clear edge. It runs on your device, needs no AI model, and stays editable like every other step.
+
+Only remove marks from pictures and videos that are yours or that you're allowed to change.
 
 ### Saving
 
@@ -97,6 +111,12 @@ The other tabs change the look. The preview shows them as you go:
 - **Speed:** 0.25× to 4×. The sound keeps its pitch.
 - **Adjust:** filters (Mono, Warm, Cool, Vivid, Fade, Vintage), brightness, contrast and saturation, **Stabilize shaky footage**, and a **Slow zoom in** over the whole video.
 - **Crop:** Free, 1:1, 9:16, 16:9, 4:5 or 4:3. Drag the box to move it and its corner to resize.
+- **Remove:** takes out a watermark or logo.
+  - **Find it for me** compares frames from the whole video and finds what stays put while the picture moves. When the camera holds still there's nothing to compare, and it says so.
+  - Or drag a box around the mark on the video. Drag the box to move it and its corner to resize.
+  - **Starts here** and **Ends here** limit a box to part of the video. For a mark that jumps around, draw a box for each spot.
+  - **See the result** shows the frame you're on with the mark removed. **Fill the whole box** helps when traces are left.
+  - The gap is filled from the pixels around it, frame by frame, so a large solid logo leaves a soft spot.
 - **Text:** a caption with size, color, position and an optional background, for the whole video or from one point to another.
 - **Music:** add an audio file to loop under the video, and set its volume and the video's own sound (0 mutes it).
 
