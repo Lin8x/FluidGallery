@@ -11,6 +11,13 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
 - **Pinch to zoom works on the photo itself,** around your fingers. Before, it zoomed the whole
   page, buttons included. Scrolling and double-clicking zoom in where you point, and a zoomed
   photo can no longer be dragged off the screen.
+- **Double-tap to zoom,** on photos and now videos too. The first double-tap fills the screen,
+  the second goes further in when the picture has the detail for it, and the next goes back.
+  Videos also zoom with two fingers or the wheel, and **Save frame** saves the part you see.
+- **Hold a video to speed it up.** Press and hold its left or right side for 2×, and let go for
+  normal speed. Settings › Library and folders › Videos has 1.5×, 2×, 3×, 4× and off.
+- The video player has its own bar with play, position, sound and full screen, which stays put
+  while you zoom. Tap a video to play or pause it.
 - A copy saved from a hidden photo is hidden too. It used to show up in the library.
 
 ## [0.8.0] - 2026-12-23

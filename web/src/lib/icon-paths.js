@@ -59,6 +59,7 @@ export const P = {photos:'<rect x="3" y="3" width="18" height="18" rx="4"/><circ
  skipb:'<path d="M18 6v12L9 12ZM6 6v12"/>',skipf:'<path d="M6 6v12l9-6ZM18 6v12"/>',
  fb:'<path d="M15 6v12l-7-6Z" fill="currentColor"/><path d="M18 6v12"/>',ff:'<path d="M9 6v12l7-6Z" fill="currentColor"/><path d="M6 6v12"/>',
  vol:'<path d="M4 9v6h4l5 4V5L8 9Z"/><path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>',
+ mute:'<path d="M4 9v6h4l5 4V5L8 9Z"/><path d="m17 9.5 5 5M22 9.5l-5 5"/>',
  full:'<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',loop:'<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>',
  palette:'<circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="16" cy="10" r="1.2"/><path d="M12 21c-1.5 0-2-1-2-2 0-1.5 1-2 2.5-2H15a3 3 0 0 0 3-3"/>',
  kbd:'<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',

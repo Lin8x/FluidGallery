@@ -10,7 +10,7 @@ You don't need the editor to cut out a detail. In the viewer, zoom in and choose
 - JPEGs keep the date and camera, and the location only when sharing without details is turned off. PNG, WebP and BMP photos are saved as an exact PNG.
 - Animated GIFs can't be saved this way yet.
 
-On a video, **Save frame** (or S) does the same with the frame on screen. Step to the exact one with `,` and `.`.
+On a video, **Save frame** (or S) does the same with the frame on screen, or the part of it you zoomed in on. Step to the exact one with `,` and `.`.
 
 ## Photo editor
 
