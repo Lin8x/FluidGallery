@@ -1,5 +1,17 @@
 # Photo and video editors
 
+## Save this view
+
+You don't need the editor to cut out a detail. In the viewer, zoom in and choose **Save this view** (or press S) to save the part on screen as a new photo, next to the original, which isn't changed.
+
+- It's cut from the full-size original, so it has every pixel the photo has there, not the screen's.
+- When that part is under 2560 pixels on its long side, it's enlarged up to 4× (to at most 4096 pixels) and sharpened a little. That makes it look smoother when shown large, but it can't bring back detail the photo doesn't have.
+- For formats the browser can't open, such as HEIC in most of them, it's cut from the 1440-pixel preview instead.
+- JPEGs keep the date and camera, and the location only when sharing without details is turned off. PNG, WebP and BMP photos are saved as an exact PNG.
+- Animated GIFs can't be saved this way yet.
+
+On a video, **Save frame** (or S) does the same with the frame on screen. Step to the exact one with `,` and `.`.
+
 ## Photo editor
 
 Open a photo and choose **Edit** (or press E). The editor runs in the browser or the desktop app, and draws everything from the untouched original, so every step stays editable until you save and after.
