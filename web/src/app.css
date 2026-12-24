@@ -141,11 +141,11 @@ img.face.sm{width:36px;height:36px;border-radius:50%;object-fit:cover}
 .vbar .ib.on.fill svg{fill:currentColor}
 .vbar .btn{background:rgba(255,255,255,.12);color:#fff}
 .vt{display:grid;padding-left:6px;min-width:0}.vt b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vt small{opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vstage{position:relative;overflow:hidden;display:grid;place-items:center;touch-action:pan-y pinch-zoom;user-select:none}
+.vstage{position:relative;overflow:hidden;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-touch-callout:none}
 .vstage img,.vstage video{max-width:100%;max-height:100%;object-fit:contain;transition:transform .08s}
-.vstage.still{touch-action:none}
-.vstage.moving img{transition:none}
-.vstage img.zoomed{cursor:grab}.vstage.moving img.zoomed{cursor:grabbing}
+.vstage.moving img,.vstage.moving video{transition:none}
+.vstage .zoomed{cursor:grab}.vstage.moving .zoomed{cursor:grabbing}
+.heldpill{position:absolute;top:16px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:8px 14px;border-radius:99px;background:rgba(0,0,0,.72);font-weight:700;font-size:14px;pointer-events:none}
 .saveview{position:absolute;left:50%;bottom:calc(18px + var(--safe-b));transform:translateX(-50%);display:flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border-radius:99px;background:rgba(0,0,0,.72);color:#fff;font-size:14px;font-weight:600;white-space:nowrap;box-shadow:0 0 0 1px rgba(255,255,255,.22)}
 .saveview:hover{background:rgba(0,0,0,.88)}.saveview:disabled{opacity:.7}
 .vflash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;animation:vflash .28s ease-out}
@@ -157,10 +157,18 @@ img.face.sm{width:36px;height:36px;border-radius:50%;object-fit:cover}
 .vstage:hover .nav-l,.vstage:hover .nav-r,.nav-l:focus-visible,.nav-r:focus-visible{opacity:1}
 .prevpill{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.7);padding:8px 14px;border-radius:99px;font-size:13px;display:flex;gap:8px;align-items:center}
 .vctl{grid-column:1;display:flex;align-items:center;gap:8px;padding:10px 14px calc(10px + var(--safe-b));background:rgba(0,0,0,.6)}
+.viewer{grid-template-rows:auto minmax(0,1fr) auto auto}
+.vctl{flex-wrap:wrap}.vctl .tc,.vctl .seg,.vctl .btn{flex:none}
+.vctl.seekbar{padding-bottom:0}.vctl input[type=range]{flex:1 1 90px;min-width:0;accent-color:#fff;height:32px}.vctl input.volume{flex:0 0 90px}
+/* the video alone, with the bars over it until nothing moves */
+.viewer.full .vstage{grid-row:1/-1;grid-column:1}.viewer.full .vbar,.viewer.full .vctl{z-index:1;transition:opacity .2s}
+.viewer.full .vbar{grid-row:1}.viewer.full .seekbar{grid-row:3}.viewer.full .seekbar+.vctl{grid-row:4}
+.viewer.full.idle{cursor:none}.viewer.full.idle .vbar,.viewer.full.idle .vctl,.viewer.full.idle .vstage>button{opacity:0;pointer-events:none}
+.vctl .muted{color:#b5b9c0}
 .vctl .btn{background:rgba(255,255,255,.12);color:#fff}
 .vctl .seg{background:rgba(255,255,255,.1)}.vctl .seg button{color:#ccc}.vctl .seg button.on{background:#fff;color:#000}
 .tc{font:600 14px/1 ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;padding:0 6px}
-.vinfo{grid-column:2;grid-row:2/4;background:var(--bg);color:var(--ink);border-left:1px solid var(--line);overflow:auto;padding:0 0 40px;color-scheme:inherit}
+.vinfo{grid-column:2;grid-row:2/5;background:var(--bg);color:var(--ink);border-left:1px solid var(--line);overflow:auto;padding:0 0 40px;color-scheme:inherit}
 .ih{display:flex;align-items:flex-start;gap:10px;padding:16px}
 .ih>div{flex:1;min-width:0}.ih b{display:block;font-size:16px;overflow-wrap:anywhere}.ih small{color:var(--ink2)}
 .icard{display:flex;gap:12px;align-items:flex-start;margin:0 16px 10px;padding:12px;border-radius:14px;background:var(--bg2);font-size:14px}
@@ -422,6 +430,7 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
   .vbar{padding-top:max(10px,env(safe-area-inset-top));flex-wrap:nowrap;overflow-x:auto}
   .nav-l,.nav-r{display:none}
   .hide-sm{display:none}.show-sm{display:block}
+  .vctl .seg button{padding:0 5px}.vctl .tc{padding:0 2px}
   .ewrap{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto auto}
   .ecanvas{grid-row:1}
   .eside{grid-row:2;border-left:0;border-top:1px solid #23262b;max-height:38vh;padding:12px 14px 16px}

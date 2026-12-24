@@ -140,6 +140,35 @@ const pic = (page, name) => (OUT ? page.screenshot({ path: `${OUT}/${name}.png` 
   const fr = await save(page, () => page.click('.vctl button[title^="Save this frame"]'));
   check(fr.kind === 'photo' && fr.width === 2560 && fr.height === 1440, `clip.webm: frame saved at ${fr.width} × ${fr.height}`);
 
+  // The player bar has what the browser's own had.
+  const vid = (f) => page.evaluate(f);
+  await page.locator('.volume').fill('0.4');
+  check(await vid(() => Math.abs(document.querySelector('video').volume - 0.4) < 0.01), 'clip.webm: the volume slider sets the volume');
+  await page.click('.vctl button[aria-label="Mute"]');
+  check(await vid(() => document.querySelector('video').muted), 'clip.webm: mute');
+  await page.click('.vctl button[aria-label="Sound on"]');
+  await page.locator('.seekbar input[aria-label="Position"]').fill('1');
+  const t1 = await vid(() => document.querySelector('video').currentTime);
+  await page.keyboard.press('ArrowRight');
+  const t2 = await vid(() => document.querySelector('video').currentTime);
+  check(Math.abs(t1 - 1) < 0.1 && t2 > t1, `clip.webm: the position slider seeks, and so do the arrow keys on it (${t1.toFixed(2)} to ${t2.toFixed(2)})`);
+  const pip = await vid(() => document.pictureInPictureEnabled);
+  check(!pip || (await page.locator('.vctl button[aria-label="Picture in picture"]').count()) === 1, `clip.webm: picture-in-picture button${pip ? '' : ' (this browser has none)'}`);
+  await vid(() => { const v = document.querySelector('video'); v.loop = true; return v.play(); });
+  await page.click('.vctl button[aria-label="Full screen"]');
+  await page.waitForSelector('.viewer.full.idle', { timeout: 6000 });
+  await page.waitForTimeout(300);
+  await pic(page, 'view-video-full');
+  const whole = await vid(() => { const s = document.querySelector('.vstage').getBoundingClientRect(); return s.height >= innerHeight - 1 && getComputedStyle(document.querySelector('.vbar')).opacity === '0'; });
+  check(whole, 'clip.webm: full screen shows the video alone');
+  await page.mouse.move(500, 300);
+  await page.mouse.move(520, 320);
+  check(!(await page.$('.viewer.idle')), 'clip.webm: moving the mouse brings the bars back');
+  await page.waitForTimeout(300);
+  await pic(page, 'view-video-full-bars');
+  await page.click('.vctl button[aria-label="Leave full screen"]');
+  await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.viewer.full'));
+
   // A hidden photo's view is hidden too.
   const secret = (await items(page)).find((x) => x.name === 'secret.jpg');
   await page.request.patch(`${URL}/api/items`, { data: { ids: [secret.id], hidden: true } });
@@ -176,7 +205,60 @@ for (const size of ['', 'larger']) {
   await show(page, 'clip.webm');
   await page.waitForSelector('.vctl button[title^="Save this frame"]:not([disabled])');
   await pic(page, size ? 'view-phone-video-larger' : 'view-phone-video');
+  // Holding a side plays faster until let go; the middle doesn't.
+  const rate = () => page.evaluate(() => document.querySelector('.vstage video').playbackRate);
+  const box = await page.locator('.vstage').boundingBox();
+  const [vy, side, middle] = [box.y + box.height / 2, box.x + box.width * 0.9, box.x + box.width / 2];
+  const holdAt = async (x) => { await touch('touchStart', [[x, vy]]); await page.waitForTimeout(500); const r = await rate(); await touch('touchEnd', []); return r; };
+  const wait = (ms) => page.waitForTimeout(ms);
+  check((await holdAt(side)) === 2 && (await rate()) === 1, `${at}: holding the right side plays at 2×, letting go at 1×`);
+  check((await holdAt(box.x + 20)) === 2, `${at}: so does the left side`);
+  check((await holdAt(middle)) === 1, `${at}: but not the middle`);
+  if (!size) {
+    await touch('touchStart', [[side, vy]]);
+    await wait(500);
+    await pic(page, 'view-phone-hold');
+    await touch('touchEnd', []);
+    const tapAt = async (n) => { for (let i = 0; i < n; i++) { await touch('touchStart', [[middle, vy]]); await touch('touchEnd', []); await wait(60); } await wait(500); };
+    const state = () => page.evaluate(() => { const v = document.querySelector('.vstage video'); return { paused: v.paused, zoom: +v.style.transform.match(/scale\((.+)\)/)[1] }; });
+    await page.evaluate(() => { const v = document.querySelector('.vstage video'); v.loop = true; return v.play(); });
+    await tapAt(1);
+    const one = await state();
+    check(one.paused && one.zoom === 1, `${at}: a tap pauses the video`);
+    await tapAt(2);
+    const two = await state();
+    check(two.paused && two.zoom > 1.9, `${at}: a double-tap zooms it (${two.zoom.toFixed(1)}×) and leaves it paused`);
+    await pic(page, 'view-phone-video-zoomed');
+    const part = await save(page, () => page.tap('.vctl button[title^="Save this frame"]'));
+    check(part.width < part.height, `${at}: the saved frame is the part on screen (${part.width} × ${part.height})`);
+    await page.request.put(`${URL}/api/settings`, { data: { hold_speed: 0 } });
+    await show(page, 'clip.webm');
+    await wait(300);
+    check((await holdAt(side)) === 1, `${at}: turned off in Settings, holding does nothing`);
+    await page.request.put(`${URL}/api/settings`, { data: { hold_speed: 2 } });
+    // Photos: two steps when there's detail for it, one when there isn't, then back.
+    for (const [name, want] of [['big.jpg', 2], ['small.jpg', 1]]) {
+      await show(page, name);
+      const seen = [];
+      for (let i = 0; i < 3; i++) {
+        await tapAt(2);
+        seen.push(await page.evaluate(() => +document.querySelector('.vstage img:not(.soft)').style.transform.match(/scale\((.+)\)/)[1]));
+      }
+      check(seen.indexOf(1) === want, `${at}: ${name} double-taps through ${seen.map((z) => z.toFixed(1)).join(', ')}`);
+    }
+    await page.goto('about:blank');
+    await page.goto(`${URL}/#/settings/library`);
+    await page.getByText('Hold to speed up').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    await wait(200);
+    await pic(page, 'view-phone-setting');
+    await show(page, 'clip.webm');
+  }
   const cut = await page.evaluate(() => [...document.querySelectorAll('.vctl button')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }).length);
+  const over = await page.evaluate(() => [...document.querySelectorAll('.vctl')].some((bar) => {
+    const r = [...bar.querySelectorAll('button,input,.tc')].map((e) => e.getBoundingClientRect());
+    return r.some((p, i) => r.some((q, j) => j > i && p.right - q.left > 1 && q.right - p.left > 1 && p.bottom - q.top > 1 && q.bottom - p.top > 1)) || [...bar.querySelectorAll('.seg button')].some((b) => b.scrollWidth > b.clientWidth + 1);
+  }));
+  check(!over, `${at}: nothing in the video bar overlaps`);
   check(cut === 0, `${at}: every video button fits the screen (${cut} cut off)`);
   await page.context().close();
 }
