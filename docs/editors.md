@@ -16,7 +16,7 @@ The editor opens in a simple mode that works like editing a story:
 - **Adjust:** brightness, contrast, saturation, warmth, structure and vignette. **Auto** enhances in one tap, and tapping it again takes it off.
 - Drag anything you added to move it, pinch to resize and turn it, and drop it on the bin at the bottom to remove it.
 
-**All tools** switches to the full editor described below, and **Simple** switches back. The editor remembers which one you used last.
+**More** lists every tool of the full editor (adjust, filters, effects, layers, shapes, select, hide parts and the rest) and opens the one you pick. **All tools** switches to the full editor described below, and **Simple** switches back. The editor remembers which one you used last.
 
 ### All tools
 

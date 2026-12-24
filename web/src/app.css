@@ -696,3 +696,4 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
 }
 .sdraw .srow{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
 .sdraw .srow .spill{flex:none}.sdraw .srow .done{position:sticky;right:0;box-shadow:-8px 0 12px rgba(0,0,0,.4)}
+.stk button span .i{width:24px;height:24px;color:#eceef1}

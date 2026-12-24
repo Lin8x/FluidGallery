@@ -1479,6 +1479,7 @@
             <button onclick={() => storyTool('format')} title="Change the shape, like a story"><i class="ri"><Icon name="aspect" /></i><span>Resize</span></button>
             <button class:on={sheet === 'adjust'} onclick={() => openSheet('adjust')} title="Brightness, contrast and color"><i class="ri"><Icon name="sliders" /></i><span>Adjust</span></button>
             <button class:on={!!(recipe.adj.exposure || recipe.adj.contrast || recipe.adj.vibrance)} onclick={autoToggle} title="Auto enhance"><i class="ri"><Icon name="wand" /></i><span>Auto</span></button>
+            <button class:on={sheet === 'more'} onclick={() => openSheet('more')} title="Every other tool"><i class="ri"><Icon name="menu" /></i><span>More</span></button>
           </div>
         {:else if tool === 'draw'}
           <div class="sdraw">
@@ -1929,7 +1930,7 @@
   {/if}
 
   {#if story && sheet}
-    <div class="ssheet" role="dialog" aria-label={sheet === 'adjust' ? 'Adjust' : 'Stickers'}>
+    <div class="ssheet" role="dialog" aria-label={{ adjust: 'Adjust', more: 'Every tool' }[sheet] || 'Stickers'}>
       <div class="sgrab"><span></span></div>
       {#if sheet === 'stickers'}
         <div class="stk">
@@ -1940,6 +1941,13 @@
         <div class="emo">
           {#each O.EMOJI as e}<button onclick={() => addSticker('emoji', { ch: e })}>{e}</button>{/each}
         </div>
+      {:else if sheet === 'more'}
+        <div class="ehead"><h4>Every tool</h4><button class="spill done" onclick={() => (sheet = null)}>Close</button></div>
+        <div class="stk">
+          {#each TOOLS as [k, l, i]}<button onclick={() => { setMode('full'); setTool(k); }}><span><Icon name={i} /></span>{l}</button>{/each}
+          <button onclick={() => { setMode('full'); setTool('elements'); elTab = 'shapes'; }}><span><Icon name="shapes" /></span>Shapes</button>
+        </div>
+        <p class="hint">These open the full editor. Tap Simple at the top to come back.</p>
       {:else if sheet === 'adjust'}
         <div class="ehead"><button class="btn sm" onclick={autoToggle}><Icon name="wand" size={16} />Auto</button><button class="spill done" onclick={() => { commit(); sheet = null; }}>Done</button></div>
         {#each [['exposure', 'Brightness', -100, 100], ['contrast', 'Contrast', -100, 100], ['saturation', 'Saturation', -100, 100], ['warmth', 'Warmth', -100, 100], ['clarity', 'Structure', -100, 100], ['vignette', 'Vignette', -100, 100]] as [k, l, mn, mx]}
