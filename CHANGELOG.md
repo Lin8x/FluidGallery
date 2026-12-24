@@ -2,7 +2,7 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## [0.9.0] - 2026-12-24
 
 - **Editing is as easy as a story**: the editor now opens in a simple mode with the photo
   big, a few buttons on the side and filters along the bottom. Swipe the photo to change the
