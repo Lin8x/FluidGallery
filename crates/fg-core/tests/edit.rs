@@ -102,6 +102,28 @@ fn save_keeps_the_original_and_reverts() {
 }
 
 #[test]
+fn copy_of_a_hidden_photo_is_hidden() {
+    let t = tempfile::tempdir().unwrap();
+    let (lib, id, _) = setup(t.path());
+    let shown = lib
+        .save_copy(id, &jpeg(20, 20, 1, false), "image/jpeg", false, None)
+        .unwrap();
+    assert!(!lib.item(shown).unwrap().hidden);
+    lib.patch(
+        &[id],
+        &fg_core::ItemPatch {
+            hidden: Some(true),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let copy = lib
+        .save_copy(id, &jpeg(20, 20, 2, false), "image/jpeg", false, None)
+        .unwrap();
+    assert!(lib.item(copy).unwrap().hidden);
+}
+
+#[test]
 fn copies_and_refusals() {
     let t = tempfile::tempdir().unwrap();
     let (lib, id, p) = setup(t.path());

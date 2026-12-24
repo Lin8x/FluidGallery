@@ -1,0 +1,189 @@
+// "Save this view": what's saved has to match what was on screen, at the original's resolution.
+//
+//   FG_URL=http://127.0.0.1:8801 node tests/view.mjs [screenshot folder]
+//
+// Needs the library scripts/view-check.sh makes, and Google Chrome or Chromium
+// (CHROME=/path/to/chrome to pick one).
+import { chromium } from 'playwright-core';
+import { mkdirSync } from 'node:fs';
+
+const URL = process.env.FG_URL || 'http://127.0.0.1:8801';
+const OUT = process.argv[2];
+if (OUT) mkdirSync(OUT, { recursive: true });
+const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' });
+let failed = 0;
+const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failed++; };
+
+async function open(opt) {
+  const ctx = await browser.newContext(opt);
+  await ctx.addInitScript(() => { try { localStorage.setItem('fg-onboarded', '1'); } catch { /* about:blank */ } });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => check(false, `page error: ${e.message}`));
+  return page;
+}
+const items = async (page, q = '') => (await (await page.request.get(`${URL}/api/items?limit=100${q}`)).json()).items;
+async function show(page, name, q = '', at = 'library') {
+  const it = (await items(page, q)).find((x) => x.name === name);
+  await page.goto('about:blank');
+  await page.goto(`${URL}/#/${at}`);
+  await page.locator(`.tile img[src*="/items/${it.id}/"]`).first().click();
+  await page.waitForSelector(it.kind === 'video' ? '.vstage video' : '.vstage img:not(.soft)');
+  if (it.kind !== 'video') await page.waitForFunction(() => !document.querySelector('.vstage img.soft'));
+  return it;
+}
+/** Presses the button (or key) and answers the new item. */
+async function save(page, press, q = '') {
+  const before = new Set((await items(page, q)).map((x) => x.id));
+  await press();
+  await page.waitForSelector('.toast:has-text("Saved as a new photo")', { timeout: 30000 });
+  return (await items(page, q)).find((x) => !before.has(x.id));
+}
+/** How far the saved photo is from the photo's part of a screenshot, 0 to 255. */
+async function difference(page, shot, id) {
+  return page.evaluate(async ([a, b]) => {
+    const px = async (src) => {
+      const i = new Image();
+      i.src = src;
+      await i.decode();
+      const c = document.createElement('canvas');
+      c.width = c.height = 96;
+      const g = c.getContext('2d');
+      // Down in halves, so both are averaged the same way.
+      let s = i, w = i.naturalWidth, h = i.naturalHeight;
+      while (w > 192 && h > 192) {
+        const n = document.createElement('canvas');
+        n.width = w = w >> 1;
+        n.height = h = h >> 1;
+        n.getContext('2d').drawImage(s, 0, 0, w, h);
+        s = n;
+      }
+      g.drawImage(s, 0, 0, 96, 96);
+      return g.getImageData(0, 0, 96, 96).data;
+    };
+    const [p, q] = [await px(a), await px(b)];
+    let d = 0;
+    for (let i = 0; i < p.length; i++) if (i % 4 !== 3) d += Math.abs(p[i] - q[i]);
+    return d / (96 * 96 * 3);
+  }, [`data:image/png;base64,${shot.toString('base64')}`, `/api/items/${id}/file`]);
+}
+/** A screenshot of the photo on screen without the buttons over it. */
+async function shoot(page) {
+  await page.waitForTimeout(150);
+  const css = await page.addStyleTag({ content: '.vstage button,.toasts,.vflash{visibility:hidden!important}' });
+  const clip = await page.evaluate(() => {
+    const s = document.querySelector('.vstage').getBoundingClientRect(), i = document.querySelector('.vstage img:not(.soft)').getBoundingClientRect();
+    const x = Math.max(s.left, i.left), y = Math.max(s.top, i.top);
+    return { x, y, width: Math.min(s.right, i.right) - x, height: Math.min(s.bottom, i.bottom) - y };
+  });
+  const png = await page.screenshot({ clip });
+  await css.evaluate((e) => e.remove());
+  return png;
+}
+const pic = (page, name) => (OUT ? page.screenshot({ path: `${OUT}/${name}.png` }) : null);
+
+// ---------- a large window, with the wheel ----------
+{
+  const page = await open({ viewport: { width: 1280, height: 800 } });
+  for (const [name, W] of [['big.jpg', 6000], ['turned.jpg', 3000]]) {
+    const src = await show(page, name);
+    check(!(await page.$('.saveview')), `${name}: no button before zooming in`);
+    await page.mouse.move(420, 300);
+    for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -100);
+    await page.mouse.move(700, 420);
+    await page.mouse.down();
+    await page.mouse.move(640, 380, { steps: 4 });
+    await page.mouse.up();
+    const shot = await shoot(page);
+    if (name === 'big.jpg') await pic(page, 'view-desktop');
+    const got = await save(page, () => page.click('.saveview'));
+    const d = await difference(page, shot, got.id);
+    check(d < 6, `${name}: saved photo matches the screen (off by ${d.toFixed(1)} of 255)`);
+    if (name === 'big.jpg') {
+      // Zoomed 2.3 times, the view is wider than 2560 pixels of the original: saved pixel for pixel.
+      const want = await page.evaluate((w) => {
+        const s = document.querySelector('.vstage').getBoundingClientRect(), i = document.querySelector('.vstage img:not(.soft)').getBoundingClientRect();
+        return ((Math.min(s.right, i.right) - Math.max(s.left, i.left)) / i.width) * w;
+      }, W);
+      check(Math.abs(got.width - want) <= 2, `${name}: ${got.width} × ${got.height}, the original's own pixels (${Math.round(want)} across)`);
+    }
+    check(got.name === name.replace('.jpg', ' (view).jpg'), `${name}: named ${got.name}`);
+    check(Math.abs(got.taken - src.taken) < 2, `${name}: keeps the date`);
+    await page.click('.toast button');
+    await page.waitForFunction((n) => document.querySelector('.vt small').textContent.includes(n), got.name);
+    check(true, `${name}: View opens it`);
+  }
+
+  await show(page, 'small.jpg');
+  await page.mouse.move(640, 400);
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -100);
+  const shot = await shoot(page);
+  const got = await save(page, () => page.keyboard.press('s'));
+  const d = await difference(page, shot, got.id);
+  check(d < 6, `small.jpg: enlarged photo matches the screen (off by ${d.toFixed(1)} of 255)`);
+  check(Math.max(got.width, got.height) > 1000, `small.jpg: enlarged to ${got.width} × ${got.height}`);
+
+  // Dragging can't lose the photo.
+  await page.mouse.down();
+  await page.mouse.move(5, 5, { steps: 3 });
+  await page.mouse.up();
+  const lost = await page.evaluate(() => {
+    const s = document.querySelector('.vstage').getBoundingClientRect(), i = document.querySelector('.vstage img:not(.soft)').getBoundingClientRect();
+    return (i.width >= s.width && i.right < s.right - 1) || (i.height >= s.height && i.bottom < s.bottom - 1);
+  });
+  check(!lost, 'a zoomed photo stays on screen when dragged away');
+
+  // A video frame.
+  await show(page, 'clip.webm');
+  await page.waitForSelector('.vctl button[title^="Save this frame"]:not([disabled])');
+  await page.evaluate(() => document.querySelector('video').pause());
+  await pic(page, 'view-video');
+  const fr = await save(page, () => page.click('.vctl button[title^="Save this frame"]'));
+  check(fr.kind === 'photo' && fr.width === 2560 && fr.height === 1440, `clip.webm: frame saved at ${fr.width} × ${fr.height}`);
+
+  // A hidden photo's view is hidden too.
+  const secret = (await items(page)).find((x) => x.name === 'secret.jpg');
+  await page.request.patch(`${URL}/api/items`, { data: { ids: [secret.id], hidden: true } });
+  await show(page, 'secret.jpg', '&view=hidden', 'hidden');
+  await page.mouse.move(640, 400);
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -100);
+  await save(page, () => page.click('.saveview'), '&view=hidden');
+  check(!(await items(page)).some((x) => x.name.startsWith('secret')), 'secret.jpg: its saved view is hidden too');
+  await page.context().close();
+}
+
+// ---------- a phone, with two fingers, and with larger text ----------
+for (const size of ['', 'larger']) {
+  const page = await open({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  await page.request.put(`${URL}/api/settings`, { data: { text_size: size } });
+  const at = size ? 'phone, larger text' : 'phone';
+  await show(page, 'big.jpg');
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  await touch('touchStart', [[180, 420], [230, 480]]);
+  for (let i = 1; i <= 10; i++) await touch('touchMove', [[180 - i * 12, 420 - i * 14], [230 + i * 12, 480 + i * 14]]);
+  await touch('touchEnd', []);
+  await page.waitForTimeout(200);
+  const s = await page.evaluate(() => ({ page: visualViewport.scale, zoom: +document.querySelector('.vstage img:not(.soft)').style.transform.match(/scale\((.+)\)/)[1] }));
+  check(s.page === 1 && s.zoom > 3, `${at}: pinching zooms the photo (${s.zoom.toFixed(1)}×), not the page`);
+  const b = await page.locator('.saveview').boundingBox();
+  check(b && b.x >= 0 && b.x + b.width <= 412 && b.y + b.height <= 915 && b.height >= 44, `${at}: the button fits the screen`);
+  const shot = await shoot(page);
+  await pic(page, size ? 'view-phone-larger' : 'view-phone');
+  const got = await save(page, () => page.tap('.saveview'));
+  const d = await difference(page, shot, got.id);
+  check(d < 6, `${at}: saved photo matches the screen (off by ${d.toFixed(1)} of 255), ${got.width} × ${got.height}`);
+  if (!size) await pic(page, 'view-phone-saved');
+  await show(page, 'clip.webm');
+  await page.waitForSelector('.vctl button[title^="Save this frame"]:not([disabled])');
+  await pic(page, size ? 'view-phone-video-larger' : 'view-phone-video');
+  const cut = await page.evaluate(() => [...document.querySelectorAll('.vctl button')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }).length);
+  check(cut === 0, `${at}: every video button fits the screen (${cut} cut off)`);
+  await page.context().close();
+}
+
+await browser.close();
+if (failed) {
+  console.log(`\n${failed} problem(s)`);
+  process.exit(1);
+}
+console.log('\nSave this view ok');
