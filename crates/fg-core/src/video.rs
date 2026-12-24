@@ -5,10 +5,11 @@
 //! part starts at the keyframe at or before the chosen time. Exact mode re-encodes (H.264 and
 //! AAC) so cuts land on the chosen frame.
 //!
-//! A [`Look`] adds speed, crop, color, stabilizing, a slow zoom, a text overlay (a PNG the
+//! A [`Look`] adds removing watermarks (see [`crate::unmark`]), speed, crop, color, stabilizing, a slow zoom, a text overlay (a PNG the
 //! browser draws), a music track and the export format. Any of those re-encodes.
 
 use crate::thumb::{ffmpeg_available, ffmpeg_bin};
+use crate::unmark::{self, Mark};
 use crate::{Error, Library, Result};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -51,6 +52,8 @@ pub struct Look {
     pub format: String,
     /// Output height in pixels; 0 keeps the size. Never scales up.
     pub height: u32,
+    /// Watermarks and logos to remove, on the original frame.
+    pub remove: Vec<Mark>,
 }
 
 const FILTERS: [&str; 7] = ["", "bw", "warm", "cool", "vivid", "fade", "vintage"];
@@ -73,6 +76,7 @@ impl Look {
             || self.saturation != 0.0
             || self.crop.is_some()
             || self.stabilize
+            || !self.remove.is_empty()
             || self.volume.is_some_and(|v| v != 1.0)
     }
     /// Work done on the joined result.
@@ -122,6 +126,7 @@ impl Look {
         if self.height > 4320 {
             return bad("that size is too large");
         }
+        unmark::check(&self.remove)?;
         for t in [&self.overlay, &self.music].into_iter().flatten() {
             if !valid_token(t) {
                 return bad("that upload has expired; add it again");
@@ -324,7 +329,7 @@ fn check(parts: &[Part], duration: Option<f64>) -> Result<()> {
     Ok(())
 }
 
-fn run(cmd: &mut Command) -> Result<()> {
+pub(crate) fn run(cmd: &mut Command) -> Result<()> {
     let out = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -342,7 +347,14 @@ fn run(cmd: &mut Command) -> Result<()> {
 }
 
 /// Writes one part to `dest`, with the look's per-part changes.
-fn cut(src: &Path, p: Part, dest: &Path, exact: bool, look: &Look) -> Result<()> {
+fn cut(
+    src: &Path,
+    p: Part,
+    dest: &Path,
+    exact: bool,
+    look: &Look,
+    masks: &[unmark::Mask],
+) -> Result<()> {
     let mut c = Command::new(ffmpeg_bin());
     c.args(["-v", "error", "-nostdin", "-y", "-ss"])
         .arg(format!("{:.3}", p.start))
@@ -355,7 +367,9 @@ fn cut(src: &Path, p: Part, dest: &Path, exact: bool, look: &Look) -> Result<()>
         c.args(["-map", "0:a?"]);
     }
     c.args(["-map_metadata", "0"]);
-    let vf = look.video_filters();
+    // Marks first: they're placed on the original frame, at its own times.
+    let mut vf = unmark::filters(masks, Some(p));
+    vf.extend(look.video_filters());
     if !vf.is_empty() {
         c.arg("-vf").arg(vf.join(","));
     }
@@ -594,13 +608,16 @@ impl Library {
             .data_dir()
             .join("tmp")
             .join(format!("edit-{}-{}", id, crate::now()));
-        if fin {
+        let needs_work = fin || !look.remove.is_empty();
+        if needs_work {
             std::fs::create_dir_all(&work)?;
         }
-        let r = self.edit_parts(
-            id, &src, parts, split, exact, look, &out_dir, &stem, &ext, &work,
-        );
-        if fin {
+        let r = unmark::masks(&src, it.duration, &look.remove, &work).and_then(|masks| {
+            self.edit_parts(
+                id, &src, parts, split, exact, look, &masks, &out_dir, &stem, &ext, &work,
+            )
+        });
+        if needs_work {
             let _ = std::fs::remove_dir_all(&work);
         }
         let made = r?;
@@ -617,6 +634,13 @@ impl Library {
                 "UPDATE items SET taken=? WHERE id=?",
                 rusqlite::params![it.taken, nid],
             )?;
+            // A video made from a hidden one is just as private.
+            if it.hidden {
+                self.db()
+                    .execute("UPDATE items SET hidden=1 WHERE id=?", [nid])?;
+                self.hash_now(&[nid])?;
+                self.log_item_state(nid)?;
+            }
             ids.push(nid);
         }
         Ok(ids)
@@ -631,6 +655,7 @@ impl Library {
         split: bool,
         exact: bool,
         look: &Look,
+        masks: &[unmark::Mask],
         out_dir: &Path,
         stem: &str,
         ext: &str,
@@ -659,7 +684,7 @@ impl Library {
                     format!("part {}", i + 1)
                 };
                 let dest = free_name(out_dir, stem, &label, ext);
-                produce(&dest, i, &|to| cut(src, *p, to, exact, look))?;
+                produce(&dest, i, &|to| cut(src, *p, to, exact, look, masks))?;
                 made.push(dest);
             }
         } else {
@@ -674,7 +699,7 @@ impl Library {
                 let mut list = String::new();
                 for (i, p) in parts.iter().enumerate() {
                     let seg = tmp.join(format!("{i}.{seg_ext}"));
-                    cut(src, *p, &seg, exact, look)?;
+                    cut(src, *p, &seg, exact, look, masks)?;
                     list += &format!("file '{}'\n", seg.to_string_lossy().replace('\'', "'\\''"));
                 }
                 let lf = tmp.join("list.txt");

@@ -1,4 +1,5 @@
 <script>
+  import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import { api } from './api.js';
   import { app, confirm, errToast, refresh, toast } from './store.svelte.js';
@@ -44,6 +45,11 @@
   let music = $state(null); // File
   let musicUrl = $state('');
   let musicVol = $state(0.8);
+  let marks = $state([]); // watermarks to remove: {area: [x, y, w, h] fractions, whole, from, to}
+  let mark = $state(-1); // the selected one
+  let finding = $state(false);
+  let preview = $state(''); // the frame on screen with the marks removed (object URL)
+  let previewing = $state(false);
   let format = $state('mp4');
   let height = $state(0);
 
@@ -53,7 +59,7 @@
   const keptLen = $derived(kept.reduce((a, s) => a + s.end - s.start, 0));
   const resultLen = $derived(keptLen / speed);
   const cur = $derived(segs.find((s) => t >= s.start && t < s.end) || segs[segs.length - 1]);
-  const lookOn = $derived(speed !== 1 || filter || bright || contrast || sat || stabilize || zoom || crop || volume !== 1 || text.trim() || music);
+  const lookOn = $derived(speed !== 1 || filter || bright || contrast || sat || stabilize || zoom || crop || volume !== 1 || text.trim() || music || marks.length);
   const cutDirty = $derived(cuts.length > 0 || removed.length > 0);
   const dirty = $derived(cutDirty || !!lookOn);
   const rt = $derived(resultTime(t));
@@ -192,6 +198,8 @@
     text = '';
     tFrom = tTo = null;
     pickMusic(null);
+    marks = [];
+    mark = -1;
   }
 
   // Crop: a ratio sets the box, centered; dragging moves it, corners resize a free box.
@@ -235,6 +243,86 @@
     addEventListener('pointermove', move);
     addEventListener('pointerup', up);
   }
+
+  // Watermarks: found on the server, or boxes dragged over the video.
+  async function findMarks() {
+    finding = true;
+    try {
+      const r = await api.videoMarks(it.id);
+      const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.02);
+      const found = r.boxes.filter((b) => !marks.some((m) => near(m.area, b)));
+      if (found.length) {
+        marks = [...marks, ...found.map((area) => ({ area, whole: false, from: null, to: null }))];
+        mark = marks.length - 1;
+        toast(found.length > 1 ? `Found ${found.length} marks. Remove any box that isn’t a watermark.` : 'Found one. See the result to check it.');
+      } else if (marks.length) toast('Nothing else found');
+      else toast(r.still ? 'The camera holds still in this video, so a watermark can’t be told from the scene. Draw a box around it.' : 'No watermark found by itself. Draw a box around it.');
+    } catch (e) { errToast(e); }
+    finding = false;
+  }
+  function markDrag(e, i = -1, mode = 'new') {
+    e.preventDefault();
+    e.stopPropagation();
+    const box = e.currentTarget.closest('.vwrap').getBoundingClientRect();
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const at = (ev) => [clamp((ev.clientX - box.left) / box.width, 0, 1), clamp((ev.clientY - box.top) / box.height, 0, 1)];
+    const [sx, sy] = at(e);
+    video.pause();
+    dropPreview();
+    mark = i;
+    const start = i >= 0 ? [...marks[i].area] : null;
+    const move = (ev) => {
+      const [x, y] = at(ev);
+      if (mode === 'new') {
+        const area = [Math.min(sx, x), Math.min(sy, y), Math.abs(x - sx), Math.abs(y - sy)];
+        if (area[2] * box.width < 6 || area[3] * box.height < 6) return;
+        if (mark < 0) {
+          marks = [...marks, { area, whole: false, from: null, to: null }];
+          mark = marks.length - 1;
+        } else marks[mark].area = area;
+        return;
+      }
+      const [x0, y0, w, h] = start;
+      if (mode === 'move') marks[i].area = [clamp(x0 + x - sx, 0, 1 - w), clamp(y0 + y - sy, 0, 1 - h), w, h];
+      else marks[i].area = [x0, y0, clamp(w + x - sx, 0.01, 1 - x0), clamp(h + y - sy, 0.01, 1 - y0)];
+    };
+    const up = () => {
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+  }
+  function dropMark(i) {
+    marks = marks.filter((_, k) => k !== i);
+    mark = marks.length - 1;
+  }
+  const markOn = (m, at) => (m.from == null || at >= m.from) && (m.to == null || at <= m.to);
+  let previewRun = 0;
+  function dropPreview() {
+    previewRun++;
+    previewing = false;
+    if (preview) URL.revokeObjectURL(preview);
+    preview = '';
+  }
+  async function showPreview() {
+    video.pause();
+    dropPreview();
+    const run = previewRun;
+    previewing = true;
+    try {
+      const b = await api.marksPreview(it.id, marks, video.currentTime);
+      if (run === previewRun) preview = URL.createObjectURL(b);
+    } catch (e) { if (run === previewRun) errToast(e); }
+    if (run === previewRun) previewing = false;
+  }
+  // The preview is one frame: it goes when the playhead, the marks or the tab change.
+  $effect(() => {
+    void t, tab, JSON.stringify(marks);
+    return () => untrack(dropPreview);
+  });
 
   function pickMusic(f) {
     if (musicUrl) URL.revokeObjectURL(musicUrl);
@@ -298,6 +386,7 @@
         speed, filter, brightness: bright, contrast, saturation: sat, stabilize, zoom,
         crop: crop && crop.map((v) => Math.round(v * 10000) / 10000),
         volume: volume === 1 ? null : volume,
+        remove: $state.snapshot(marks),
         format, height
       };
       if (text.trim()) {
@@ -324,6 +413,7 @@
     if (exporting) return (exporting = false);
     if (dirty && !(await confirm('Leave without saving?', 'Your changes will be lost.', 'Leave', true))) return;
     pickMusic(null);
+    dropPreview();
     const cb = app.editor?.onDone;
     app.editor = null;
     cb?.();
@@ -335,7 +425,7 @@
     else if (k === ',' || k === '.') frame(k === '.' ? 1 : -1);
     else if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); video.currentTime = Math.max(0, Math.min(dur, t + (k === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 5 : 1))); }
     else if (k === 's') split();
-    else if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); if (cur) toggleSeg(cur.i); }
+    else if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); if (tab === 'remove') { if (marks[mark]) dropMark(mark); } else if (cur) toggleSeg(cur.i); }
     else if (k === '[') trimStart();
     else if (k === ']') trimEnd();
     else if (k === '+' || k === '=') tlZoom = Math.min(8, tlZoom * 2);
@@ -343,7 +433,7 @@
     else if (k === 'Escape') cancel();
   }
   const pct = (x) => (dur ? (x / dur) * 100 : 0);
-  const TABS = [['cut', 'scissors', 'Cut'], ['speed', 'speed', 'Speed'], ['adjust', 'sliders', 'Adjust'], ['crop', 'crop', 'Crop'], ['text', 'text', 'Text'], ['music', 'music', 'Music']];
+  const TABS = [['cut', 'scissors', 'Cut'], ['speed', 'speed', 'Speed'], ['adjust', 'sliders', 'Adjust'], ['crop', 'crop', 'Crop'], ['remove', 'eraser', 'Remove'], ['text', 'text', 'Text'], ['music', 'music', 'Music']];
   const fmtS = (s) => (s == null ? '' : timecode(s, FPS));
   const outH = $derived(Math.round(vh * (crop ? crop[3] : 1)));
 </script>
@@ -369,6 +459,20 @@
             <i class="g1"></i><i class="g2"></i>
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <span class="h br" onpointerdown={(e) => cropDrag(e, 'size')}></span>
+          </div>
+        {/if}
+        {#if preview}<img class="vpreview" src={preview} alt="This frame with the watermark removed" style="filter:{cssFilter}" />{/if}
+        {#if tab === 'remove'}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="marks" class:quiet={!!preview} onpointerdown={(e) => markDrag(e)}>
+            {#each marks as m, i}
+              {#if markOn(m, t)}
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div class="mark" class:on={mark === i} style="left:{m.area[0] * 100}%;top:{m.area[1] * 100}%;width:{m.area[2] * 100}%;height:{m.area[3] * 100}%" onpointerdown={(e) => markDrag(e, i, 'move')}>
+                  <span class="mh" onpointerdown={(e) => markDrag(e, i, 'size')}></span>
+                </div>
+              {/if}
+            {/each}
           </div>
         {/if}
         {#if textOn}
@@ -450,6 +554,20 @@
             {#each RATIOS as [id, label]}<button class:on={cropRatio === id} onclick={() => setRatio(id)}>{label}</button>{/each}
           </div>
           <p class="hint">{crop ? 'Drag the box to move it; drag its corner to resize.' : 'Pick a shape to crop the video, such as 9:16 for stories.'}</p>
+        {:else if tab === 'remove'}
+          <div class="row2">
+            <button class="btn sm" onclick={findMarks} disabled={finding}><Icon name="wand" size={16} />{finding ? 'Looking…' : 'Find it for me'}</button>
+            {#if marks.length}<button class="btn sm" onclick={showPreview} disabled={previewing}><Icon name="eye" size={16} />{previewing ? 'Removing…' : 'See the result'}</button>{/if}
+            {#if marks[mark]}
+              <button class="btn sm" onclick={() => { marks[mark].from = t; if (marks[mark].to != null && marks[mark].to <= t) marks[mark].to = null; }} title="The watermark shows from here">Starts here{marks[mark].from != null ? ` (${fmtS(marks[mark].from)})` : ''}</button>
+              <button class="btn sm" onclick={() => { if (t > (marks[mark].from ?? 0)) marks[mark].to = t; }} title="The watermark is gone after here">Ends here{marks[mark].to != null ? ` (${fmtS(marks[mark].to)})` : ''}</button>
+              {#if marks[mark].from != null || marks[mark].to != null}<button class="btn sm ghost" onclick={() => { marks[mark].from = marks[mark].to = null; }}>Whole video</button>{/if}
+              <button class="btn sm ghost" onclick={() => dropMark(mark)}><Icon name="trash" size={16} />Delete box</button>
+              <span class="grow"></span>
+              <label class="ck"><input type="checkbox" bind:checked={marks[mark].whole} /> Fill the whole box</label>
+            {/if}
+          </div>
+          <p class="hint">{!marks.length ? 'Removes a watermark or logo. Let it be found, or drag a box around it on the video.' : preview ? 'This is how this frame will look. Traces left? Turn on Fill the whole box.' : 'If the watermark jumps around, draw a box for each spot and set when it starts and ends.'}</p>
         {:else if tab === 'text'}
           <textarea class="inp" rows="2" placeholder="Add a caption or title" bind:value={text}></textarea>
           <div class="row2">
@@ -520,6 +638,13 @@
   .vtext.bottom { align-items: flex-end; padding-bottom: 3%; }
   .vtext span { font-weight: 700; font-size: calc(var(--ts) * 1cqh); color: var(--tc); white-space: pre-wrap; text-align: center; text-shadow: 0 0 6px rgba(0, 0, 0, 0.6); }
   .vtext.box span { background: rgba(0, 0, 0, 0.55); padding: 0 0.4em; border-radius: 0.25em; text-shadow: none; }
+  .vpreview { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .marks { position: absolute; inset: 0; cursor: crosshair; touch-action: none; }
+  .mark { position: absolute; border: 2px dashed #fff; border-radius: 4px; background: rgba(255, 45, 85, 0.22); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); cursor: move; }
+  .mark.on { border-style: solid; }
+  .marks.quiet .mark { background: none; opacity: 0.35; }
+  .mh { position: absolute; right: -9px; bottom: -9px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); cursor: nwse-resize; }
+  .mh::after { content: ''; position: absolute; inset: -10px; }
   .vcontrols { background: #121316; border-top: 1px solid #23262b; padding: 10px 16px calc(12px + var(--safe-b)); display: grid; gap: 10px; }
   .row1, .row2 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .row2.end { justify-content: flex-end; margin-top: 6px; }
@@ -536,7 +661,7 @@
   .head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); pointer-events: none; }
   .muted { color: #8d939b; font-size: 13px; }
   .vtabs { display: flex; gap: 4px; overflow-x: auto; }
-  .vtabs button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 99px; font-size: 13px; font-weight: 600; color: #aab0b8; white-space: nowrap; }
+  .vtabs button { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 99px; font-size: 13px; font-weight: 600; color: #aab0b8; white-space: nowrap; }
   .vtabs button.on { background: #1f2a3d; color: #fff; }
   .vpanel { display: grid; gap: 10px; min-height: 92px; align-content: start; }
   .three { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }

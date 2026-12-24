@@ -1,5 +1,5 @@
 <script>
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import { api } from './api.js';
   import { app, ask, confirm, errToast, refresh, toast } from './store.svelte.js';
@@ -7,6 +7,7 @@
   import * as X from './editor/extra.js';
   import * as O from './editor/objects.js';
   import * as F from './editor/format.js';
+  import * as W from './editor/remove.js';
   import SaveDialog from './editor/SaveDialog.svelte';
 
   const it = app.editor.item;
@@ -22,6 +23,7 @@
     ['effects', 'Effects', 'sparkle'],
     ['select', 'Select', 'wand'],
     ['redact', 'Hide parts', 'eyeoff'],
+    ['remove', 'Remove', 'eraser'],
     ...(app.status?.aiOn ? [['background', 'Background', 'scissors']] : []),
   ];
   const BG_COLORS = ['#ffffff', '#f2f2f7', '#111111', '#0b62f5', '#34c759', '#ffd60a', '#ff9500', '#af52de'];
@@ -57,6 +59,13 @@
   let mask = $state(null); // subject mask from the server, loaded when first needed
   let maskBusy = $state(false);
   let composed = null, composedKey = '';
+  let cleaned = $state.raw(null); // the original with the marked parts removed
+  let cleanedKey = $state('[]'); // the marks that `cleaned` was made from
+  let cleaning = $state(false);
+  let finding = $state(false);
+  let markMode = $state('box'); // how to mark something to remove: 'box' or 'brush'
+  let markSize = $state(30);
+  let marking = $state(null); // the mark being drawn, in fractions of the original
   let loadErr = $state('');
   let stage = $state();
   let view = $state();
@@ -132,12 +141,94 @@
     recipe.bg = { mode, color: recipe.bg?.color || '#ffffff', blur: recipe.bg?.blur ?? 50 };
     commit();
   }
-  /** The photo with its background replaced, if the recipe asks for it. */
+  // ---------- removing a watermark ----------
+  onDestroy(W.stop);
+  const wantKey = $derived(JSON.stringify(recipe.remove || []));
+  let cleanJob = null;
+  /** Fills in the marked parts, once at a time; the last marks win. */
+  function clean() {
+    cleanJob = cleanJob || (async () => {
+      cleaning = true;
+      try {
+        while (src && cleanedKey !== wantKey) {
+          const k = wantKey, marks = JSON.parse(k);
+          const c = marks.length ? await W.remove(src, marks) : null;
+          cleaned = c;
+          cleanedKey = k;
+        }
+      } finally {
+        cleaning = false;
+        cleanJob = null;
+      }
+    })();
+    return cleanJob;
+  }
+  let failedKey = '';
+  $effect(() => {
+    if (!src || wantKey === cleanedKey || wantKey === failedKey) return;
+    const k = wantKey;
+    clean().catch((e) => { failedKey = k; errToast(e); });
+  });
+  async function findMark() {
+    if (finding || !src) return;
+    finding = true;
+    try {
+      const have = new Set((recipe.remove || []).map((m) => JSON.stringify(m.pts)));
+      const found = (await W.find(src)).filter((m) => !have.has(JSON.stringify(m.pts)));
+      if (found.length) {
+        recipe.remove = [...(recipe.remove || []), ...found];
+        commit();
+        toast(found.length > 1 ? `Found ${found.length} marks and removed them` : 'Found one and removed it');
+      } else toast(have.size ? 'Nothing else found. Draw a box around anything that’s left.' : 'No watermark found by itself. Draw a box around it.');
+    } catch (e) { errToast(e); }
+    finding = false;
+  }
+  function markDown(e, p) {
+    e.preventDefault();
+    if (pinch || !src) return;
+    view.setPointerCapture(e.pointerId);
+    const r = $state.snapshot(recipe), g0 = gestures;
+    const at = (q) => W.toOriginal([Math.max(0, Math.min(1, q[0])), Math.max(0, Math.min(1, q[1]))], r, src.width, src.height);
+    let q = p;
+    const mk = () => markMode === 'brush'
+      ? { k: 'brush', size: (markSize / 1000) * Math.min(r.crop?.w || 1, r.crop?.h || 1), pts: marking ? [...marking.pts, at(q)] : [at(q)] }
+      : { k: 'area', whole: false, pts: [[p[0], p[1]], [q[0], p[1]], [q[0], q[1]], [p[0], q[1]]].map(at) };
+    if (markMode === 'brush') marking = mk();
+    const mv = (ev) => {
+      if (gesturing) return (marking = null);
+      q = rel(ev);
+      marking = mk();
+    };
+    const up = () => {
+      view.removeEventListener('pointermove', mv);
+      view.removeEventListener('pointerup', up);
+      view.removeEventListener('pointercancel', up);
+      const m = marking;
+      marking = null;
+      if (!m || gestures !== g0) return;
+      if (m.k === 'area' && (Math.abs(q[0] - p[0]) * disp.w < 6 || Math.abs(q[1] - p[1]) * disp.h < 6)) return;
+      recipe.remove = [...(recipe.remove || []), $state.snapshot(m)];
+      commit();
+    };
+    view.addEventListener('pointermove', mv);
+    view.addEventListener('pointerup', up);
+    view.addEventListener('pointercancel', up);
+  }
+  const markHint = $derived(
+    finding ? 'Looking for a watermark…'
+    : cleaning ? 'Removing…'
+    : lastBox >= 0 && !recipe.remove[lastBox].whole ? 'Traces left? Turn on Fill the whole box, or brush over them.'
+    : markMode === 'brush' ? 'Paint over what should go.' : 'Drag a box around the watermark.'
+  );
+  const lastBox = $derived((recipe.remove || []).findLastIndex((m) => m.k === 'area'));
+
+  /** The photo with marked parts removed and its background replaced, if the recipe asks for it. */
   function source() {
-    if (!recipe.bg || !mask) return src;
-    const k = JSON.stringify(recipe.bg);
+    const from = cleaned || src;
+    if (!recipe.bg || !mask) return from;
+    const k = JSON.stringify([recipe.bg, cleanedKey]);
     if (k !== composedKey) {
-      composed = R.withBackground(src, mask, recipe.bg);
+      composed = R.withBackground(from, mask, recipe.bg);
       composedKey = k;
     }
     return composed;
@@ -343,7 +434,7 @@
       return Math.max(0.05, Math.min(1, Math.ceil(k * 10) / 10, 2560 / Math.max(ow, oh)));
     }
     const c = recipe.crop || { w: 1, h: 1 };
-    const [W, H] = F.canvasSize(ow * c.w, oh * c.h, comparing ? null : recipe.canvas);
+    const [W, H] = F.canvasSize(ow * c.w, oh * c.h, comparing || tool === 'remove' ? null : recipe.canvas);
     const fit = Math.min((stageSize.w - 32) / W, (stageSize.h - 32) / H) * dpr;
     // Rounded so small window changes don't redraw everything.
     return Math.max(0.02, Math.min(1, Math.ceil(fit * 20) / 20, 4096 / Math.max(ow, oh)));
@@ -353,13 +444,13 @@
     if (!src || !view) return;
     const cropping = tool === 'crop';
     const scale = previewScale();
-    const ok = JSON.stringify([recipe.rotate, recipe.flipH, recipe.flipV, recipe.straighten, scale, comparing ? null : recipe.bg, !!mask]);
+    const ok = JSON.stringify([recipe.rotate, recipe.flipH, recipe.flipV, recipe.straighten, scale, comparing ? null : recipe.bg, !!mask, comparing ? '' : cleanedKey]);
     if (ok !== orientKey) {
       oriented = R.orient(comparing ? src : source(), recipe, scale);
       orientKey = ok;
       baseKey = '';
     }
-    const cv = cropping || comparing ? null : recipe.canvas;
+    const cv = cropping || comparing || tool === 'remove' ? null : recipe.canvas;
     const bgKey = cv?.bg?.mode === 'photo' ? cv.bg.src || cv.bg.id : null;
     const bk = JSON.stringify([ok, cropping ? null : recipe.crop, R.effective(recipe), recipe.fx, comparing, cv, bgKey ? !!assets[bgKey] : 0]);
     if (bk !== baseKey) {
@@ -379,13 +470,28 @@
     const x = view.getContext('2d');
     x.drawImage(base, 0, 0);
     const layers = editing >= 0 ? recipe.layers.map((l, i) => (i === editing ? { ...l, hidden: true } : l)) : recipe.layers;
-    boxes = !comparing && !cropping ? R.drawLayers(view, layers, assets, subjectView()) : [];
+    // While removing, only the photo shows: what you added may sit on top of the mark.
+    boxes = !comparing && !cropping && tool !== 'remove' ? R.drawLayers(view, layers, assets, subjectView()) : [];
     photoB = cv ? F.photoBox(photoDims[0], photoDims[1], base.width, base.height, cv) : null;
     if (selection && tool === 'select' && !comparing) outline(x, selection);
+    if (tool === 'remove' && marking) showMark(x);
     if (!cropping) {
       const fit = Math.min((stageSize.w - 32) / base.width, (stageSize.h - 32) / base.height);
       disp = { w: Math.max(1, Math.round(base.width * fit)), h: Math.max(1, Math.round(base.height * fit)) };
     }
+  }
+  /** The mark being drawn, laid over the picture the same way the photo is. */
+  function showMark(x) {
+    const k = Math.min(1, 1600 / Math.max(src.width, src.height));
+    const m = R.canvas(Math.max(1, Math.round(src.width * k)), Math.max(1, Math.round(src.height * k)));
+    const mx = m.getContext('2d');
+    mx.fillStyle = mx.strokeStyle = '#ff2d55';
+    W.drawMark(mx, marking, m.width, m.height);
+    const o = R.cropTo(R.orient(m, recipe, 1), recipe.crop);
+    x.save();
+    x.globalAlpha = 0.45;
+    x.drawImage(o, 0, 0, view.width, view.height);
+    x.restore();
   }
   function schedule() {
     cancelAnimationFrame(raf);
@@ -394,7 +500,7 @@
   $effect(() => {
     // Track everything that changes the picture.
     void JSON.stringify(recipe);
-    void stageSize.w, stageSize.h, tool, comparing, src, mask, assets, JSON.stringify(selection), cropGeom?.k, editing;
+    void stageSize.w, stageSize.h, tool, comparing, src, mask, assets, JSON.stringify(selection), cropGeom?.k, editing, cleaned, cleanedKey, marking;
     schedule();
   });
   // Load what the layers need: photos added as layers, backgrounds, covers and saved selection masks.
@@ -824,6 +930,7 @@
       return;
     }
     if (tool === 'select') return selectDown(e, p);
+    if (tool === 'remove') return markDown(e, p);
     if (tool === 'draw') {
       e.preventDefault();
       view.setPointerCapture(e.pointerId);
@@ -1091,7 +1198,7 @@
       return;
     }
     const t = target();
-    if (!t || tool === 'draw' || tool === 'redact' || tool === 'select') return;
+    if (!t || tool === 'remove' || tool === 'draw' || tool === 'redact' || tool === 'select') return;
     e.preventDefault();
     scaleTarget(t, $state.snapshot(t), Math.exp(-e.deltaY * 0.0015));
     commitSoon();
@@ -1206,6 +1313,7 @@
       if (recipe.bg && !(await loadMask())) throw new Error('Couldn’t find the subject to change the background');
       const needsSubject = recipe.layers.some((l) => l.t === 'sel' && l.shape.k === 'subject');
       if (needsSubject) await loadMask();
+      await clean();
       // TIFF and AVIF are made on the server from an exact PNG.
       const enc = o.type === 'image/tiff' || o.type === 'image/avif' ? 'image/png' : o.type;
       const blob = await R.renderFull(source(), recipe, enc, o.quality / 100, { assets, subject: needsSubject ? mask : null, size: o.size, watermark: o.watermark });
@@ -1343,6 +1451,18 @@
     {/if}
 {/snippet}
 
+{#snippet markButtons(cls)}
+  <div class={cls}>
+    <button onclick={findMark} disabled={finding || !src}>{finding ? 'Looking…' : 'Find it for me'}</button>
+    <button class:on={markMode === 'box'} onclick={() => (markMode = 'box')}>Box</button>
+    <button class:on={markMode === 'brush'} onclick={() => (markMode = 'brush')}>Brush</button>
+    {#if lastBox >= 0}<button class:on={recipe.remove[lastBox].whole} onclick={() => { recipe.remove[lastBox].whole = !recipe.remove[lastBox].whole; commit(); }} title="Fill everything in the last box, not only the lettering">Fill the whole box</button>{/if}
+  </div>
+  {#if markMode === 'brush'}
+    <label class="sl"><span>Brush size</span><output>{markSize}</output><input type="range" min="6" max="150" bind:value={markSize} /></label>
+  {/if}
+{/snippet}
+
 {#snippet arrangeBlock()}
   <div class="sect">
     <p class="hint">Position</p>
@@ -1405,7 +1525,7 @@
     </nav>
     {/if}
 
-    <div class="ecanvas" bind:this={stage} class:drawing={tool === 'draw' || tool === 'redact' || tool === 'select'} class:cropping={tool === 'crop'}
+    <div class="ecanvas" bind:this={stage} class:drawing={tool === 'draw' || tool === 'redact' || tool === 'select' || tool === 'remove'} class:cropping={tool === 'crop'}
       onpointerdowncapture={gDown} onpointermovecapture={gMove} onpointerupcapture={gUp} onpointercancelcapture={gUp} onwheel={wheel}>
       {#if loadErr}
         <div class="empty"><p>{loadErr}</p></div>
@@ -1479,6 +1599,7 @@
             <button onclick={() => storyTool('format')} title="Change the shape, like a story"><i class="ri"><Icon name="aspect" /></i><span>Resize</span></button>
             <button class:on={sheet === 'adjust'} onclick={() => openSheet('adjust')} title="Brightness, contrast and color"><i class="ri"><Icon name="sliders" /></i><span>Adjust</span></button>
             <button class:on={!!(recipe.adj.exposure || recipe.adj.contrast || recipe.adj.vibrance)} onclick={autoToggle} title="Auto enhance"><i class="ri"><Icon name="wand" /></i><span>Auto</span></button>
+            <button class:on={!!recipe.remove?.length} onclick={() => storyTool('remove')} title="Remove a watermark, logo or date stamp"><i class="ri"><Icon name="eraser" /></i><span>Remove</span></button>
             <button class:on={sheet === 'more'} onclick={() => openSheet('more')} title="Every other tool"><i class="ri"><Icon name="menu" /></i><span>More</span></button>
           </div>
         {:else if tool === 'draw'}
@@ -1511,6 +1632,9 @@
             {#each COLORS as c}<button class="swatch" class:on={pen.color === c} style="background:{c}" aria-label="Color {c}" onclick={() => (pen.color = c)}></button>{/each}
             <input type="color" bind:value={pen.color} aria-label="Any color" />
           </div>
+        {:else if tool === 'remove'}
+          {@render markButtons('schips')}
+          <div class="srow end"><span class="shint">{markHint}</span><button class="spill done" onclick={storyDone}>Done</button></div>
         {:else if tool === 'crop'}
           <div class="schips">
             {#each ASPECTS.slice(0, 7) as [l, a]}<button class:on={aspect === a} onclick={() => setAspect(a)}>{l}</button>{/each}
@@ -1879,6 +2003,12 @@
         </div>
         <p class="hint">Drag over faces, number plates, addresses or screens. The saved file only has the hidden version; the original stays as it was.</p>
         {#if recipe.layers.some((l) => l.t === 'redact')}<button class="btn sm ghost" onclick={() => { recipe.layers = recipe.layers.filter((l) => l.t !== 'redact'); commit(); }}>Remove all</button>{/if}
+      {:else if tool === 'remove'}
+        <h4>Remove a watermark</h4>
+        <p class="hint">Or a logo, a date stamp, a person far away, or anything else you mark. What was behind it is made up from the photo around it.</p>
+        {@render markButtons('chips')}
+        <p class="hint" aria-live="polite">{#if cleaning || finding}<span class="spin sm"></span> {/if}{markHint}</p>
+        {#if recipe.remove?.length}<button class="btn sm ghost" onclick={() => { recipe.remove = []; commit(); }}>Put everything back</button>{/if}
       {:else if tool === 'background'}
         <h4>Background</h4>
         <div class="chips">
