@@ -449,7 +449,9 @@ fn find(fs: &[Rgb]) -> Found {
     let luma: Vec<Vec<i32>> = fs
         .iter()
         .map(|f| {
-            f.px.chunks_exact(3)
+            f.px.as_chunks::<3>()
+                .0
+                .iter()
                 .map(|p| (p[0] as i32 * 77 + p[1] as i32 * 150 + p[2] as i32 * 29) >> 8)
                 .collect()
         })
