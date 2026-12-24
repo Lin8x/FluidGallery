@@ -435,21 +435,63 @@
     video.currentTime = t;
     vt = t;
   }
-  const canFill = document.fullscreenEnabled;
-  function fullScreen() {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else document.documentElement.requestFullscreen().catch(() => {});
+  let volume = $state(1);
+  function setVolume(x) {
+    volume = x;
+    muted = x === 0;
   }
+  function toggleMute() {
+    muted = !muted;
+    if (!muted && volume === 0) volume = 1;
+  }
+  const canPip = document.pictureInPictureEnabled;
+  async function pip() {
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture();
+      else await video?.requestPictureInPicture();
+    } catch (e) { errToast(e); }
+  }
+  // Full screen shows the video alone; the bars come back when the mouse or a finger moves.
+  const canFill = document.fullscreenEnabled;
+  let full = $state(false);
+  let idle = $state(false);
+  let idleTimer = 0;
+  function awake() {
+    idle = false;
+    clearTimeout(idleTimer);
+    if (full) idleTimer = setTimeout(() => (idle = true), 2500);
+  }
+  function leaveFull() {
+    if (full && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }
+  function fullScreen() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else document.documentElement.requestFullscreen().catch(errToast);
+  }
+  function fullChanged() {
+    full = !!document.fullscreenElement && it?.kind === 'video';
+    awake();
+  }
+  const isVideoNow = $derived(it?.kind === 'video');
+  $effect(() => {
+    if (isVideoNow) return () => {
+      leaveFull();
+      clearTimeout(idleTimer);
+    };
+  });
   function setSpeed(s) {
     speed = s;
     if (video) video.playbackRate = s;
   }
 
   function key(e) {
-    if (app.dialog || app.editor || e.target.closest('input,textarea,select')) return;
+    if (app.dialog || app.editor || e.target.closest('input:not([type=range]),textarea,select')) return;
     const k = e.key;
+    // On the position or volume slider, the arrows move that.
+    if (e.target.type === 'range' && /^(Arrow|Home|End|Page)/.test(k)) return;
     if (guest && !['Escape', 'ArrowRight', 'ArrowLeft'].includes(k)) return;
-    if (k === 'Escape') close();
+    if (k === 'Escape' && full) leaveFull();
+    else if (k === 'Escape') close();
     else if (k === 'e' && !e.ctrlKey && !e.metaKey) edit();
     else if (k === 'ArrowRight' && !(it.kind === 'video' && e.target === video)) step(1);
     else if (k === 'ArrowLeft' && !(it.kind === 'video' && e.target === video)) step(-1);
@@ -467,9 +509,10 @@
 </script>
 
 <svelte:window onkeydown={key} />
+<svelte:document onfullscreenchange={fullChanged} />
 
 {#if it}
-  <div class="viewer" class:withinfo={info} role="dialog" aria-modal="true" aria-label={it.name || fmtFull(it.taken)}>
+  <div class="viewer" class:withinfo={info} class:full class:idle={full && idle && !paused} onpointermove={awake} onpointerdown={awake} role="dialog" aria-modal="true" aria-label={it.name || fmtFull(it.taken)}>
     <div class="vbar">
       <button class="ib" onclick={close} aria-label="Back" title="Back (Esc)"><Icon name="left" /></button>
       <div class="vt">
@@ -511,6 +554,7 @@
             autoplay
             playsinline
             bind:muted
+            bind:volume
             poster={api.thumbUrl(it.id, 320, it.v || it.hash)}
             style="transform:translate({pan.x}px,{pan.y}px) scale({zoom})"
             class:zoomed={zoom > 1}
@@ -552,11 +596,13 @@
     {#if it.kind === 'video' && !it.missing}
       <div class="vctl seekbar">
         <button class="btn sm" onclick={playPause} title={paused ? 'Play (Space)' : 'Pause (Space)'} aria-label={paused ? 'Play' : 'Pause'}><Icon name={paused ? 'play' : 'pause'} size={16} /></button>
-        <input type="range" class="grow" min="0" max={length || 1} step="any" value={vt} aria-label="Position" aria-valuetext="{dur(vt)} of {dur(length)}" oninput={(e) => seek(+e.target.value)} onchange={(e) => e.target.blur()} />
+        <input type="range" class="grow" min="0" max={length || 1} step="any" value={vt} aria-label="Position" aria-valuetext="{dur(vt)} of {dur(length)}" oninput={(e) => seek(+e.target.value)} />
         <small class="muted">{dur(length)}</small>
         {#if canSaveView}<button class="btn sm" onclick={save} disabled={saving || !videoReady} title="Save this frame as a photo (S)" aria-label="Save this frame as a photo"><Icon name="camera" size={16} /><span class="hide-sm">{saving ? 'Saving…' : 'Save frame'}</span></button>{/if}
-        <button class="btn sm" onclick={() => (muted = !muted)} title={muted ? 'Sound on' : 'Mute'} aria-label={muted ? 'Sound on' : 'Mute'} aria-pressed={muted}><Icon name={muted ? 'mute' : 'vol'} size={16} /></button>
-        {#if canFill}<button class="btn sm" onclick={fullScreen} title="Full screen" aria-label="Full screen"><Icon name="full" size={16} /></button>{/if}
+        <button class="btn sm" onclick={toggleMute} title={muted ? 'Sound on' : 'Mute'} aria-label={muted ? 'Sound on' : 'Mute'} aria-pressed={muted}><Icon name={muted ? 'mute' : 'vol'} size={16} /></button>
+        <input type="range" class="volume hide-sm" min="0" max="1" step="0.05" value={muted ? 0 : volume} aria-label="Volume" title="Volume" oninput={(e) => setVolume(+e.target.value)} />
+        {#if canPip}<button class="btn sm" onclick={pip} title="Picture in picture" aria-label="Picture in picture"><Icon name="pip" size={16} /></button>{/if}
+        {#if canFill}<button class="btn sm" onclick={fullScreen} title={full ? 'Leave full screen' : 'Full screen'} aria-label={full ? 'Leave full screen' : 'Full screen'}><Icon name="full" size={16} /></button>{/if}
       </div>
       <div class="vctl">
         <button class="btn sm" onclick={() => frame(-1)} title="Previous frame (,)"><Icon name="skipb" size={16} /></button>

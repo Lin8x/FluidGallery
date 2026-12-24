@@ -159,7 +159,12 @@ img.face.sm{width:36px;height:36px;border-radius:50%;object-fit:cover}
 .vctl{grid-column:1;display:flex;align-items:center;gap:8px;padding:10px 14px calc(10px + var(--safe-b));background:rgba(0,0,0,.6)}
 .viewer{grid-template-rows:auto minmax(0,1fr) auto auto}
 .vctl{flex-wrap:wrap}.vctl .tc,.vctl .seg,.vctl .btn{flex:none}
-.vctl.seekbar{padding-bottom:0;flex-wrap:nowrap}.vctl input[type=range]{min-width:0;accent-color:#fff;height:32px}
+.vctl.seekbar{padding-bottom:0}.vctl input[type=range]{flex:1 1 90px;min-width:0;accent-color:#fff;height:32px}.vctl input.volume{flex:0 0 90px}
+/* the video alone, with the bars over it until nothing moves */
+.viewer.full .vstage{grid-row:1/-1;grid-column:1}.viewer.full .vbar,.viewer.full .vctl{z-index:1;transition:opacity .2s}
+.viewer.full .vbar{grid-row:1}.viewer.full .seekbar{grid-row:3}.viewer.full .seekbar+.vctl{grid-row:4}
+.viewer.full.idle{cursor:none}.viewer.full.idle .vbar,.viewer.full.idle .vctl,.viewer.full.idle .vstage>button{opacity:0;pointer-events:none}
+.vctl .muted{color:#b5b9c0}
 .vctl .btn{background:rgba(255,255,255,.12);color:#fff}
 .vctl .seg{background:rgba(255,255,255,.1)}.vctl .seg button{color:#ccc}.vctl .seg button.on{background:#fff;color:#000}
 .tc{font:600 14px/1 ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;padding:0 6px}

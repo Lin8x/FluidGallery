@@ -16,8 +16,8 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
   Videos also zoom with two fingers or the wheel, and **Save frame** saves the part you see.
 - **Hold a video to speed it up.** Press and hold its left or right side for 2×, and let go for
   normal speed. Settings › Library and folders › Videos has 1.5×, 2×, 3×, 4× and off.
-- The video player has its own bar with play, position, sound and full screen, which stays put
-  while you zoom. Tap a video to play or pause it.
+- The video player has its own bar, which stays put while you zoom: play, position, volume,
+  picture-in-picture and full screen, as before. Tap a video to play or pause it.
 - A copy saved from a hidden photo is hidden too. It used to show up in the library.
 
 ## [0.8.0] - 2026-12-23

@@ -140,6 +140,35 @@ const pic = (page, name) => (OUT ? page.screenshot({ path: `${OUT}/${name}.png` 
   const fr = await save(page, () => page.click('.vctl button[title^="Save this frame"]'));
   check(fr.kind === 'photo' && fr.width === 2560 && fr.height === 1440, `clip.webm: frame saved at ${fr.width} × ${fr.height}`);
 
+  // The player bar has what the browser's own had.
+  const vid = (f) => page.evaluate(f);
+  await page.locator('.volume').fill('0.4');
+  check(await vid(() => Math.abs(document.querySelector('video').volume - 0.4) < 0.01), 'clip.webm: the volume slider sets the volume');
+  await page.click('.vctl button[aria-label="Mute"]');
+  check(await vid(() => document.querySelector('video').muted), 'clip.webm: mute');
+  await page.click('.vctl button[aria-label="Sound on"]');
+  await page.locator('.seekbar input[aria-label="Position"]').fill('1');
+  const t1 = await vid(() => document.querySelector('video').currentTime);
+  await page.keyboard.press('ArrowRight');
+  const t2 = await vid(() => document.querySelector('video').currentTime);
+  check(Math.abs(t1 - 1) < 0.1 && t2 > t1, `clip.webm: the position slider seeks, and so do the arrow keys on it (${t1.toFixed(2)} to ${t2.toFixed(2)})`);
+  const pip = await vid(() => document.pictureInPictureEnabled);
+  check(!pip || (await page.locator('.vctl button[aria-label="Picture in picture"]').count()) === 1, `clip.webm: picture-in-picture button${pip ? '' : ' (this browser has none)'}`);
+  await vid(() => { const v = document.querySelector('video'); v.loop = true; return v.play(); });
+  await page.click('.vctl button[aria-label="Full screen"]');
+  await page.waitForSelector('.viewer.full.idle', { timeout: 6000 });
+  await page.waitForTimeout(300);
+  await pic(page, 'view-video-full');
+  const whole = await vid(() => { const s = document.querySelector('.vstage').getBoundingClientRect(); return s.height >= innerHeight - 1 && getComputedStyle(document.querySelector('.vbar')).opacity === '0'; });
+  check(whole, 'clip.webm: full screen shows the video alone');
+  await page.mouse.move(500, 300);
+  await page.mouse.move(520, 320);
+  check(!(await page.$('.viewer.idle')), 'clip.webm: moving the mouse brings the bars back');
+  await page.waitForTimeout(300);
+  await pic(page, 'view-video-full-bars');
+  await page.click('.vctl button[aria-label="Leave full screen"]');
+  await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.viewer.full'));
+
   // A hidden photo's view is hidden too.
   const secret = (await items(page)).find((x) => x.name === 'secret.jpg');
   await page.request.patch(`${URL}/api/items`, { data: { ids: [secret.id], hidden: true } });
