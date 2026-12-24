@@ -517,6 +517,13 @@ impl Library {
                 rusqlite::params![it.taken, nid, crate::now() - 120],
             )?;
         }
+        // A copy of a hidden photo is just as private, here and on linked devices.
+        if it.hidden {
+            self.db()
+                .execute("UPDATE items SET hidden=1 WHERE id=?", [nid])?;
+            self.hash_now(&[nid])?;
+            self.log_item_state(nid)?;
+        }
         Ok(nid)
     }
 

@@ -10,7 +10,7 @@
   const KEYS = [
     ['Ctrl K', 'Command palette'], ['?', 'Keyboard shortcuts'], ['/', 'Search'], ['Ctrl L', 'Lock now'],
     ['S', 'Select mode'], ['Ctrl + scroll', 'Zoom the time scale'], ['Shift + click', 'Select a range'],
-    ['← →', 'Previous / next photo'], ['I', 'Details and metadata'], ['E', 'Edit'], ['F', 'Favorite'],
+    ['← →', 'Previous / next photo'], ['I', 'Details and metadata'], ['E', 'Edit'], ['S', 'Save the zoomed view, or the video frame, as a photo'], ['F', 'Favorite'],
     ['Delete', 'Delete'], ['Space', 'Play / pause'], [', .', 'One frame back / forward'], ['Esc', 'Close'],
   ];
 

@@ -18,7 +18,8 @@ clickable mockup in [`mockups/gallery/`](mockups/gallery/).
 - **Folders** to browse folders and the folders inside them, and to hide a folder, with
   everything inside it, from the rest of the gallery without touching the files.
 - **Viewer** with zoom, swipe, full details and every metadata field, and a video player
-  with frame-by-frame stepping and playback speed.
+  with frame-by-frame stepping and playback speed. **Save this view** turns what you zoomed in on,
+  or a video frame, into a new photo at full resolution.
 - **Albums**: create, rename, combine, separate by month, year, type, camera or folder, add to and
   remove from; deleting an album keeps its photos. **Share links** from the server: view or
   download, expiry, optional password, location removed, hidden photos never shown.

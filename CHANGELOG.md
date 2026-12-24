@@ -2,6 +2,17 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- **Save what you see as a new photo.** Zoom in on a photo and tap **Save this view** (or press
+  S): the part on screen becomes its own photo and the original stays as it was. It comes from
+  the full-size original, not from the screen, and small areas are enlarged up to 4× and
+  sharpened. Videos have **Save frame** for the frame on screen.
+- **Pinch to zoom works on the photo itself,** around your fingers. Before, it zoomed the whole
+  page, buttons included. Scrolling and double-clicking zoom in where you point, and a zoomed
+  photo can no longer be dragged off the screen.
+- A copy saved from a hidden photo is hidden too. It used to show up in the library.
+
 ## [0.8.0] - 2026-12-23
 
 - **New app icon**: a moonlit landscape stepping out of its picture, on every platform. It has a

@@ -7,6 +7,7 @@
   import * as act from './actions.js';
   import { details as fullItems, isFull } from './details.js';
   import { isDesktop, canReveal, revealFile } from './desktop.js';
+  import { saveView, visibleArea } from './capture.js';
 
   let v = $derived(app.viewer);
   let index = $state(app.viewer.index);
@@ -64,6 +65,7 @@
     void it?.id;
     zoom = 1;
     pan = { x: 0, y: 0 };
+    videoReady = false;
     usePreview = isFull(it) && (it.missing || !BROWSER_IMG.test(it.mime)) && it.kind !== 'video';
     details = null;
     faces = [];
@@ -215,28 +217,135 @@
   }
 
   // ---------- zoom and pan ----------
-  function setZoom(z) {
-    zoom = Math.max(1, Math.min(8, z));
-    if (zoom === 1) pan = { x: 0, y: 0 };
+  const MAX_ZOOM = 8;
+  let stage = $state();
+  let photo = $state();
+  let moving = $state(false); // under a finger or the mouse: follows at once, without easing
+
+  // The larger text sizes zoom the whole page, so screen distances aren't the photo's own.
+  const unit = () => stage.getBoundingClientRect().width / stage.offsetWidth || 1;
+  /** A point on the screen, from the middle of the stage. */
+  function fromMiddle(x, y) {
+    const r = stage.getBoundingClientRect(), u = unit();
+    return { x: (x - r.left - r.width / 2) / u, y: (y - r.top - r.height / 2) / u };
+  }
+  /** Keeps the photo's edges from coming further in than the screen's. */
+  function kept(p, z) {
+    if (z === 1 || !photo) return { x: 0, y: 0 };
+    const mx = Math.max(0, (photo.offsetWidth * z - stage.clientWidth) / 2);
+    const my = Math.max(0, (photo.offsetHeight * z - stage.clientHeight) / 2);
+    return { x: Math.max(-mx, Math.min(mx, p.x)), y: Math.max(-my, Math.min(my, p.y)) };
+  }
+  /** Zooms so that what's at `at` (the middle, unless given) stays there. */
+  function setZoom(z, at = { x: 0, y: 0 }) {
+    z = Math.max(1, Math.min(MAX_ZOOM, z));
+    const k = z / zoom;
+    pan = kept({ x: at.x - (at.x - pan.x) * k, y: at.y - (at.y - pan.y) * k }, z);
+    zoom = z;
   }
   function wheel(e) {
     if (it.kind === 'video') return;
     e.preventDefault();
-    zoom = Math.max(1, Math.min(8, zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
-    if (zoom === 1) pan = { x: 0, y: 0 };
+    setZoom(zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), fromMiddle(e.clientX, e.clientY));
   }
-  let drag = null;
+  function dbl(e) {
+    if (it.kind === 'video' || e.target.closest('button')) return;
+    setZoom(zoom > 1 ? 1 : 2.5, fromMiddle(e.clientX, e.clientY));
+  }
+  const fingers = new Map();
+  let drag = null; // where the photo was picked up, from its own middle
+  let pinch = null;
   let touch = null;
+  const mid = () => {
+    const [a, b] = fingers.values();
+    return { ...fromMiddle((a.x + b.x) / 2, (a.y + b.y) / 2), d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+  };
+  function pickUp(x, y) {
+    const p = fromMiddle(x, y);
+    drag = { x: p.x - pan.x, y: p.y - pan.y };
+  }
   function down(e) {
-    if (zoom > 1) drag = { x: e.clientX - pan.x, y: e.clientY - pan.y };
-    else touch = { x: e.clientX, y: e.clientY };
+    if (e.target.closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (it.kind !== 'video') stage.setPointerCapture(e.pointerId);
+    if (fingers.size === 2 && it.kind !== 'video') {
+      const m = mid();
+      pinch = { d: m.d, zoom, x: (m.x - pan.x) / zoom, y: (m.y - pan.y) / zoom };
+      drag = touch = null;
+      moving = true;
+    } else if (fingers.size === 1) {
+      if (zoom > 1) {
+        pickUp(e.clientX, e.clientY);
+        moving = true;
+      } else touch = { x: e.clientX, y: e.clientY };
+    }
   }
   function move(e) {
-    if (drag) pan = { x: e.clientX - drag.x, y: e.clientY - drag.y };
+    if (!fingers.has(e.pointerId)) return;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && fingers.size >= 2) {
+      const m = mid();
+      const z = Math.max(1, Math.min(MAX_ZOOM, (pinch.zoom * m.d) / pinch.d));
+      pan = kept({ x: m.x - pinch.x * z, y: m.y - pinch.y * z }, z);
+      zoom = z;
+    } else if (drag) {
+      const p = fromMiddle(e.clientX, e.clientY);
+      pan = kept({ x: p.x - drag.x, y: p.y - drag.y }, zoom);
+    }
   }
   function up(e) {
-    if (touch && Math.abs(e.clientX - touch.x) > 60 && Math.abs(e.clientY - touch.y) < 80) step(e.clientX < touch.x ? 1 : -1);
+    if (!fingers.delete(e.pointerId)) return;
+    if (e.type === 'pointerup' && touch && Math.abs(e.clientX - touch.x) > 60 && Math.abs(e.clientY - touch.y) < 80) step(e.clientX < touch.x ? 1 : -1);
     drag = touch = null;
+    if (fingers.size < 2) pinch = null;
+    // One finger left after a pinch goes on moving the photo.
+    if (fingers.size === 1 && zoom > 1) pickUp(...Object.values([...fingers.values()][0]));
+    else if (!fingers.size) moving = false;
+  }
+
+  // ---------- save what's on screen as a new photo ----------
+  let saving = $state(false);
+  let flash = $state(0);
+  const canSaveView = $derived(isFull(it) && !it.missing && v.mode !== 'trash' && !guest && it.kind !== 'gif');
+  let videoReady = $state(false);
+  async function save() {
+    if (!canSaveView || saving) return;
+    const isVideo = it.kind === 'video';
+    const src = it;
+    const from = isVideo ? video : photo;
+    if (isVideo ? !(video?.readyState >= 2 && video.videoWidth) : !sharp || !photo) return;
+    if (!isVideo && zoom <= 1) return toast('Zoom in first, then save what you see');
+    let area;
+    if (isVideo) area = { x: 0, y: 0, w: video.videoWidth, h: video.videoHeight };
+    else {
+      // Where it's going, not where the easing has got to.
+      photo.getAnimations?.().forEach((a) => a.finish());
+      area = visibleArea(photo.getBoundingClientRect(), stage.getBoundingClientRect(), photo.naturalWidth, photo.naturalHeight);
+    }
+    if (!area) return;
+    saving = true;
+    flash++;
+    try {
+      const details = app.settings.strip_on_share === false ? 1 : 2;
+      const r = await saveView(src, from, area, { label: isVideo ? 'frame' : 'view', details });
+      toast(`Saved as a new photo, ${r.w} × ${r.h}`, { action: 'View', onAction: () => openSaved(r.id, src), ms: 7000 });
+      refresh();
+    } catch (e) { errToast(e); }
+    saving = false;
+  }
+  /** Shows a saved view in the viewer, next to what it came from. */
+  async function openSaved(id, src) {
+    if (!app.viewer) return;
+    try {
+      const d = await api.item(id);
+      if (!app.viewer) return;
+      // The library may already have reloaded with it.
+      const have = v.items.findIndex((x) => x.id === id);
+      if (have >= 0) return (index = have);
+      const at = Math.max(0, v.items.findIndex((x) => x.id === src.id));
+      v.items.splice(at, 0, d.item);
+      index = at;
+    } catch (e) { errToast(e); }
   }
 
   // ---------- video ----------
@@ -259,6 +368,7 @@
     else if (k === 'e' && !e.ctrlKey && !e.metaKey) edit();
     else if (k === 'ArrowRight' && !(it.kind === 'video' && e.target === video)) step(1);
     else if (k === 'ArrowLeft' && !(it.kind === 'video' && e.target === video)) step(-1);
+    else if (k === 's' && !e.ctrlKey && !e.metaKey) save();
     else if (k === 'i') toggleInfo();
     else if (k === 'f' && v.mode !== 'trash') fav();
     else if (k === 'Delete') del();
@@ -306,16 +416,17 @@
       {/if}
     </div>
 
-    <div class="vstage" role="presentation" onwheel={wheel} onpointerdown={down} onpointermove={move} onpointerup={up} ondblclick={() => (it.kind !== 'video' && ((zoom = zoom > 1 ? 1 : 2.5), (pan = { x: 0, y: 0 })))}>
+    <div class="vstage" class:still={it.kind !== 'video'} class:moving role="presentation" bind:this={stage} onwheel={wheel} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} ondblclick={dbl}>
       {#if it.kind === 'video' && !it.missing}
         {#key it.id}
           <!-- svelte-ignore a11y_media_has_caption -->
-          <video bind:this={video} src={api.fileUrl(it.id)} controls autoplay playsinline poster={api.thumbUrl(it.id, 320, it.v || it.hash)} ontimeupdate={() => (vt = video.currentTime)} onloadedmetadata={() => (video.playbackRate = speed)}></video>
+          <video bind:this={video} src={api.fileUrl(it.id)} controls autoplay playsinline poster={api.thumbUrl(it.id, 320, it.v || it.hash)} ontimeupdate={() => (vt = video.currentTime)} onloadedmetadata={() => (video.playbackRate = speed)} onloadeddata={() => (videoReady = !!video.videoWidth)}></video>
         {/key}
       {:else}
         {#if !sharp}<img class="soft" src={api.thumbUrl(it.id, 320, it.v || it.hash)} alt="" draggable="false" />{/if}
         {#if isFull(it)}{#key it.id + (usePreview ? 'p' : 'o') + it.hash}
           <img
+            bind:this={photo}
             src={usePreview ? api.thumbUrl(it.id, 1440, it.hash) : api.fileUrl(it.id, { v: it.hash?.slice(0, 8) })}
             alt={it.name}
             style="transform:translate({pan.x}px,{pan.y}px) scale({zoom})"
@@ -329,6 +440,10 @@
       {#if usePreview && it.missing}
         <div class="prevpill"><Icon name="cloud" size={16} /> Saved preview. The original isn’t on this device.</div>
       {/if}
+      {#if canSaveView && it.kind !== 'video' && zoom > 1 && sharp}
+        <button class="saveview" onclick={save} disabled={saving} title="Save what you see as a new photo (S)"><Icon name="crop" size={18} />{saving ? 'Saving…' : 'Save this view'}</button>
+      {/if}
+      {#key flash}{#if flash}<div class="vflash"></div>{/if}{/key}
       {#if index > 0}<button class="nav-l" onclick={() => step(-1)} aria-label="Previous"><Icon name="left" size={28} /></button>{/if}
       {#if index < v.items.length - 1}<button class="nav-r" onclick={() => step(1)} aria-label="Next"><Icon name="right" size={28} /></button>{/if}
     </div>
@@ -339,6 +454,7 @@
         <span class="tc">{timecode(vt, FPS)}</span>
         <button class="btn sm" onclick={() => frame(1)} title="Next frame (.)"><Icon name="skipf" size={16} /></button>
         <span class="grow"></span>
+        {#if canSaveView}<button class="btn sm" onclick={save} disabled={saving || !videoReady} title="Save this frame as a photo (S)" aria-label="Save this frame as a photo"><Icon name="camera" size={16} /><span class="hide-sm">{saving ? 'Saving…' : 'Save frame'}</span></button>{/if}
         <div class="seg sm">
           {#each [0.25, 0.5, 1, 1.5, 2] as s}<button class:on={speed === s} onclick={() => setSpeed(s)}>{s}×</button>{/each}
         </div>
