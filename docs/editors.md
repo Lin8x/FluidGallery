@@ -4,6 +4,23 @@
 
 Open a photo and choose **Edit** (or press E). The editor runs in the browser or the desktop app, and draws everything from the untouched original, so every step stays editable until you save and after.
 
+### Simple editing
+
+The editor opens in a simple mode that works like editing a story:
+
+- **Swipe** the photo sideways to change the filter, or tap one in the row along the bottom.
+- **Aa** adds text: type right on the photo. Pick a font and color under it, and use the buttons at the top for alignment, a background behind the text (its color, or a see-through box) and a neon or outline effect. The slider on the left sets the size.
+- **Stickers:** location, music, weather, time, date, mention, hashtag, link, poll, countdown, quote, photos and emoji. Stickers you can write on open a short form. Tap a sticker again to change its look.
+- **Draw:** pen, marker, neon, highlighter and eraser, any color, size on the left.
+- **Crop** and **Resize** (change the shape, like a 16:9 photo into a 9:16 story, with the space around it filled in).
+- **Adjust:** brightness, contrast, saturation, warmth, structure and vignette. **Auto** enhances in one tap, and tapping it again takes it off.
+- Drag anything you added to move it, pinch to resize and turn it, and drop it on the bin at the bottom to remove it.
+
+**All tools** switches to the full editor described below, and **Simple** switches back. The editor remembers which one you used last.
+
+### All tools
+
+
 - **Adjust:** exposure, contrast, highlights, shadows, whites, blacks, saturation, vibrance, warmth, tint, fade, clarity, sharpness, vignette and grain. **Color** tints the shadows and the highlights. **Auto** sets a starting point from the photo's brightness and contrast.
 - **Filters:** 22 looks, each shown as a small preview of your photo, with a strength slider. They add to your own adjustments.
 - **Crop and rotate:**

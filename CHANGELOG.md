@@ -2,6 +2,14 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- **Editing is as easy as a story**: the editor now opens in a simple mode with the photo
+  big, a few buttons on the side and filters along the bottom. Swipe the photo to change the
+  filter, type text right on the photo with fonts and colors under it, add stickers from one
+  sheet, draw, crop, resize to a story and adjust in a tap. Drag anything to the bin to remove
+  it. **All tools** opens the full editor, and the editor remembers which one you like.
+
 ## [0.8.0] - 2026-12-23
 
 - **New app icon**: a moonlit landscape stepping out of its picture, on every platform. It has a
