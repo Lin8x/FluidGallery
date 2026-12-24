@@ -40,7 +40,15 @@
   ];
   const FRAMES = [['none', 'None'], ['round', 'Rounded'], ['circle', 'Circle'], ['polaroid', 'Polaroid'], ['border', 'Border']];
 
-  let tool = $state('adjust');
+  // Simple (story) mode first: a big photo, a few buttons, type right on the photo. All tools are one tap away.
+  let mode = $state(localStorage.getItem('fg-editor-mode') === 'full' ? 'full' : 'story');
+  const story = $derived(mode === 'story');
+  let tool = $state(localStorage.getItem('fg-editor-mode') === 'full' ? 'adjust' : 'story');
+  let sheet = $state(null); // story mode's bottom sheets: 'stickers', 'adjust', 'sticker'
+  let editing = $state(-1); // the text layer being typed on the photo
+  let storyBox = $state();
+  let flashText = $state(''); // the filter's name, shown big for a moment after a swipe
+  let trash = $state(null); // {near} while something is dragged: drop it on the bin to delete it
   let recipe = $state(R.blankRecipe());
   let hist = $state([]);
   let fut = $state([]);
@@ -194,6 +202,105 @@
     commit();
     setTool(prevTool && prevTool !== 'crop' ? prevTool : 'adjust');
   }
+  function setMode(m) {
+    mode = m;
+    try { localStorage.setItem('fg-editor-mode', m); } catch { /* private mode */ }
+    sheet = null;
+    editing = -1;
+    sel = -1;
+    selPhoto = false;
+    tool = m === 'story' ? 'story' : 'adjust';
+  }
+  /** Story mode's buttons: open a tool, or close it when it's already open. */
+  function storyTool(k) {
+    sheet = null;
+    if (tool === k) return storyDone();
+    setTool(k);
+  }
+  function storyDone() {
+    commit();
+    sheet = null;
+    setTool('story');
+  }
+  function openSheet(k) {
+    if (tool !== 'story') setTool('story');
+    sheet = sheet === k ? null : k;
+  }
+  let flashTimer = 0;
+  function flash(t) {
+    flashText = t;
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => (flashText = ''), 900);
+  }
+  /** Next or previous filter, like swiping a story. */
+  function stepFilter(d) {
+    const i = R.FILTERS.findIndex((x) => x[0] === recipe.filter);
+    const n = R.FILTERS[(i + d + R.FILTERS.length) % R.FILTERS.length];
+    recipe.filter = n[0];
+    recipe.strength = 100;
+    commit();
+    flash(n[1]);
+  }
+  function autoToggle() {
+    const on = recipe.adj.exposure || recipe.adj.contrast || recipe.adj.vibrance;
+    if (on) {
+      for (const k of ['exposure', 'contrast', 'shadows', 'highlights', 'vibrance', 'clarity']) recipe.adj[k] = 0;
+      commit();
+      flash('Original');
+    } else {
+      auto();
+      flash('Enhanced');
+    }
+  }
+  // Text typed right on the photo.
+  async function typeOn(i) {
+    editing = i;
+    sel = i;
+    await tick();
+    storyBox?.focus();
+    const n = storyBox?.value.length || 0;
+    storyBox?.setSelectionRange(n, n);
+  }
+  function finishText() {
+    const l = recipe.layers[editing];
+    if (l && !String(l.text).trim()) {
+      recipe.layers.splice(editing, 1);
+      sel = -1;
+    }
+    editing = -1;
+    commit();
+  }
+  const light = (c) => {
+    const m = /^#([0-9a-f]{6})$/i.exec(c || '');
+    if (!m) return false;
+    const v = parseInt(m[1], 16);
+    return 0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255) > 160;
+  };
+  /** Story text background: none, then the color behind the text, then a see-through dark box. */
+  function cycleTextBg(l) {
+    const m = ((l.bgMode || 0) + 1) % 3;
+    l.bgMode = m;
+    l.bgLines = true;
+    if (m === 1) {
+      const c = l.color || '#ffffff';
+      l.bg = c;
+      l.color = light(c) ? '#111111' : '#ffffff';
+      l.shadow = false;
+    } else if (m === 2) {
+      l.color = l.bg && l.bg.startsWith('#') ? l.bg : l.color;
+      l.bg = 'rgba(0,0,0,.55)';
+    } else {
+      l.bg = '';
+      l.shadow = true;
+    }
+  }
+  function setTextColor(l, c) {
+    if ((l.bgMode || 0) === 1) {
+      l.bg = c;
+      l.color = light(c) ? '#111111' : '#ffffff';
+    } else l.color = c;
+  }
+  const NEEDS_FIELDS = new Set(['location', 'mention', 'hashtag', 'link', 'music', 'poll', 'countdown', 'quote', 'weather']);
 
   // ---------- preview ----------
   let oriented = null, orientKey = '';
@@ -271,7 +378,8 @@
     view.height = base.height;
     const x = view.getContext('2d');
     x.drawImage(base, 0, 0);
-    boxes = !comparing && !cropping ? R.drawLayers(view, recipe.layers, assets, subjectView()) : [];
+    const layers = editing >= 0 ? recipe.layers.map((l, i) => (i === editing ? { ...l, hidden: true } : l)) : recipe.layers;
+    boxes = !comparing && !cropping ? R.drawLayers(view, layers, assets, subjectView()) : [];
     photoB = cv ? F.photoBox(photoDims[0], photoDims[1], base.width, base.height, cv) : null;
     if (selection && tool === 'select' && !comparing) outline(x, selection);
     if (!cropping) {
@@ -286,7 +394,7 @@
   $effect(() => {
     // Track everything that changes the picture.
     void JSON.stringify(recipe);
-    void stageSize.w, stageSize.h, tool, comparing, src, mask, assets, JSON.stringify(selection), cropGeom?.k;
+    void stageSize.w, stageSize.h, tool, comparing, src, mask, assets, JSON.stringify(selection), cropGeom?.k, editing;
     schedule();
   });
   // Load what the layers need: photos added as layers, backgrounds, covers and saved selection masks.
@@ -357,7 +465,7 @@
   // Little previews of each filter on this photo.
   let thumbKey = '';
   $effect(() => {
-    if (tool !== 'filters' || !src) return;
+    if ((tool !== 'filters' && tool !== 'story') || !src) return;
     const k = JSON.stringify([recipe.rotate, recipe.flipH, recipe.flipV, recipe.crop, recipe.adj, recipe.tone]);
     if (k === thumbKey) return;
     thumbKey = k;
@@ -588,11 +696,19 @@
     commit();
   }
   function addText(style = {}) {
+    if (story) {
+      sheet = null;
+      if (tool !== 'story') setTool('story');
+      addLayer(O.newText({ text: '', ...style }));
+      typeOn(sel);
+      return;
+    }
     addLayer(O.newText(style));
     setTool('text');
     editText();
   }
   async function editText() {
+    if (story) return typeOn(sel);
     if (tool !== 'text') tool = 'text';
     await tick();
     textBox?.focus();
@@ -600,12 +716,14 @@
   }
   function addSticker(kind, extra) {
     addLayer(O.newSticker(kind, it, extra));
+    if (story) sheet = NEEDS_FIELDS.has(kind) ? 'sticker' : null;
   }
   async function addPhotoLayer(device) {
     const p = await pickPicture(device);
     if (!p) return;
     addLayer({ t: 'image', ...(p.id ? { id: p.id } : { src: p.src }), x: 0.5, y: 0.5, w: 0.4, rot: 0, o: 1, frame: 'none' });
-    setTool('elements');
+    if (story) sheet = null;
+    else setTool('elements');
   }
   async function pickCover() {
     const p = await pickPicture(false);
@@ -672,7 +790,7 @@
 
   // The selected thing's box on screen: an object, or the photo itself on its canvas.
   const obox = $derived.by(() => {
-    if (comparing || tool === 'crop') return null;
+    if (comparing || tool === 'crop' || editing >= 0) return null;
     if (selPhoto && photoB) return { ...photoB, photo: true };
     if (sel < 0 || !selObj) return null;
     return boxes.find((b) => b.i === sel) || null;
@@ -767,7 +885,8 @@
       sel = hitB.i;
       selPhoto = false;
       target = recipe.layers[hitB.i];
-      if (target.t === 'text' && tool !== 'text' && tool !== 'layers') setTool('text');
+      if (story) sheet = null;
+      else if (target.t === 'text' && tool !== 'text' && tool !== 'layers') setTool('text');
       else if (target.t !== 'text' && tool !== 'elements' && tool !== 'layers') setTool('elements');
       sel = hitB.i;
     } else if (tool === 'format' && photoB && O.hit(photoB, px, py)) {
@@ -778,11 +897,15 @@
     } else {
       sel = -1;
       selPhoto = false;
+      if (story && tool === 'story') swipe(e);
       return;
     }
     e.preventDefault();
     view.setPointerCapture(e.pointerId);
     const o = [target.x ?? 0.5, target.y ?? 0.5];
+    const isLayer = !!hitB;
+    const idx = hitB?.i;
+    const sr = stage.getBoundingClientRect();
     const g0 = gestures;
     let moved = false;
     const mv = (ev) => {
@@ -797,14 +920,19 @@
       guides = { v: snapX, h: snapY };
       target.x = Math.max(-0.2, Math.min(1.2, nx));
       target.y = Math.max(-0.2, Math.min(1.2, ny));
+      if (isLayer) trash = { near: Math.hypot(ev.clientX - (sr.left + sr.width / 2), ev.clientY - (sr.bottom - 48)) < 52 };
     };
     const up = () => {
       view.removeEventListener('pointermove', mv);
       view.removeEventListener('pointerup', up);
       view.removeEventListener('pointercancel', up);
       guides = { v: false, h: false };
+      const drop = trash?.near;
+      trash = null;
+      if (moved && drop) return delLayer(idx);
       if (moved || gestures !== g0) return commit();
       // A tap on what's already selected: the next look for a sticker, typing for text.
+      if (wasSel && story && target.t === 'sticker' && (O.STYLES[target.kind] || 1) <= 1) return;
       if (wasSel && target.t === 'sticker' && (O.STYLES[target.kind] || 1) > 1) nextStyle(target);
       else if (wasSel && target.t === 'text') editText();
     };
@@ -814,6 +942,19 @@
   }
   function canvasDbl() {
     if (selText) editText();
+    else if (story && selObj?.t === 'sticker' && NEEDS_FIELDS.has(selObj.kind)) sheet = 'sticker';
+  }
+  /** Story mode: a sideways swipe on the photo changes the filter. */
+  function swipe(e) {
+    const sx = e.clientX, sy = e.clientY, g0 = gestures;
+    const up = (ev) => {
+      removeEventListener('pointerup', up);
+      if (gestures !== g0) return;
+      const dx = ev.clientX - sx, dy = ev.clientY - sy;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) stepFilter(dx < 0 ? 1 : -1);
+      else if (Math.abs(dx) < 6 && Math.abs(dy) < 6 && sheet) sheet = null;
+    };
+    addEventListener('pointerup', up);
   }
 
   /** The thing the handles change: the selected object, or the photo's place on its canvas. */
@@ -1095,8 +1236,17 @@
       e.preventDefault();
       redo();
     } else if (e.target.closest('input,textarea,select')) {
-      if (e.key === 'Escape') e.target.blur();
+      if (e.key === 'Escape') {
+        if (editing >= 0) finishText();
+        e.target.blur();
+      }
       return;
+    } else if (story && sheet && e.key === 'Escape') {
+      e.preventDefault();
+      sheet = null;
+    } else if (story && tool === 'story' && sel < 0 && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      stepFilter(e.key === 'ArrowRight' ? 1 : -1);
     } else if (mod && k === 'd' && selObj) {
       e.preventDefault();
       duplicate();
@@ -1124,6 +1274,7 @@
       e.preventDefault();
       if (tool === 'crop') cropCancel();
       else if (sel >= 0 || selPhoto) { sel = -1; selPhoto = false; }
+      else if (story && tool !== 'story') storyDone();
       else cancel();
     }
   }
@@ -1145,6 +1296,51 @@
     {#each COLORS as c}<button class="swatch" class:on={value === c} style="background:{c}" aria-label="{label} {c}" onclick={() => set(c)}></button>{/each}
     <input type="color" value={value && value.startsWith('#') ? value : '#ffffff'} aria-label="Any {label.toLowerCase()}" oninput={(e) => set(e.target.value, true)} onchange={commit} />
   </div>
+{/snippet}
+
+{#snippet stickerFields(l)}
+    {#if ['location', 'mention', 'hashtag', 'link'].includes(l.kind)}
+      <label class="fld">{{ location: 'Place', mention: 'Who', hashtag: 'Hashtag', link: 'Link' }[l.kind]}<input class="inp" value={l.text} oninput={(e) => (l.text = e.target.value)} onchange={commit} /></label>
+      {#if l.kind === 'location' && it.lat != null}<p class="hint">Taken at {it.lat.toFixed(4)}, {it.lon.toFixed(4)}.</p>{/if}
+    {:else if l.kind === 'music'}
+      <label class="fld">Song<input class="inp" value={l.title} oninput={(e) => (l.title = e.target.value)} onchange={commit} /></label>
+      <label class="fld">Artist<input class="inp" value={l.artist} oninput={(e) => (l.artist = e.target.value)} onchange={commit} /></label>
+      <div class="brow"><button class="btn sm" onclick={pickCover}>Choose a cover</button>{#if l.cover}<button class="btn sm ghost" onclick={() => { l.cover = null; commit(); }}>No cover</button>{/if}</div>
+    {:else if l.kind === 'weather'}
+      <div class="two">
+        <label class="fld">Temperature<input class="inp" type="number" value={l.temp} oninput={(e) => (l.temp = +e.target.value)} onchange={commit} /></label>
+        <div class="fld">Unit<div class="brow tseg"><button class="btn sm" class:on={l.unit !== 'F'} onclick={() => { if (l.unit === 'F') l.temp = Math.round(((l.temp - 32) * 5) / 9); l.unit = 'C'; commit(); }}>°C</button><button class="btn sm" class:on={l.unit === 'F'} onclick={() => { if (l.unit !== 'F') l.temp = Math.round((l.temp * 9) / 5 + 32); l.unit = 'F'; commit(); }}>°F</button></div></div>
+      </div>
+      <div class="emo sm">
+        {#each O.WEATHER as [k, e, l]}<button class:on={l.icon === k} title={l} onclick={() => { l.icon = k; commit(); }}>{e}</button>{/each}
+      </div>
+      <label class="fld">Place (shown on the card look)<input class="inp" value={l.place} oninput={(e) => (l.place = e.target.value)} onchange={commit} /></label>
+    {:else if l.kind === 'time'}
+      <div class="two">
+        <label class="fld">Time<input class="inp" value={l.text} oninput={(e) => (l.text = e.target.value)} onchange={commit} /></label>
+        <label class="fld">AM / PM<input class="inp" value={l.ampm} oninput={(e) => (l.ampm = e.target.value)} onchange={commit} /></label>
+      </div>
+      <p class="hint">Starts at the time the photo was taken.</p>
+    {:else if l.kind === 'date'}
+      <label class="fld">Date<input class="inp" type="date" value={dateValue(l.ts)} onchange={(e) => { const [y, m, d] = e.target.value.split('-').map(Number); if (y) { l.ts = Math.floor(new Date(y, m - 1, d, 12).getTime() / 1000); commit(); } }} /></label>
+      <p class="hint">Starts at the day the photo was taken.</p>
+    {:else if l.kind === 'poll'}
+      <label class="fld">Question<input class="inp" value={l.q} oninput={(e) => (l.q = e.target.value)} onchange={commit} /></label>
+      <div class="two">
+        <label class="fld">Answer 1<input class="inp" value={l.a} oninput={(e) => (l.a = e.target.value)} onchange={commit} /></label>
+        <label class="fld">Answer 2<input class="inp" value={l.b} oninput={(e) => (l.b = e.target.value)} onchange={commit} /></label>
+      </div>
+    {:else if l.kind === 'countdown'}
+      <label class="fld">Title<input class="inp" value={l.title} oninput={(e) => (l.title = e.target.value)} onchange={commit} /></label>
+      <label class="fld">When<input class="inp" placeholder="Fri 8 PM" value={l.when} oninput={(e) => (l.when = e.target.value)} onchange={commit} /></label>
+    {:else if l.kind === 'quote'}
+      <label class="fld">Quote<textarea class="inp" rows="2" value={l.text} oninput={(e) => (l.text = e.target.value)} onchange={commit}></textarea></label>
+      <label class="fld">By<input class="inp" value={l.by} oninput={(e) => (l.by = e.target.value)} onchange={commit} /></label>
+    {:else if l.kind === 'emoji'}
+      <div class="emo">
+        {#each O.EMOJI as e}<button class:on={l.ch === e} onclick={() => { l.ch = e; commit(); }}>{e}</button>{/each}
+      </div>
+    {/if}
 {/snippet}
 
 {#snippet arrangeBlock()}
@@ -1174,7 +1370,18 @@
   </div>
 {/snippet}
 
-<div class="editor" role="dialog" aria-modal="true" aria-label="Edit {it.name}">
+<div class="editor" class:story role="dialog" aria-modal="true" aria-label="Edit {it.name}">
+  {#if story}
+  <div class="vbar sbar">
+    <button class="ib" onclick={cancel} aria-label="Close without saving"><Icon name="x" /></button>
+    <button class="ib" onclick={undo} disabled={!hist.length} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
+    <button class="ib" onclick={redo} disabled={!fut.length} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon name="redo" /></button>
+    <button class="ib" onpointerdown={() => (comparing = true)} onpointerup={() => (comparing = false)} onpointerleave={() => (comparing = false)} title="Hold to see the original (\ key)" aria-label="Hold to see the original"><Icon name="eye" /></button>
+    <span class="grow"></span>
+    <button class="btn sm ghost" onclick={() => setMode('full')} title="Every tool: adjust, layers, select, effects and more"><Icon name="sliders" size={16} />All tools</button>
+    <button class="btn sm pri" onclick={() => save(false)} disabled={busy || !src}>{busy ? 'Saving…' : 'Save'}</button>
+  </div>
+  {:else}
   <div class="vbar">
     <button class="ib" onclick={cancel} aria-label="Close without saving"><Icon name="x" /></button>
     <div class="vt"><b>Edit</b><small>The original is always kept</small></div>
@@ -1184,15 +1391,19 @@
     <button class="btn sm hide-sm" onpointerdown={() => (comparing = true)} onpointerup={() => (comparing = false)} onpointerleave={() => (comparing = false)} title="Hold to see the original (\)">Compare</button>
     <button class="btn sm hide-sm" onclick={revertAll} disabled={busy || (!edited && R.isBlank(recipe))}>Revert</button>
     <button class="btn sm" onclick={() => save(true)} disabled={busy || !src}>Save as copy</button>
+    <button class="btn sm" onclick={() => setMode('story')} title="Back to the simple editor">Simple</button>
     <button class="btn sm pri" onclick={() => save(false)} disabled={busy || !src || (!dirty && !edited) || app.status?.readOnly}>{busy ? 'Saving…' : 'Save'}</button>
   </div>
+  {/if}
 
   <div class="ewrap">
+    {#if !story}
     <nav class="etools" aria-label="Tools">
       {#each TOOLS as [k, l, i]}
         <button class:on={tool === k} onclick={() => setTool(k)} aria-pressed={tool === k}><Icon name={i} /><span>{l}</span></button>
       {/each}
     </nav>
+    {/if}
 
     <div class="ecanvas" bind:this={stage} class:drawing={tool === 'draw' || tool === 'redact' || tool === 'select'} class:cropping={tool === 'crop'}
       onpointerdowncapture={gDown} onpointermovecapture={gMove} onpointerupcapture={gUp} onpointercancelcapture={gUp} onwheel={wheel}>
@@ -1238,12 +1449,15 @@
             {#if otools}
               <div class="otools" style="left:{otools.left}px;top:{otools.top}px">
                 {#if selText}<button onclick={editText} title="Edit text"><Icon name="edit" size={16} /></button>{/if}
+                {#if story && selObj?.t === 'sticker' && NEEDS_FIELDS.has(selObj.kind)}<button onclick={() => (sheet = 'sticker')} title="Change what it says"><Icon name="edit" size={16} /></button>{/if}
                 {#if selObj?.t === 'sticker' && (O.STYLES[selObj.kind] || 1) > 1}<button onclick={() => nextStyle(selObj)} title="Next look"><Icon name="palette" size={16} /></button>{/if}
                 {#if selObj}
                   <button onclick={duplicate} title="Duplicate (Ctrl+D)"><Icon name="copy" size={16} /></button>
+                  {#if !story}
                   <button onclick={() => arrange(1)} title="Forward (Ctrl+])" disabled={sel === recipe.layers.length - 1}><Icon name="front" size={16} /></button>
                   <button onclick={() => arrange(-1)} title="Backward (Ctrl+[)" disabled={sel === 0}><Icon name="back" size={16} /></button>
                   <button onclick={() => { selObj.lock = !selObj.lock; commit(); }} title={selObj.lock ? 'Unlock' : 'Lock'}><Icon name={selObj.lock ? 'unlock' : 'lock'} size={16} /></button>
+                  {/if}
                   <button onclick={() => delLayer(sel)} title="Delete"><Icon name="trash" size={16} /></button>
                 {:else}
                   <button onclick={() => fitPhoto('fit')} title="Fit inside">Fit</button>
@@ -1253,10 +1467,82 @@
             {/if}
           {/if}
         </div>
-        <button class="cmpfab show-sm" onpointerdown={() => (comparing = true)} onpointerup={() => (comparing = false)} onpointerleave={() => (comparing = false)}>Hold to compare</button>
+        {#if !story}<button class="cmpfab show-sm" onpointerdown={() => (comparing = true)} onpointerup={() => (comparing = false)} onpointerleave={() => (comparing = false)}>Hold to compare</button>{/if}
       {/if}
+      {#if story && src && editing < 0}
+        {#if tool === 'story'}
+          <div class="srail" aria-label="Add to the photo">
+            <button onclick={() => addText()} title="Text"><i class="ri"><b class="aa">Aa</b></i><span>Text</span></button>
+            <button class:on={sheet === 'stickers'} onclick={() => openSheet('stickers')} title="Stickers"><i class="ri"><Icon name="smile" /></i><span>Stickers</span></button>
+            <button onclick={() => storyTool('draw')} title="Draw"><i class="ri"><Icon name="brush" /></i><span>Draw</span></button>
+            <button onclick={() => storyTool('crop')} title="Crop and rotate"><i class="ri"><Icon name="crop" /></i><span>Crop</span></button>
+            <button onclick={() => storyTool('format')} title="Change the shape, like a story"><i class="ri"><Icon name="aspect" /></i><span>Resize</span></button>
+            <button class:on={sheet === 'adjust'} onclick={() => openSheet('adjust')} title="Brightness, contrast and color"><i class="ri"><Icon name="sliders" /></i><span>Adjust</span></button>
+            <button class:on={!!(recipe.adj.exposure || recipe.adj.contrast || recipe.adj.vibrance)} onclick={autoToggle} title="Auto enhance"><i class="ri"><Icon name="wand" /></i><span>Auto</span></button>
+            <button class:on={sheet === 'more'} onclick={() => openSheet('more')} title="Every other tool"><i class="ri"><Icon name="menu" /></i><span>More</span></button>
+          </div>
+        {:else if tool === 'draw'}
+          <div class="sdraw">
+            <div class="srow">
+              {#each [['pen', 'Pen'], ['marker', 'Marker'], ['neon', 'Neon'], ['highlighter', 'Highlight'], ['eraser', 'Eraser']] as [k, l]}<button class="spill" class:on={pen.tool === k} onclick={() => (pen.tool = k)}>{l}</button>{/each}
+              <span class="grow"></span>
+              <button class="spill done" onclick={storyDone}>Done</button>
+            </div>
+            <input class="vsize" type="range" min="2" max="60" bind:value={pen.size} aria-label="Brush size" />
+          </div>
+        {/if}
+        {#if trash}<div class="strash" class:near={trash.near} aria-hidden="true"><Icon name="trash" /></div>{/if}
+      {/if}
+      {#if flashText}<div class="sflash">{flashText}</div>{/if}
     </div>
+    {#if story}
+      <div class="sbottom">
+        {#if tool === 'story'}
+          <div class="sfilters" role="group" aria-label="Filters">
+            {#each R.FILTERS as [k, l]}
+              <button class:on={recipe.filter === k} onclick={() => { recipe.filter = k; recipe.strength = 100; commit(); }}>
+                {#if filterThumbs[k]}<img src={filterThumbs[k]} alt="" />{:else}<i></i>{/if}<span>{l}</span>
+              </button>
+            {/each}
+          </div>
+          <p class="shint">Swipe the photo for filters · tap anything you add to move it · drag it to the bin to remove it</p>
+        {:else if tool === 'draw'}
+          <div class="scolors">
+            {#each COLORS as c}<button class="swatch" class:on={pen.color === c} style="background:{c}" aria-label="Color {c}" onclick={() => (pen.color = c)}></button>{/each}
+            <input type="color" bind:value={pen.color} aria-label="Any color" />
+          </div>
+        {:else if tool === 'crop'}
+          <div class="schips">
+            {#each ASPECTS.slice(0, 7) as [l, a]}<button class:on={aspect === a} onclick={() => setAspect(a)}>{l}</button>{/each}
+            <button onclick={() => turn(1)} title="Rotate"><Icon name="rotate" size={16} /></button>
+            <button onclick={() => flip('flipH')} title="Flip">⇋</button>
+          </div>
+        {:else if tool === 'format'}
+          <div class="schips">
+            <button class:on={!recipe.canvas} onclick={() => setRatio(0)}>Original</button>
+            {#each F.RATIOS.slice(0, 5) as [l, r]}<button class:on={recipe.canvas && Math.abs(recipe.canvas.ratio - r) < 0.001} onclick={() => setRatio(r)}>{l}</button>{/each}
+          </div>
+          {#if recipe.canvas}
+            <div class="schips">
+              {#each [['blur', 'Blur'], ['color', 'Color'], ['gradient', 'Gradient'], ['photo', 'Photo']] as [k, l]}
+                <button class:on={recipe.canvas.bg.mode === k} onclick={() => { if (k === 'photo') pickBgPhoto(false); else { setCanvasBg({ mode: k }); commit(); } }}>{l}</button>
+              {/each}
+              <span class="sep"></span>
+              <button onclick={() => fitPhoto('fit')}>Fit</button>
+              <button onclick={() => fitPhoto('fill')}>Fill</button>
+            </div>
+            {#if recipe.canvas.bg.mode === 'color'}
+              <div class="scolors">{#each COLORS as c}<button class="swatch" class:on={recipe.canvas.bg.color === c} style="background:{c}" aria-label="Color {c}" onclick={() => { setCanvasBg({ color: c }); commit(); }}></button>{/each}</div>
+            {:else if recipe.canvas.bg.mode === 'gradient'}
+              <div class="scolors">{#each F.GRADIENTS as [a, b]}<button class="swatch" class:on={recipe.canvas.bg.color === a && recipe.canvas.bg.c2 === b} style="background:linear-gradient(160deg,{a},{b})" aria-label="Gradient" onclick={() => { setCanvasBg({ color: a, c2: b }); commit(); }}></button>{/each}</div>
+            {/if}
+          {/if}
+          <div class="srow end"><span class="shint">{recipe.canvas ? 'Drag or pinch the photo to place it.' : 'Pick a shape. The space around the photo fills in by itself.'}</span><button class="spill done" onclick={storyDone}>Done</button></div>
+        {/if}
+      </div>
+    {/if}
 
+    {#if !story}
     <aside class="eside" aria-label="Tool settings">
       {#if tool === 'adjust'}
         <div class="ehead"><h4>Adjust</h4><button class="btn sm" onclick={auto} disabled={!src}><Icon name="wand" size={16} />Auto</button></div>
@@ -1435,48 +1721,7 @@
             {#if (O.STYLES[selObj.kind] || 1) > 1}
               <button class="btn sm" onclick={() => nextStyle(selObj)}><Icon name="palette" size={16} />Next look ({(selObj.style || 0) + 1} of {O.STYLES[selObj.kind]})</button>
             {/if}
-            {#if ['location', 'mention', 'hashtag', 'link'].includes(selObj.kind)}
-              <label class="fld">{{ location: 'Place', mention: 'Who', hashtag: 'Hashtag', link: 'Link' }[selObj.kind]}<input class="inp" value={selObj.text} oninput={(e) => (selObj.text = e.target.value)} onchange={commit} /></label>
-              {#if selObj.kind === 'location' && it.lat != null}<p class="hint">Taken at {it.lat.toFixed(4)}, {it.lon.toFixed(4)}.</p>{/if}
-            {:else if selObj.kind === 'music'}
-              <label class="fld">Song<input class="inp" value={selObj.title} oninput={(e) => (selObj.title = e.target.value)} onchange={commit} /></label>
-              <label class="fld">Artist<input class="inp" value={selObj.artist} oninput={(e) => (selObj.artist = e.target.value)} onchange={commit} /></label>
-              <div class="brow"><button class="btn sm" onclick={pickCover}>Choose a cover</button>{#if selObj.cover}<button class="btn sm ghost" onclick={() => { selObj.cover = null; commit(); }}>No cover</button>{/if}</div>
-            {:else if selObj.kind === 'weather'}
-              <div class="two">
-                <label class="fld">Temperature<input class="inp" type="number" value={selObj.temp} oninput={(e) => (selObj.temp = +e.target.value)} onchange={commit} /></label>
-                <div class="fld">Unit<div class="brow tseg"><button class="btn sm" class:on={selObj.unit !== 'F'} onclick={() => { if (selObj.unit === 'F') selObj.temp = Math.round(((selObj.temp - 32) * 5) / 9); selObj.unit = 'C'; commit(); }}>°C</button><button class="btn sm" class:on={selObj.unit === 'F'} onclick={() => { if (selObj.unit !== 'F') selObj.temp = Math.round((selObj.temp * 9) / 5 + 32); selObj.unit = 'F'; commit(); }}>°F</button></div></div>
-              </div>
-              <div class="emo sm">
-                {#each O.WEATHER as [k, e, l]}<button class:on={selObj.icon === k} title={l} onclick={() => { selObj.icon = k; commit(); }}>{e}</button>{/each}
-              </div>
-              <label class="fld">Place (shown on the card look)<input class="inp" value={selObj.place} oninput={(e) => (selObj.place = e.target.value)} onchange={commit} /></label>
-            {:else if selObj.kind === 'time'}
-              <div class="two">
-                <label class="fld">Time<input class="inp" value={selObj.text} oninput={(e) => (selObj.text = e.target.value)} onchange={commit} /></label>
-                <label class="fld">AM / PM<input class="inp" value={selObj.ampm} oninput={(e) => (selObj.ampm = e.target.value)} onchange={commit} /></label>
-              </div>
-              <p class="hint">Starts at the time the photo was taken.</p>
-            {:else if selObj.kind === 'date'}
-              <label class="fld">Date<input class="inp" type="date" value={dateValue(selObj.ts)} onchange={(e) => { const [y, m, d] = e.target.value.split('-').map(Number); if (y) { selObj.ts = Math.floor(new Date(y, m - 1, d, 12).getTime() / 1000); commit(); } }} /></label>
-              <p class="hint">Starts at the day the photo was taken.</p>
-            {:else if selObj.kind === 'poll'}
-              <label class="fld">Question<input class="inp" value={selObj.q} oninput={(e) => (selObj.q = e.target.value)} onchange={commit} /></label>
-              <div class="two">
-                <label class="fld">Answer 1<input class="inp" value={selObj.a} oninput={(e) => (selObj.a = e.target.value)} onchange={commit} /></label>
-                <label class="fld">Answer 2<input class="inp" value={selObj.b} oninput={(e) => (selObj.b = e.target.value)} onchange={commit} /></label>
-              </div>
-            {:else if selObj.kind === 'countdown'}
-              <label class="fld">Title<input class="inp" value={selObj.title} oninput={(e) => (selObj.title = e.target.value)} onchange={commit} /></label>
-              <label class="fld">When<input class="inp" placeholder="Fri 8 PM" value={selObj.when} oninput={(e) => (selObj.when = e.target.value)} onchange={commit} /></label>
-            {:else if selObj.kind === 'quote'}
-              <label class="fld">Quote<textarea class="inp" rows="2" value={selObj.text} oninput={(e) => (selObj.text = e.target.value)} onchange={commit}></textarea></label>
-              <label class="fld">By<input class="inp" value={selObj.by} oninput={(e) => (selObj.by = e.target.value)} onchange={commit} /></label>
-            {:else if selObj.kind === 'emoji'}
-              <div class="emo">
-                {#each O.EMOJI as e}<button class:on={selObj.ch === e} onclick={() => { selObj.ch = e; commit(); }}>{e}</button>{/each}
-              </div>
-            {/if}
+            {@render stickerFields(selObj)}
             <label class="sl"><span>Size</span><output>{Math.round((selObj.s || 1) * 100)}%</output>
               <input type="range" min="15" max="600" value={Math.round((selObj.s || 1) * 100)} oninput={(e) => (selObj.s = +e.target.value / 100)} onchange={commit} /></label>
           {:else if selObj.t === 'shape'}
@@ -1655,7 +1900,71 @@
         <p class="hint">The subject is found on this device. Works best on one clear subject, like a person, pet or product.</p>
       {/if}
     </aside>
+    {/if}
   </div>
+
+  {#if story && editing >= 0 && recipe.layers[editing]}
+    {@const L = recipe.layers[editing]}
+    <div class="stext" role="presentation" onpointerdown={(e) => { if (e.target === e.currentTarget) finishText(); }}>
+      <div class="srow">
+        <button class="sbtn" onclick={() => { L.align = { center: 'left', left: 'right', right: 'center' }[L.align || 'center']; }} title="Alignment" aria-label="Alignment">{({ left: '⫷', center: '☰', right: '⫸' })[L.align || 'center']}</button>
+        <button class="sbtn" class:on={(L.bgMode || 0) > 0} onclick={() => cycleTextBg(L)} title="Background" aria-label="Background"><b class="abox" class:solid={L.bgMode === 1}>A</b></button>
+        <button class="sbtn" onclick={() => { L.fx = { none: 'neon', neon: 'outline', outline: 'none' }[L.fx || 'none'] || 'none'; if (L.fx === 'outline') L.fxColor = '#111111'; }} title="Effect" aria-label="Effect">✦</button>
+        <span class="grow"></span>
+        <button class="spill done" onclick={finishText}>Done</button>
+      </div>
+      <textarea bind:this={storyBox} class="sinput" rows="2" placeholder="Type something" value={L.text} oninput={(e) => (L.text = e.target.value)}
+        style="font-family:{O.FONTS[L.font] || O.FONTS.sans};font-weight:{L.bold ? 700 : 500};font-style:{L.italic ? 'italic' : 'normal'};text-transform:{L.upper ? 'uppercase' : 'none'};text-align:{L.align || 'center'};color:{L.color};background:{L.bg || 'transparent'};{L.fx === 'neon' ? `text-shadow:0 0 10px ${L.color},0 0 22px ${L.color}` : L.fx === 'outline' ? '-webkit-text-stroke:1.5px #111' : L.shadow ? 'text-shadow:0 2px 8px rgba(0,0,0,.6)' : ''}"></textarea>
+      <input class="vsize" type="range" min="24" max="260" value={L.size} oninput={(e) => (L.size = +e.target.value)} aria-label="Text size" />
+      <div class="sbot">
+        <div class="sfonts">
+          {#each [['sans', 'Modern'], ['serif', 'Classic'], ['display', 'Strong'], ['typewriter', 'Typewriter'], ['script', 'Script'], ['rounded', 'Rounded'], ['elegant', 'Elegant'], ['hand', 'Hand']] as [k, l]}
+            <button class:on={L.font === k} style="font-family:{O.FONTS[k]}" onclick={() => { L.font = k; if (k === 'display') L.upper = true; else L.upper = false; storyBox?.focus(); }}>{l}</button>
+          {/each}
+        </div>
+        <div class="scolors">
+          {#each COLORS as c}<button class="swatch" class:on={((L.bgMode || 0) === 1 ? L.bg : L.color) === c} style="background:{c}" aria-label="Color {c}" onclick={() => { setTextColor(L, c); storyBox?.focus(); }}></button>{/each}
+        </div>
+      </div>
+    </div>
+  {/if}
+
+  {#if story && sheet}
+    <div class="ssheet" role="dialog" aria-label={{ adjust: 'Adjust', more: 'Every tool' }[sheet] || 'Stickers'}>
+      <div class="sgrab"><span></span></div>
+      {#if sheet === 'stickers'}
+        <div class="stk">
+          {#each O.STICKERS as [k, l, e]}<button onclick={() => addSticker(k)}><span>{e}</span>{l}</button>{/each}
+          <button onclick={() => addPhotoLayer(false)}><span>🖼️</span>Photo</button>
+          <button onclick={() => { sheet = null; setMode('full'); setTool('elements'); elTab = 'shapes'; }}><span>⬟</span>Shapes</button>
+        </div>
+        <div class="emo">
+          {#each O.EMOJI as e}<button onclick={() => addSticker('emoji', { ch: e })}>{e}</button>{/each}
+        </div>
+      {:else if sheet === 'more'}
+        <div class="ehead"><h4>Every tool</h4><button class="spill done" onclick={() => (sheet = null)}>Close</button></div>
+        <div class="stk">
+          {#each TOOLS as [k, l, i]}<button onclick={() => { setMode('full'); setTool(k); }}><span><Icon name={i} /></span>{l}</button>{/each}
+          <button onclick={() => { setMode('full'); setTool('elements'); elTab = 'shapes'; }}><span><Icon name="shapes" /></span>Shapes</button>
+        </div>
+        <p class="hint">These open the full editor. Tap Simple at the top to come back.</p>
+      {:else if sheet === 'adjust'}
+        <div class="ehead"><button class="btn sm" onclick={autoToggle}><Icon name="wand" size={16} />Auto</button><button class="spill done" onclick={() => { commit(); sheet = null; }}>Done</button></div>
+        {#each [['exposure', 'Brightness', -100, 100], ['contrast', 'Contrast', -100, 100], ['saturation', 'Saturation', -100, 100], ['warmth', 'Warmth', -100, 100], ['clarity', 'Structure', -100, 100], ['vignette', 'Vignette', -100, 100]] as [k, l, mn, mx]}
+          <label class="sl"><span>{l}</span><output>{recipe.adj[k] || 0}</output>
+            <input type="range" min={mn} max={mx} value={recipe.adj[k] || 0} oninput={(e) => setAdj(k, e.target.value)} onchange={commit} ondblclick={() => { setAdj(k, 0); commit(); }} /></label>
+        {/each}
+        {#if recipe.filter !== 'none'}
+          <label class="sl"><span>Filter strength</span><output>{recipe.strength}</output>
+            <input type="range" min="0" max="100" value={recipe.strength} oninput={(e) => (recipe.strength = +e.target.value)} onchange={commit} /></label>
+        {/if}
+      {:else if sheet === 'sticker' && selObj?.t === 'sticker'}
+        <div class="ehead"><h4>{O.layerName(selObj)}</h4><button class="spill done" onclick={() => { commit(); sheet = null; }}>Done</button></div>
+        {@render stickerFields(selObj)}
+        {#if (O.STYLES[selObj.kind] || 1) > 1}<p class="hint">Tap the sticker on the photo to change its look.</p>{/if}
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <script module>

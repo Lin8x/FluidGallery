@@ -4,6 +4,12 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
 
 ## Unreleased
 
+- **Editing is as easy as a story**: the editor now opens in a simple mode with the photo
+  big, a few buttons on the side and filters along the bottom. Swipe the photo to change the
+  filter, type text right on the photo with fonts and colors under it, add stickers from one
+  sheet, draw, crop, resize to a story and adjust in a tap. Drag anything to the bin to remove
+  it. Nothing was taken away: **More** lists every tool and opens it, and **All tools**
+  opens the full editor. The editor remembers which one you like.
 - **Save what you see as a new photo.** Zoom in on a photo and tap **Save this view** (or press
   S): the part on screen becomes its own photo and the original stays as it was. It comes from
   the full-size original, not from the screen, and small areas are enlarged up to 4× and
