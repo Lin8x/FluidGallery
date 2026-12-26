@@ -6,6 +6,7 @@
   import Dialog from './lib/Dialog.svelte';
   import Toasts from './lib/Toasts.svelte';
   import Lock from './lib/Lock.svelte';
+  import HiddenVault from './lib/HiddenVault.svelte';
   import Albums from './views/Albums.svelte';
   import Folders from './views/Folders.svelte';
   import Places from './views/Places.svelte';
@@ -183,6 +184,7 @@
     await loadStatus();
   }
   let showLock = $state(false);
+  let hiddenPin = $state(''); // just typed, so setting up encryption doesn't ask again
   async function afterUnlock() {
     showLock = false;
     await loadStatus();
@@ -449,11 +451,11 @@
           <Gallery filter={{ view: 'trash' }} mode="trash" scales={false} empty="Nothing in Recently deleted" />
         {:else if r.name === 'hidden'}
           {#if app.status?.lockSet && !app.unlocked}
-            <Lock onDone={() => {}} />
+            <Lock onDone={(pin) => (hiddenPin = pin)} />
           {:else}
-            {#if !app.status?.lockSet}<p class="lead">Hidden items stay out of your library, albums and search. <a href="#/settings/privacy">Set a PIN</a> to lock them.</p>{/if}
+            <HiddenVault bind:pin={hiddenPin} />
             <Gallery filter={{ view: 'hidden' }} mode="hidden" scales={false} empty="Nothing hidden" emptyHint="Select photos and choose Hide to keep them out of the way.">
-              {#snippet locked()}<Lock onDone={() => {}} />{/snippet}
+              {#snippet locked()}<Lock onDone={(pin) => (hiddenPin = pin)} />{/snippet}
             </Gallery>
           {/if}
         {:else if r.name === 'devices'}

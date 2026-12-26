@@ -105,7 +105,7 @@ fn hiding_encrypts_and_showing_brings_back_the_same_file() {
     assert!(!path.exists());
     assert_eq!(
         l.take_written().unwrap(),
-        [it.path.clone()],
+        std::slice::from_ref(&it.path),
         "Android is told that the file is gone"
     );
     assert!(!l.shown_paths().unwrap().contains(&it.path));

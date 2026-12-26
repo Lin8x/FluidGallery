@@ -162,7 +162,7 @@ async fn hides_encrypts_and_comes_back() {
     let id = b.id("photos", "secret.png").await;
 
     // Hidden before there was a PIN: still a readable file, and the check says so.
-    let hide = json!({ "ids": [id], "patch": { "hidden": true } });
+    let hide = json!({ "ids": [id], "hidden": true });
     assert_eq!(b.send("PATCH", "/api/items", "", hide).await.code, 200);
     assert!(lib.join("secret.png").exists());
     let long = "90817263549081726354908172635490";
@@ -211,7 +211,7 @@ async fn hides_encrypts_and_comes_back() {
     assert_eq!(a.code, 200);
 
     // Locked: nothing, and the key is out of memory.
-    b.post("/api/lock", json!({})).await;
+    b.post("/api/lock/lock", json!({})).await;
     assert!(!b.st.lib.vault_is_open());
     for p in ["file", "thumb"] {
         assert_eq!(b.get(&format!("/api/items/{id}/{p}")).await.code, 403);
@@ -221,7 +221,7 @@ async fn hides_encrypts_and_comes_back() {
     let new = json!({ "pin": "möwen über der düne", "kind": "password", "current": long });
     let a = b.put("/api/lock", new).await;
     assert_eq!(a.code, 200, "{}", a.json());
-    b.post("/api/lock", json!({})).await;
+    b.post("/api/lock/lock", json!({})).await;
     assert_eq!(b.get("/api/lock").await.json()["kind"], "password");
     let a = b.post("/api/lock/unlock", json!({ "pin": long })).await;
     assert_eq!(a.code, 401);
@@ -232,7 +232,7 @@ async fn hides_encrypts_and_comes_back() {
     assert_eq!(b.get(&format!("/api/items/{id}/file")).await.body, plain);
 
     // Forgotten: the recovery key sets a new one. A wrong key doesn't.
-    b.post("/api/lock", json!({})).await;
+    b.post("/api/lock/lock", json!({})).await;
     let wrong = json!({ "key": "0000-0000-0000-0000-0000-0000-0000-0000", "pin": "7391" });
     assert_eq!(b.post("/api/vault/recover", wrong).await.code, 401);
     let weak = json!({ "key": key, "pin": "1234" });
@@ -246,13 +246,13 @@ async fn hides_encrypts_and_comes_back() {
     assert_eq!(b.get(&format!("/api/items/{id}/file")).await.body, plain);
 
     // Shown again: the same file, back where it was.
-    let show = json!({ "ids": [id], "patch": { "hidden": false } });
+    let show = json!({ "ids": [id], "hidden": false });
     assert_eq!(b.send("PATCH", "/api/items", "", show).await.code, 200);
     assert_eq!(std::fs::read(lib.join("secret.png")).unwrap(), plain);
     b.id("photos", "secret.png").await;
 
     // Hiding with encryption on takes the file away by itself.
-    let hide = json!({ "ids": [id], "patch": { "hidden": true } });
+    let hide = json!({ "ids": [id], "hidden": true });
     let a = b.send("PATCH", "/api/items", "", hide).await;
     assert!(a.head.contains("clear-site-data: \"cache\""), "{}", a.head);
     b.encrypted(1).await;
@@ -268,7 +268,7 @@ async fn a_new_install_opens_the_files_with_the_recovery_key() {
     let id = b.id("photos", "secret.png").await;
     b.put("/api/lock", json!({ "pin": "2468" })).await;
     let key = b.turn_on("2468").await;
-    let hide = json!({ "ids": [id], "patch": { "hidden": true } });
+    let hide = json!({ "ids": [id], "hidden": true });
     b.send("PATCH", "/api/items", "", hide).await;
     b.encrypted(1).await;
 
@@ -298,7 +298,7 @@ async fn old_pins_keep_working_and_wrong_tries_survive_a_restart() {
     assert_eq!(a.code, 200);
     let now = b.st.lib.setting("lock_hash").unwrap().unwrap();
     assert!(now != old && now.starts_with("v2:"));
-    b.post("/api/lock", json!({})).await;
+    b.post("/api/lock/lock", json!({})).await;
     let a = b.post("/api/lock/unlock", json!({ "pin": "1234" })).await;
     assert_eq!(a.code, 200);
 

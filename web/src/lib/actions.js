@@ -1,6 +1,6 @@
 // Things you can do to one or more items, shared by the grid and the viewer.
 import { api } from './api.js';
-import { app, ask, confirm, errToast, prompt, refresh, toast } from './store.svelte.js';
+import { app, ask, confirm, errToast, go, prompt, refresh, toast } from './store.svelte.js';
 import { plural } from './fmt.js';
 import { androidShare } from './desktop.js';
 
@@ -14,10 +14,33 @@ export async function favorite(ids, on = true) {
   } catch (e) { errToast(e); }
 }
 
+/** Hiding for the first time without encryption: other apps would still show these. */
+async function offerProtect() {
+  const st = app.status || {};
+  if (st.encrypted || st.readOnly || localStorage.getItem('fg-hide-asked')) return 'hide';
+  const r = await ask({
+    title: 'Lock hidden photos away from other apps too?',
+    body: 'Without encryption, hidden photos only leave FluidGallery’s library. Other gallery apps and file managers can still open them.\n\nSetting it up takes a minute: a PIN or password, and a recovery key to write down.',
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Just hide', value: 'hide' }, { label: 'Set up', value: 'setup', kind: 'pri' }],
+  });
+  if (r) localStorage.setItem('fg-hide-asked', '1');
+  return r;
+}
+
 export async function hide(ids, on = true) {
+  const how = on ? await offerProtect() : 'show';
+  if (!how) return;
   try {
     await api.patch(ids, { hidden: on });
-    toast(on ? `Hid ${n(ids)}. Find them in Hidden.` : `${n(ids)} back in the library`, on ? { action: 'Undo', onAction: () => hide(ids, false) } : {});
+    if (how === 'setup') {
+      app.protect = true;
+      app.viewer = null;
+      go('hidden');
+    } else {
+      // Showing them again needs Hidden to be open when it's locked.
+      const undo = on && (!app.status?.lockSet || app.unlocked);
+      toast(on ? `Hid ${n(ids)}. Find them in Hidden.` : `${n(ids)} back in the library`, undo ? { action: 'Undo', onAction: () => hide(ids, false) } : {});
+    }
     refresh();
   } catch (e) { errToast(e); }
 }

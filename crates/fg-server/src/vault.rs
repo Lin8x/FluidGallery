@@ -154,13 +154,14 @@ async fn recover(State(st): State<App>, h: HeaderMap, Json(b): Json<RecoverB>) -
         ));
     }
     // Not this library's own: only for someone who is in already.
-    if crate::applock::access(&st, &h) != crate::applock::Access::Full {
+    if crate::applock::access(&st, &h) != crate::applock::Access::Full
+        || !crate::api::unlocked(&st, &h)
+    {
         return Err(ApiError(
             StatusCode::UNAUTHORIZED,
             "that isn't the recovery key".into(),
         ));
     }
-    need_unlocked(&st, &h)?;
     let typed = crate::api::real_pin_held(&st, &b.pin).await?;
     let n = off_thread(&st, move |st| {
         Ok(st.lib.vault_recover(&b.key, &typed.kek)?)
