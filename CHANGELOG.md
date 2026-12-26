@@ -2,7 +2,7 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-26
 
 - **Hidden photos are encrypted and gone from other gallery apps.** Until now hiding only took them
   out of FluidGallery's own library. After you turn encryption on, hidden photos and videos,
@@ -16,6 +16,13 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
   the app no longer gives new tries after wrong ones. Your current PIN keeps working.
 - **Android** needs its "All files access" permission to encrypt hidden photos, as it can't take the
   readable file away without it. If that isn't allowed, the photo stays as it was and Hidden says so.
+- **Select photos by dragging.** Hold a photo, then drag to select everything up to your finger.
+  Drag back to let go of some, and keep your finger near the top or bottom edge to scroll on.
+  While you're selecting, a sideways swipe starts it without holding, and starting on a selected
+  photo deselects. With a mouse, press on a photo and drag.
+- **Select from one photo to another.** Hold the first photo, scroll as far as you like and hold
+  the last one: everything between them is selected. **Select to…** in the selection bar does the
+  same with a tap, and Shift-click still works.
 - **Videos loop** when you watch them. Turn it off in Settings › Library › Videos.
 
 ## [0.9.1] - 2026-12-26

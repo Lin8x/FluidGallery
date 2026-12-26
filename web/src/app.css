@@ -483,6 +483,9 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
 .gh .ck.on{background:var(--acc);border-color:var(--acc);color:#fff}
 .gh .ck.on::after{content:"";width:10px;height:6px;border:2px solid #fff;border-top:0;border-right:0;transform:translateY(-1px) rotate(-45deg)}
 .grid,.gh{user-select:none;-webkit-user-select:none}
+.vgrid .tile{-webkit-touch-callout:none}
+/* While selecting, a sideways swipe selects (dragselect.js); up and down scrolls. */
+.selmode .vgrid{touch-action:pan-y}
 .tile .chk{left:auto;right:6px}
 .badge{background:none;text-shadow:0 1px 3px rgba(0,0,0,.6);font-weight:700}
 .coarse .tile{border-radius:2px}
@@ -514,7 +517,7 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
 .selbar b{white-space:nowrap;margin-right:8px}
 .selbar .acts{display:flex;gap:4px;min-width:0;overflow-x:auto;scrollbar-width:none;flex:0 1 auto}
 .selbar button{height:40px;padding:0 12px;border-radius:12px;display:flex;align-items:center;gap:6px;white-space:nowrap;font-weight:600;font-size:13px;flex:none;color:inherit}
-.selbar button:hover{background:rgba(127,127,127,.25)}
+.selbar button:hover,.selbar button.on{background:rgba(127,127,127,.25)}
 .selbar .clr{padding:0 10px}
 .has-sel .toasts{bottom:96px}
 
