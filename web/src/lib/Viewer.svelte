@@ -547,11 +547,13 @@
     <div class="vstage" class:moving role="presentation" bind:this={stage} onwheel={wheel} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} oncontextmenu={(e) => it.kind === 'video' && e.pointerType !== 'mouse' && e.preventDefault()}>
       {#if it.kind === 'video' && !it.missing}
         {#key it.id}
+          <!-- Not while paused: stepping or dragging to the last frame would jump back to the first. -->
           <!-- svelte-ignore a11y_media_has_caption -->
           <video
             bind:this={video}
             src={api.fileUrl(it.id)}
             autoplay
+            loop={app.settings.loop_videos !== false && !paused}
             playsinline
             bind:muted
             bind:volume
