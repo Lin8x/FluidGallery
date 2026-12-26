@@ -11,6 +11,7 @@ All notable changes to FluidGallery. Versions follow [Semantic Versioning](https
 - **Select from one photo to another.** Hold the first photo, scroll as far as you like and hold
   the last one: everything between them is selected. **Select to…** in the selection bar does the
   same with a tap, and Shift-click still works.
+- **Videos loop** when you watch them. Turn it off in Settings › Library › Videos.
 
 ## [0.9.1] - 2026-12-26
 
