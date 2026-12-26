@@ -3,10 +3,16 @@ resolver = "2"
 members = ["crates/fg-core", "crates/fg-server", "crates/fg-ai", "crates/fg-desktop"]
 
 [workspace.package]
-version = "0.9.1"
+version = "0.10.0"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/Lin8x/FluidGallery"
+
+# Deriving a key from a PIN takes seconds without optimization, which tests would wait for.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
 
 [profile.release]
 opt-level = "s"

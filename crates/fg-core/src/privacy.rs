@@ -107,9 +107,11 @@ impl Library {
     /// people, edits history), every setting, backup and device link, the previews and the
     /// copies kept for undoing edits are erased. With `delete_hidden`, the files of hidden
     /// photos and videos are deleted from disk too. Other originals in your folders are left
-    /// alone, but FluidGallery stops watching those folders.
+    /// alone, but FluidGallery stops watching those folders. Encrypted hidden files that are left
+    /// can only be opened with the recovery key.
     pub fn panic_wipe(&self, delete_hidden: bool) -> Result<usize> {
         let mut deleted = 0;
+        self.vault_lock();
         if delete_hidden {
             let paths: Vec<String> = {
                 let db = self.db();
@@ -144,6 +146,11 @@ impl Library {
                     tx.execute("DELETE FROM settings WHERE key NOT IN ('salt')", [])?;
                     tx.execute(
                         "INSERT INTO settings(key,value) VALUES('default_folders','1')",
+                        [],
+                    )?;
+                    // Every logged change names the device; a new one, unrelated to the old.
+                    tx.execute(
+                        "INSERT INTO settings(key,value) VALUES('device_id', lower(hex(randomblob(16))))",
                         [],
                     )?;
                 } else {

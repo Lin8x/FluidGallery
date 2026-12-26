@@ -19,6 +19,7 @@ export const app = $state({
   lastSel: null,
   scale: SCALE_KEYS.includes(localStorage.getItem('fg-scale')) ? localStorage.getItem('fg-scale') : 'month',
   unlocked: false,
+  protect: false, // open Hidden with the encryption setup
   copyOnly: new Set(), // items another app handed over without letting us change its file
   rev: 0, // bump to make lists reload
 });

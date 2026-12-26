@@ -159,6 +159,29 @@ fn write_atomic(p: &Path, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Settings that belong to this install: its PINs and the key for hidden items. Restoring them
+/// somewhere else would lock people out of what's hidden there.
+fn own_secret(key: &str) -> bool {
+    key == "salt" || key.starts_with("vault_") || (key.starts_with("lock_") && key != "lock_policy")
+}
+
+fn file_name(p: &str) -> String {
+    Path::new(p)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default()
+}
+
+/// Which library folder a path is in, and its path inside it.
+fn inside(folders: &[String], path: &str) -> Option<(usize, String)> {
+    folders.iter().enumerate().find_map(|(i, f)| {
+        let rel = path
+            .strip_prefix(f.trim_end_matches(std::path::MAIN_SEPARATOR))?
+            .strip_prefix(std::path::MAIN_SEPARATOR)?;
+        Some((i, rel.replace('\\', "/")))
+    })
+}
+
 /// One file in a snapshot.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SnapItem {
@@ -173,6 +196,10 @@ pub struct SnapItem {
     pub fav: bool,
     pub hidden: bool,
     pub chunks: Vec<String>,
+    /// The name of the encrypted file it was read from, for hidden items: how a later backup
+    /// recognizes it while Hidden is locked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -542,9 +569,36 @@ impl Repo {
             bytes_total: items.iter().map(|i| i.size as u64).sum(),
             ..Default::default()
         };
+        let locked_before: HashMap<String, SnapItem> = prev
+            .values()
+            .filter_map(|i| Some((i.vault.clone()?, i.clone())))
+            .collect();
+        let mut key_files: HashSet<PathBuf> = HashSet::new();
         let mut out: Vec<SnapItem> = Vec::with_capacity(items.len());
         let mut index_of: HashMap<i64, usize> = HashMap::new();
         for it in &items {
+            if it.encrypted {
+                let was = locked_before.get(&file_name(&it.path));
+                match self.store_hidden(lib, &folders, it, was, &mut p) {
+                    Ok(v) => {
+                        // As it is, encrypted: it takes its key file to open it again.
+                        if v.rel.starts_with(crate::vault::DIR) {
+                            key_files.extend(lib.vault_key_file(Path::new(&it.path))?);
+                        }
+                        index_of.insert(it.id, out.len());
+                        p.files_done += 1;
+                        p.bytes_done += v.size;
+                        out.push(SnapItem {
+                            fav: inc.organization && it.fav,
+                            taken: it.taken,
+                            ..v
+                        });
+                    }
+                    Err(e) => p.errors.push(format!("a hidden item: {e}")),
+                }
+                progress(&p);
+                continue;
+            }
             let Some((fi, root)) = folders.iter().enumerate().find(|(_, f)| {
                 it.path.starts_with(&format!(
                     "{}{}",
@@ -600,10 +654,29 @@ impl Repo {
                 fav: inc.organization && it.fav,
                 hidden: it.hidden,
                 chunks,
+                vault: None,
             });
             p.files_done += 1;
             p.bytes_done += md.len();
             progress(&p);
+        }
+        for k in key_files {
+            let Some((folder, rel)) = inside(&folders, &k.to_string_lossy()) else {
+                continue;
+            };
+            let chunks = self.store_file(&k, &mut p)?;
+            out.push(SnapItem {
+                folder,
+                rel,
+                size: std::fs::metadata(&k)?.len(),
+                mtime: 0,
+                taken: 0,
+                kind: "key".into(),
+                fav: false,
+                hidden: true,
+                chunks,
+                vault: None,
+            });
         }
         let mut albums = Vec::new();
         if inc.organization {
@@ -621,13 +694,17 @@ impl Repo {
         let settings = if inc.settings {
             // Raw stored text, so values come back exactly as they were.
             let db = lib.db();
-            let mut st = db.prepare("SELECT key,value FROM settings WHERE key NOT IN ('salt','lock_hash') AND key NOT LIKE 'backup\\_%' ESCAPE '\\'")?;
+            let mut st = db.prepare(
+                "SELECT key,value FROM settings WHERE key NOT LIKE 'backup\\_%' ESCAPE '\\'",
+            )?;
             let rows =
                 st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
             let mut s = serde_json::Map::new();
             for r in rows {
                 let (k, v) = r?;
-                s.insert(k, serde_json::Value::String(v));
+                if !own_secret(&k) {
+                    s.insert(k, serde_json::Value::String(v));
+                }
             }
             Some(s)
         } else {
@@ -648,8 +725,66 @@ impl Repo {
         Ok(snap)
     }
 
+    /// Backs up an encrypted hidden item: its real content when Hidden is unlocked, so the
+    /// backup's passphrase is all it takes to restore it. When it's locked, what the last backup
+    /// has of it, or else the encrypted file, so that nothing is ever left out.
+    fn store_hidden(
+        &self,
+        lib: &Library,
+        folders: &[String],
+        it: &crate::Item,
+        was: Option<&SnapItem>,
+        p: &mut Progress,
+    ) -> Result<SnapItem> {
+        if let Some(w) = was {
+            if folders.get(w.folder).is_some()
+                && w.chunks.iter().all(|c| self.has_chunk(c).unwrap_or(false))
+            {
+                return Ok(w.clone());
+            }
+        }
+        let outside = || Error::Invalid("not in a library folder".into());
+        let item = |folder, rel, size, mtime, chunks, vault| SnapItem {
+            folder,
+            rel,
+            size,
+            mtime,
+            taken: it.taken,
+            kind: it.kind.clone(),
+            fav: it.fav,
+            hidden: true,
+            chunks,
+            vault,
+        };
+        if lib.vault_is_open() {
+            let m = lib.vault_meta(it)?;
+            let mut r = lib.vault_reader(it)?;
+            let size = r.len();
+            // Its folder may not be one of the library's any more; the vault's still is.
+            let (folder, rel) = inside(folders, &m.path)
+                .or_else(|| Some((inside(folders, &it.path)?.0, m.name())))
+                .ok_or_else(outside)?;
+            let chunks = self.store_from(&mut r, p)?;
+            let vault = Some(file_name(&it.path));
+            return Ok(item(folder, rel, size, m.mtime, chunks, vault));
+        }
+        let (folder, rel) = inside(folders, &it.path).ok_or_else(outside)?;
+        let path = Path::new(&it.path);
+        let md = std::fs::metadata(path)?;
+        let mtime = md
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs() as i64);
+        let chunks = self.store_file(path, p)?;
+        Ok(item(folder, rel, md.len(), mtime, chunks, None))
+    }
+
     fn store_file(&self, path: &Path, p: &mut Progress) -> Result<Vec<String>> {
-        let mut f = std::fs::File::open(path)?;
+        self.store_from(&mut std::fs::File::open(path)?, p)
+    }
+
+    fn store_from(&self, f: &mut dyn Read, p: &mut Progress) -> Result<Vec<String>> {
         let mut buf = vec![0u8; CHUNK];
         let mut ids = Vec::new();
         loop {
@@ -882,7 +1017,7 @@ impl Library {
         }
         if settings {
             if let Some(s) = &snap.settings {
-                for (k, v) in s {
+                for (k, v) in s.iter().filter(|(k, _)| !own_secret(k)) {
                     let val = match v {
                         serde_json::Value::String(s) => s.clone(),
                         v => v.to_string(),

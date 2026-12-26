@@ -554,8 +554,24 @@ fn find(fs: &[Rgb]) -> Found {
     }
 }
 
+/// The video itself, or a readable copy of an encrypted one for as long as this is kept.
+enum Source {
+    File(PathBuf),
+    Copy(crate::vault::PlainCopy),
+}
+
+impl std::ops::Deref for Source {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        match self {
+            Source::File(p) => p,
+            Source::Copy(c) => &c.path,
+        }
+    }
+}
+
 impl Library {
-    fn video_file(&self, id: i64) -> Result<(PathBuf, f64)> {
+    fn video_file(&self, id: i64) -> Result<(Source, f64)> {
         if !ffmpeg_available() {
             return Err(Error::Invalid(
                 "editing videos needs FFmpeg on this device".into(),
@@ -565,7 +581,12 @@ impl Library {
         if it.kind != "video" || it.missing {
             return Err(Error::Invalid("that isn't a video on this device".into()));
         }
-        Ok((PathBuf::from(it.path), it.duration.unwrap_or(1.0)))
+        let src = if it.encrypted {
+            Source::Copy(self.vault_plain(&it, false)?)
+        } else {
+            Source::File(PathBuf::from(&it.path))
+        };
+        Ok((src, it.duration.unwrap_or(1.0)))
     }
 
     /// Looks for a watermark or logo that sits still while the picture moves.
@@ -603,7 +624,7 @@ impl Library {
                 .args(["-v", "error", "-nostdin", "-y", "-ss"])
                 .arg(format!("{t:.3}"))
                 .arg("-i")
-                .arg(&src)
+                .arg(&*src)
                 .args(["-map", "0:v:0", "-frames:v", "1", "-q:v", "3", "-vf"])
                 .arg(vf.join(","))
                 .arg(&out))?;

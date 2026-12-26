@@ -25,6 +25,7 @@ pub mod crypto {
 }
 pub mod thumb;
 pub mod unmark;
+pub mod vault;
 pub mod video;
 mod written;
 
@@ -59,6 +60,7 @@ pub struct Library {
     data_dir: PathBuf,
     /// Files this library wrote or deleted, for the system's own photo index (see `written`).
     written: Mutex<std::collections::BTreeSet<PathBuf>>,
+    vault: vault::State,
 }
 
 impl Library {
@@ -71,6 +73,7 @@ impl Library {
             conn: Mutex::new(conn),
             data_dir,
             written: Mutex::default(),
+            vault: Default::default(),
         })
     }
 
@@ -83,6 +86,7 @@ impl Library {
             conn: Mutex::new(conn),
             data_dir,
             written: Mutex::default(),
+            vault: Default::default(),
         })
     }
 

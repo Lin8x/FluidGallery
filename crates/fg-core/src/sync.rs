@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 const NOW_MS: &str = "CAST((julianday('now')-2440587.5)*86400000 AS INTEGER)";
 const DEV: &str = "(SELECT value FROM settings WHERE key='device_id')";
 
-fn latest(kind: &str, key: &str, field: &str) -> String {
+pub(crate) fn latest(kind: &str, key: &str, field: &str) -> String {
     format!(
         "(SELECT value FROM changes WHERE kind='{kind}' AND key={key} AND field='{field}' ORDER BY ts DESC, origin DESC LIMIT 1)"
     )
@@ -367,8 +367,14 @@ fn apply_one(tx: &Connection, kind: &str, key: &str, field: &str) -> rusqlite::R
     let Some(v) = v else { return Ok(()) };
     match (kind, field) {
         ("item", "fav") | ("item", "hidden") => {
+            // An encrypted item is shown again once its file is back (`vault_shown_elsewhere`).
+            let keep = if field == "hidden" && v == "0" {
+                " AND vault IS NULL"
+            } else {
+                ""
+            };
             tx.execute(
-                &format!("UPDATE items SET {field}=?1 WHERE hash=?2 AND {field} IS NOT ?1"),
+                &format!("UPDATE items SET {field}=?1 WHERE hash=?2 AND {field} IS NOT ?1{keep}"),
                 params![v.parse::<i64>().unwrap_or(0), key],
             )?;
         }

@@ -1,6 +1,7 @@
 <script>
   import Icon from '../lib/Icon.svelte';
   import Lock from '../lib/Lock.svelte';
+  import VaultSetup from '../lib/VaultSetup.svelte';
   import PrivacyLocks from '../lib/PrivacyLocks.svelte';
   import DecoyBuilder from '../lib/DecoyBuilder.svelte';
   import { api } from '../lib/api.js';
@@ -46,6 +47,7 @@
   const themeName = $derived({ system: 'matches system', light: 'light', dark: 'dark' }[s.theme || 'system']);
   let folders = $state([]);
   let hiddenFolders = $state([]);
+  let vaultMode = $state(null);
   let setPin = $state(false);
   let policy = $state({ free: 3, base: 30, mult: 2, max: 3600 });
   const s = $derived(app.settings);
@@ -174,7 +176,7 @@
     <section>
       <h3>Privacy and data</h3>
       <div class="rows">
-        {@render nav('#/settings/privacy', '#1f9d55', 'shield', 'Privacy and security', st.lockSet ? 'Hidden is locked with a PIN' : 'Hidden, sharing, recently deleted')}
+        {@render nav('#/settings/privacy', '#1f9d55', 'shield', 'Privacy and security', st.lockSet ? st.encrypted ? 'Hidden is locked and encrypted' : 'Hidden is locked' : 'Hidden, sharing, recently deleted')}
         {@render nav('#/backups', '#0e9fb0', 'cloudok', 'Backup and free up space', 'Destinations, schedule, restore')}
         {@render nav('#/devices', '#e0603a', 'devices', 'Devices and transfer', 'Link and sync your devices')}
       </div>
@@ -342,9 +344,13 @@
       <div class="rows">
         <label class="row"><span class="grow">Remove location, camera and dates when sharing or downloading<br /><small class="muted">Pixels aren’t changed. Rotation and colors are kept.</small></span>
           <input type="checkbox" class="sw" checked={s.strip_on_share !== false} onchange={(e) => setSetting('strip_on_share', e.target.checked)} /></label>
-        <div class="row"><span class="grow">PIN for Hidden<br /><small class="muted">{st.lockSet ? 'Hidden items need your PIN.' : 'Hidden items are out of the way but not locked.'}</small></span>
-          <button class="btn sm" onclick={() => (setPin = true)}>{st.lockSet ? 'Change PIN' : 'Set a PIN'}</button>
+        <div class="row"><span class="grow">PIN or password for Hidden<br /><small class="muted">{st.lockSet ? 'Hidden items need it to open.' : 'Hidden items are out of the way but not locked.'}</small></span>
+          <button class="btn sm" onclick={() => (setPin = true)}>{st.lockSet ? 'Change' : 'Set up'}</button>
           {#if st.lockSet && app.unlocked}<button class="btn sm ghost" onclick={lockNow}><Icon name="lock" size={16} />Lock now</button>{/if}
+        </div>
+        <div class="row"><span class="grow">Encrypt hidden items<br /><small class="muted">{st.encrypted ? 'On. Hidden photos and videos are encrypted on this device, and other gallery apps can’t see them.' : 'Off. Other gallery apps and file managers can still open hidden photos.'}</small></span>
+          {#if st.encrypted}<button class="btn sm ghost" onclick={() => (vaultMode = 'newkey')}>New recovery key</button>
+          {:else}<button class="btn sm" disabled={st.readOnly} onclick={() => (vaultMode = 'setup')}>Turn on</button>{/if}
         </div>
         {#if st.lockSet}
           <div class="row col">
@@ -394,8 +400,9 @@
   </div>
 {/snippet}
 
+{#if vaultMode}<VaultSetup mode={vaultMode} onDone={() => (vaultMode = null)} />{/if}
 {#if setPin}
-  <Lock mode="set" onDone={() => { setPin = false; toast('PIN saved. Hidden items now need it.'); }} onCancel={() => (setPin = false)} />
+  <Lock mode="set" onDone={() => { setPin = false; toast('Saved. Hidden items now need it.'); }} onCancel={() => (setPin = false)} />
 {:else if two}
   <!-- Wide enough for both: the list of settings beside the open page, as on a tablet. -->
   <div class="split">

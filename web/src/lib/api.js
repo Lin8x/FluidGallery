@@ -17,6 +17,9 @@ export function setUnauthorizedHandler(f) {
   onUnauthorized = f;
 }
 
+// 401 from these means a wrong PIN or key, not that the sign-in ended.
+const ASKS_PIN = new Set(['/api/login', '/api/lock', '/api/lock/unlock', '/api/app/unlock', '/api/vault/setup', '/api/vault/recover']);
+
 async function req(method, path, body) {
   const opt = { method, headers: {}, credentials: 'same-origin' };
   if (body !== undefined) {
@@ -28,7 +31,7 @@ async function req(method, path, body) {
   const data = ct.includes('json') ? await r.json() : await r.text();
   if (!r.ok) {
     if (r.status === 423) onLocked();
-    if (r.status === 401 && path !== '/api/login' && path !== '/api/lock/unlock' && path !== '/api/lock') onUnauthorized();
+    if (r.status === 401 && path !== '/api/login' && !ASKS_PIN.has(path)) onUnauthorized();
     throw new ApiError(r.status, (data && data.error) || r.statusText, data);
   }
   return data;
@@ -106,7 +109,7 @@ export const api = {
   saveSettings: (s) => req('PUT', '/api/settings', s),
 
   lock: () => req('GET', '/api/lock'),
-  setPin: (pin, current) => req('PUT', '/api/lock', { pin, current }),
+  setPin: (pin, kind, current) => req('PUT', '/api/lock', { pin, kind, current }),
   appState: () => req('GET', '/api/app'),
   setApp: (p) => req('PUT', '/api/app', p),
   appUnlock: (pin) => req('POST', '/api/app/unlock', { pin }),
@@ -117,6 +120,11 @@ export const api = {
   saveDecoy: (cfg, ids) => req('PUT', '/api/app/decoy', { cfg, ids }),
   leaks: () => req('GET', '/api/hidden/leaks'),
   unlock: (pin) => req('POST', '/api/lock/unlock', { pin }),
+  /** Encryption of hidden items: { on, encrypted, waiting, working, error, elsewhere, readOnly }. */
+  vault: () => req('GET', '/api/vault'),
+  vaultSetup: (pin) => req('POST', '/api/vault/setup', { pin }),
+  vaultConfirm: () => req('POST', '/api/vault/confirm'),
+  vaultRecover: (key, pin, kind) => req('POST', '/api/vault/recover', { key, pin, kind }),
   relock: () => req('POST', '/api/lock/lock'),
 
   backups: () => req('GET', '/api/backups'),

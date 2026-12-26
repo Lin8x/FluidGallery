@@ -312,7 +312,166 @@ fn check_image(data: &[u8], mime: &str) -> Result<()> {
     Ok(())
 }
 
+/// The details that come from a photo's content.
+fn with_content(m: crate::vault::Meta, data: &[u8]) -> crate::vault::Meta {
+    let mut m = m;
+    m.size = data.len() as i64;
+    m.hash = Some(blake3::hash(data).to_hex()[..32].to_string());
+    let tag = |t| {
+        exif::Reader::new()
+            .read_from_container(&mut std::io::Cursor::new(data))
+            .ok()?
+            .get_field(t, exif::In::PRIMARY)?
+            .value
+            .get_uint(0)
+    };
+    m.orient = tag(exif::Tag::Orientation).map(i64::from);
+    if let Ok((w, h)) = image::ImageReader::new(std::io::Cursor::new(data))
+        .with_guessed_format()
+        .map_err(image::ImageError::IoError)
+        .and_then(|r| r.into_dimensions())
+    {
+        let turned = matches!(m.orient, Some(5..=8));
+        (m.width, m.height) = if turned {
+            (Some(h as i64), Some(w as i64))
+        } else {
+            (Some(w as i64), Some(h as i64))
+        };
+    }
+    m
+}
+
+/// A chosen name: no folders, no hidden files, nothing a file system would refuse.
+fn clean_name(name: Option<&str>) -> Option<String> {
+    name.map(|n| {
+        n.chars()
+            .filter(|c| {
+                !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+                    && !c.is_control()
+            })
+            .collect::<String>()
+            .trim()
+            .trim_start_matches('.')
+            .chars()
+            .take(120)
+            .collect::<String>()
+    })
+    .filter(|n| !n.is_empty())
+}
+
 impl Library {
+    /// [`Library::save_edit_with`] for an encrypted item: nothing readable touches the disk.
+    fn save_hidden_edit(
+        &self,
+        it: &crate::Item,
+        data: &[u8],
+        mime: &str,
+        recipe: &serde_json::Value,
+        details: Details,
+    ) -> Result<i64> {
+        if it.mime != mime {
+            return Err(Error::Invalid(
+                "this changes the file type: save it as a copy".into(),
+            ));
+        }
+        let first = match self.vault_original(it.id)? {
+            Some(r) => r.all()?,
+            None => self.vault_reader(it)?.all()?,
+        };
+        let out = (mime == "image/jpeg")
+            .then(|| carry_metadata(&first, data, details))
+            .flatten()
+            .unwrap_or_else(|| data.to_vec());
+        // The encrypted file as it is becomes the kept original.
+        let keep = match self.original_path(it.id)? {
+            Some(p) => p,
+            None => {
+                let dir = self.data_dir().join("originals");
+                std::fs::create_dir_all(&dir)?;
+                let ext = ext_for(mime).expect("checked");
+                let p = dir.join(format!(
+                    "{}-{}.{ext}.fgh",
+                    it.id,
+                    it.hash.clone().unwrap_or_default()
+                ));
+                std::fs::copy(&it.path, &p)?;
+                std::fs::File::open(&p)?.sync_all()?;
+                p
+            }
+        };
+        let meta = crate::vault::Meta {
+            mtime: crate::now(),
+            taken: it.taken,
+            fav: it.fav,
+            ..with_content(self.vault_meta(it)?, &out)
+        };
+        self.vault_replace(it, &meta, &out, Some((&keep, &recipe.to_string())))?;
+        Ok(it.id)
+    }
+
+    /// [`Library::save_copy_with`] for an encrypted item: the copy is encrypted too.
+    fn save_hidden_copy(
+        &self,
+        it: &crate::Item,
+        data: &[u8],
+        mime: &str,
+        details: Details,
+        name: Option<&str>,
+    ) -> Result<i64> {
+        let src = self.vault_meta(it)?;
+        let out = if mime == "image/jpeg" {
+            carry_metadata(&self.vault_reader(it)?.all()?, data, details)
+                .unwrap_or_else(|| data.to_vec())
+        } else {
+            data.to_vec()
+        };
+        let old = Path::new(&src.path);
+        let ext = ext_for(mime).expect("checked");
+        let stem = clean_name(name).unwrap_or_else(|| {
+            let s = old.file_stem().map(|s| s.to_string_lossy().to_string());
+            format!("{} (edited)", s.unwrap_or_else(|| "photo".into()))
+        });
+        let now = crate::now();
+        let keep = details != Details::None;
+        let place = details == Details::All;
+        let base = if keep {
+            src.clone()
+        } else {
+            Default::default()
+        };
+        let meta = crate::vault::Meta {
+            path: old
+                .with_file_name(format!("{stem}.{ext}"))
+                .to_string_lossy()
+                .to_string(),
+            kind: "photo".into(),
+            mime: mime.into(),
+            mtime: now,
+            taken: if keep { it.taken } else { now },
+            lat: base.lat.filter(|_| place),
+            lon: base.lon.filter(|_| place),
+            fav: false,
+            duration: None,
+            ..with_content(base, &out)
+        };
+        let img = crate::thumb::decode_bytes(&out).ok();
+        self.vault_add(it, &meta, &mut &out[..], img.as_ref())
+    }
+
+    fn revert_hidden_edit(&self, it: &crate::Item) -> Result<i64> {
+        let keep = self.original_path(it.id)?.ok_or(Error::NotFound)?;
+        let data = self.vault_original(it.id)?.ok_or(Error::NotFound)?.all()?;
+        let meta = crate::vault::Meta {
+            mtime: crate::now(),
+            taken: it.taken,
+            fav: it.fav,
+            ..with_content(self.vault_meta(it)?, &data)
+        };
+        self.vault_replace(it, &meta, &data, None)?;
+        let _ = std::fs::remove_file(keep);
+        Ok(it.id)
+    }
+
     /// Adds or refreshes one file in the catalog. Returns its item id.
     pub fn index_path(&self, p: &Path) -> Result<i64> {
         let p = std::fs::canonicalize(p)?;
@@ -370,6 +529,9 @@ impl Library {
         check_image(data, mime)?;
         self.hash_now(&[id])?;
         let it = self.item(id)?;
+        if it.encrypted {
+            return self.save_hidden_edit(&it, data, mime, recipe, details);
+        }
         let path = PathBuf::from(&it.path);
         if !same_format(&path, mime) {
             return Err(Error::Invalid(
@@ -448,6 +610,9 @@ impl Library {
     ) -> Result<i64> {
         check_image(data, mime)?;
         let it = self.item(id)?;
+        if it.encrypted {
+            return self.save_hidden_copy(&it, data, mime, details, name);
+        }
         let src = PathBuf::from(&it.path);
         let ext = ext_for(mime).expect("checked");
         let dir = match dir {
@@ -472,22 +637,7 @@ impl Library {
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "photo".into());
-        // A chosen name: no folders, no hidden files, nothing a file system would refuse.
-        let chosen: Option<String> = name
-            .map(|n| {
-                n.chars()
-                    .filter(|c| {
-                        !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
-                            && !c.is_control()
-                    })
-                    .collect::<String>()
-                    .trim()
-                    .trim_start_matches('.')
-                    .chars()
-                    .take(120)
-                    .collect::<String>()
-            })
-            .filter(|n| !n.is_empty());
+        let chosen = clean_name(name);
         let mut dest = match &chosen {
             Some(n) => dir.join(format!("{n}.{ext}")),
             None => dir.join(format!("{stem} (edited).{ext}")),
@@ -533,6 +683,9 @@ impl Library {
     pub fn revert_edit(&self, id: i64) -> Result<i64> {
         let e = self.edit_info(id)?.ok_or(Error::NotFound)?;
         let it = self.item(id)?;
+        if it.encrypted {
+            return self.revert_hidden_edit(&it);
+        }
         let data = std::fs::read(&e.original)?;
         write_atomic(Path::new(&it.path), &data)?;
         self.db().execute("DELETE FROM edits WHERE item=?", [id])?;

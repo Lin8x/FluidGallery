@@ -479,7 +479,7 @@ async fn face_thumb(
     let f = tokio::task::spawn_blocking(move || st2.lib.face(id))
         .await
         .map_err(internal)??;
-    visible(&st, &h, f.item).await?;
+    let hidden = visible(&st, &h, f.item).await?.hidden;
     let size = q.s.unwrap_or(160).clamp(32, 512);
     let st2 = st.clone();
     let jpg = tokio::task::spawn_blocking(move || st2.lib.face_thumb(id, size))
@@ -488,7 +488,14 @@ async fn face_thumb(
     Ok((
         [
             (header::CONTENT_TYPE, "image/jpeg"),
-            (header::CACHE_CONTROL, "private, max-age=3600"),
+            (
+                header::CACHE_CONTROL,
+                if hidden {
+                    "no-store"
+                } else {
+                    "private, max-age=3600"
+                },
+            ),
         ],
         jpg,
     )
@@ -499,7 +506,7 @@ async fn face_thumb(
 
 async fn mask(State(st): State<App>, h: HeaderMap, Path(id): Path<i64>) -> R<Response> {
     need_on(&st)?;
-    visible(&st, &h, id).await?;
+    let it = visible(&st, &h, id).await?;
     if *st.ai.phase.lock().unwrap() != "ready" {
         return Err(ApiError(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -507,8 +514,21 @@ async fn mask(State(st): State<App>, h: HeaderMap, Path(id): Path<i64>) -> R<Res
         ));
     }
     let h = helper().ok_or_else(|| internal("the AI helper isn't installed"))?;
-    let run = tokio::process::Command::new(h)
-        .arg("mask")
+    // The helper has no key for encrypted items: it gets a readable copy until it's done.
+    let plain = if it.encrypted {
+        let st = st.clone();
+        let c = tokio::task::spawn_blocking(move || st.lib.vault_plain(&it, true));
+        Some(c.await.map_err(internal)??)
+    } else {
+        None
+    };
+    let mut run = tokio::process::Command::new(h);
+    if let Some(p) = &plain {
+        run.arg("mask").arg("--file").arg(&p.path);
+    } else {
+        run.arg("mask");
+    }
+    let run = run
         .arg("--data")
         .arg(st.lib.data_dir())
         .arg("--id")
@@ -535,7 +555,14 @@ async fn mask(State(st): State<App>, h: HeaderMap, Path(id): Path<i64>) -> R<Res
     Ok((
         [
             (header::CONTENT_TYPE, "image/png"),
-            (header::CACHE_CONTROL, "private, max-age=600"),
+            (
+                header::CACHE_CONTROL,
+                if plain.is_some() {
+                    "no-store"
+                } else {
+                    "private, max-age=600"
+                },
+            ),
         ],
         png,
     )

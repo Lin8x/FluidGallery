@@ -613,6 +613,8 @@ pub fn sync_peer(st: &App, id: &str) -> Result<Value, String> {
                 break;
             }
         }
+        // Photos that were hidden on the other device.
+        crate::vault::encrypt_soon(st);
         let files = move_files(st, id, &key, &me)?;
         Ok(json!({ "sent": sent, "received": got, "filesSent": files.0, "filesSaved": files.1 }))
     })();
@@ -642,6 +644,7 @@ async fn exchange(State(st): State<App>, Json(b): Json<Value>) -> R<Json<Value>>
             return Err(bad("the clocks on the two devices are too far apart"));
         }
         st2.lib.apply_changes(&req.changes)?;
+        crate::vault::encrypt_soon(&st2);
         let (changes, next) = st2.lib.changes_since(req.pull, BATCH)?;
         let more = changes.len() == BATCH;
         let now = fg_core::now();

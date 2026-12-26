@@ -17,8 +17,8 @@ pub fn token() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// Keyed hash of a secret with a per-install salt. PINs are short, so the real protection
-/// is the growing wait after wrong tries (see [`Throttle`]), which the server enforces.
+/// Keyed hash of a secret with a per-install salt, for the server's sign-in password, which is
+/// only kept in memory. PINs are stored stretched (see `pin`).
 pub fn hash_secret(salt: &str, secret: &str) -> String {
     let key = blake3::derive_key("FluidGallery 2026 lock secret v1", salt.as_bytes());
     blake3::keyed_hash(&key, secret.as_bytes())
@@ -139,6 +139,11 @@ impl Throttle {
         e.1 = Instant::now() + Duration::from_secs(w);
         (e.0, w)
     }
+    /// Starts from an earlier count, with `wait` seconds left.
+    pub fn restore(&self, what: &'static str, n: u32, wait: u64) {
+        let until = Instant::now() + Duration::from_secs(wait);
+        self.state.lock().unwrap().insert(what, (n, until));
+    }
     pub fn ok(&self, what: &'static str) {
         self.state.lock().unwrap().remove(what);
     }
@@ -178,6 +183,12 @@ impl Unlocks {
             }
             _ => false,
         }
+    }
+    /// Whether anybody has hidden items unlocked right now.
+    pub fn any(&self) -> bool {
+        let mut m = self.map.lock().unwrap();
+        m.retain(|_, e| *e > Instant::now());
+        !m.is_empty()
     }
     pub fn revoke_all(&self) {
         self.map.lock().unwrap().clear();

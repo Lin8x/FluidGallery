@@ -28,8 +28,11 @@
   }
   async function newPin(kind) {
     const name = kind === 'decoy' ? 'decoy PIN' : 'panic PIN';
-    const a = await secret(`Choose a ${name}`, 'Next', 'At least 4 digits. It must be different from your PIN.');
+    // It's typed where the real one is, so it has to fit there.
+    const digits = (await api.lock().catch(() => ({}))).kind !== 'password';
+    const a = await secret(`Choose a ${name}`, 'Next', `${digits ? 'At least 4 digits' : 'At least 4 digits, or 8 characters'}. It must be different from your real one.`);
     if (a == null) return;
+    if (digits && !/^\d+$/.test(a)) return toast('Use only digits: your lock screen shows a number pad.');
     const b = await secret('Enter it again', 'Save');
     if (b == null) return;
     if (a !== b) return toast('Those didn’t match. Try again.');
@@ -48,7 +51,7 @@
     save({ panic_hidden: on });
   }
   async function eraseAfter(n) {
-    if (n && !(await confirm(`Erase after ${n} wrong tries?`, 'FluidGallery forgets this library (albums, people, previews, settings) after that many wrong PINs in a row. It warns 3 tries before. Your photo files and backups stay.', 'Turn on', true))) return load();
+    if (n && !(await confirm(`Erase after ${n} wrong tries?`, 'FluidGallery forgets this library (albums, people, previews, settings) after that many wrong PINs in a row. It warns 3 tries before. Your photo files and backups stay. Encrypted hidden photos can then only be opened with your recovery key.', 'Turn on', true))) return load();
     save({ erase_after: n });
   }
   async function leakCheck() {
@@ -65,7 +68,7 @@
     <h3>App lock</h3>
     <div class="rows">
       {#if !st.lockSet}
-        <div class="row muted">Set a PIN below first. The app lock, decoy and panic PINs all build on it.</div>
+        <div class="row muted">Set a PIN or password above first. The app lock, decoy and panic PINs all build on it.</div>
       {:else if !proven}
         <div class="row"><span class="grow muted">Enter your PIN to change these.</span><button class="btn sm" onclick={() => (unlocking = true)}><Icon name="lock" size={16} />Enter PIN</button></div>
       {/if}
@@ -102,7 +105,7 @@
         {#if s.panic.set}<button class="btn sm ghost" disabled={!proven} onclick={() => removePin('panic')}>Turn off</button>{/if}
         <button class="btn sm" disabled={!proven} onclick={() => newPin('panic')}>{s.panic.set ? 'Change' : 'Set up'}</button></div>
       {#if s.panic.set}
-        <div class="row col"><small class="muted">It erases FluidGallery’s catalog, albums, people, previews, edit history, settings, backup settings and linked devices, and stops watching your folders, so the app opens empty. Your photo files stay, unless you turn on the option below.</small></div>
+        <div class="row col"><small class="muted">It erases FluidGallery’s catalog, albums, people, previews, edit history, settings, backup settings and linked devices, and stops watching your folders, so the app opens empty. Your photo files stay, unless you turn on the option below. Encrypted hidden photos stay too, but then only your recovery key opens them.</small></div>
         <label class="row"><span class="two grow"><b>Also delete hidden photo files</b><small class="muted">Deletes the files of hidden photos and videos from this device for good.</small></span>
           <input type="checkbox" class="sw" checked={s.panic.hidden} disabled={!proven} onchange={(e) => panicHidden(e.target.checked)} /></label>
       {/if}

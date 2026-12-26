@@ -2,8 +2,20 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-26
 
+- **Hidden photos are encrypted and gone from other gallery apps.** Until now hiding only took them
+  out of FluidGallery's own library. After you turn encryption on, hidden photos and videos,
+  their previews, names and places are locked away on the device. Only your PIN, your password or
+  your recovery key opens them, and unhiding puts the same file back where it was. FluidGallery
+  offers it when you hide something or open Hidden, and it covers what you hid before too.
+  **Save the recovery key**: if you forget the PIN or remove the app, nothing else opens them.
+- **A PIN as long as you like, or a password.** The PIN used to stop at 12 digits. Now it can have up
+  to 256, or you choose a password with any characters. The most common ones are refused.
+- **Stronger protection against guessing.** PINs and passwords are stored with Argon2id, and closing
+  the app no longer gives new tries after wrong ones. Your current PIN keeps working.
+- **Android** needs its "All files access" permission to encrypt hidden photos, as it can't take the
+  readable file away without it. If that isn't allowed, the photo stays as it was and Hidden says so.
 - **Select photos by dragging.** Hold a photo, then drag to select everything up to your finger.
   Drag back to let go of some, and keep your finger near the top or bottom edge to scroll on.
   While you're selecting, a sideways swipe starts it without holding, and starting on a selected
