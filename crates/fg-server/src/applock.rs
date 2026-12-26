@@ -11,7 +11,7 @@
 //! `lock_panic_hash`, `lock_panic_hidden` (also delete hidden files), `lock_erase_after`.
 
 use crate::api::{bad, ApiError, R};
-use crate::auth::{eq, hash_secret, token};
+use crate::auth::token;
 use crate::App;
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
@@ -109,6 +109,7 @@ pub fn open_when_locked(p: &str) -> bool {
             | "/api/app/unlock"
             | "/api/app/lock"
             | "/api/lock"
+            | "/api/vault/recover"
     ) || crate::links::is_device_route(p)
 }
 
@@ -148,6 +149,10 @@ pub fn decoy_empty(p: &str) -> Option<Value> {
         "/api/backups" => Some(json!({ "dests": [], "job": null })),
         "/api/links" => Some(json!({
             "device": { "id": "", "name": "This device" }, "invite": null, "peers": []
+        })),
+        "/api/vault" => Some(json!({
+            "on": false, "encrypted": 0, "waiting": 0, "working": false, "error": null,
+            "elsewhere": false, "readOnly": false
         })),
         "/api/cleanup" => Some(json!({
             "duplicates": 0, "duplicate_bytes": 0, "screenshots": 0, "screenshot_bytes": 0,
@@ -291,7 +296,7 @@ fn policy(st: &App) -> crate::auth::Policy {
 pub fn wipe(st: &App) {
     let hidden = flag(st, "lock_panic_hidden");
     st.app_tokens.revoke_all();
-    st.unlocks.revoke_all();
+    st.lock_hidden();
     if let Err(e) = st.lib.panic_wipe(hidden) {
         eprintln!("fluidgallery: erase failed: {e}");
     }
@@ -312,9 +317,15 @@ pub enum Typed {
     Wrong,
 }
 
-pub fn check_pin(st: &App, pin: &str) -> Typed {
-    let h = hash_secret(&st.salt, pin);
-    let is = |k: &str| setting(st, k).is_some_and(|v| eq(&v, &h));
+/// Stores a PIN that was set before 0.10 the new way, now that it was typed.
+pub fn upgrade(st: &App, key: &str, t: &crate::pin::Typed) {
+    if setting(st, key).is_some_and(|v| v != t.stored()) {
+        let _ = st.lib.save_durably(&[(key, t.stored())]);
+    }
+}
+
+pub fn check_pin(st: &App, pin: &crate::pin::Typed) -> Typed {
+    let is = |k: &str| setting(st, k).is_some_and(|v| pin.is(&v));
     if is("lock_hash") {
         Typed::Real
     } else if is("lock_panic_hash") {
@@ -330,6 +341,7 @@ async fn unlock(State(st): State<App>, h: HeaderMap, Json(b): Json<Pin>) -> R<Re
     if setting(&st, "lock_hash").is_none() {
         return Err(bad("no PIN is set"));
     }
+    let _one = st.pin_gate.lock().await;
     let wait = st.throttle.wait_left("lock");
     if wait > 0 {
         return Err(ApiError(
@@ -338,13 +350,16 @@ async fn unlock(State(st): State<App>, h: HeaderMap, Json(b): Json<Pin>) -> R<Re
         ));
     }
     let ok = json!({ "ok": true });
-    match check_pin(&st, &b.pin) {
+    let typed = crate::api::stretch(&st, &b.pin).await?;
+    match check_pin(&st, &typed) {
         Typed::Real => {
-            st.throttle.ok("lock");
+            crate::pin::right(&st);
+            upgrade(&st, "lock_hash", &typed);
             Ok(with_token(&st, &h, Access::Full, ok))
         }
         Typed::Decoy => {
-            st.throttle.ok("lock");
+            crate::pin::right(&st);
+            upgrade(&st, "lock_decoy_hash", &typed);
             let c = decoy_cfg(&st);
             if c.shuffle {
                 let st2 = st.clone();
@@ -362,18 +377,18 @@ async fn unlock(State(st): State<App>, h: HeaderMap, Json(b): Json<Pin>) -> R<Re
         Typed::Panic => {
             let st2 = st.clone();
             let _ = tokio::task::spawn_blocking(move || wipe(&st2)).await;
-            st.throttle.ok("lock");
+            crate::pin::right(&st);
             Ok(with_token(&st, &h, Access::Full, ok))
         }
         Typed::Wrong => {
-            let (n, w) = st.throttle.fail("lock", &policy(&st));
+            let (n, w) = crate::pin::wrong(&st, &policy(&st));
             let erase: u32 = setting(&st, "lock_erase_after")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0);
             if erase > 0 && n >= erase {
                 let st2 = st.clone();
                 let _ = tokio::task::spawn_blocking(move || wipe(&st2)).await;
-                st.throttle.ok("lock");
+                crate::pin::right(&st);
             }
             let left = if erase > 0 && n < erase && erase - n <= 3 {
                 Some(erase - n)
@@ -391,7 +406,7 @@ async fn unlock(State(st): State<App>, h: HeaderMap, Json(b): Json<Pin>) -> R<Re
 
 async fn lock(State(st): State<App>) -> Response {
     st.app_tokens.revoke_all();
-    st.unlocks.revoke_all();
+    st.lock_hidden();
     let mut r = Json(json!({ "ok": true })).into_response();
     r.headers_mut().insert(
         header::SET_COOKIE,
@@ -414,17 +429,14 @@ async fn set_pin(State(st): State<App>, h: HeaderMap, Json(b): Json<SetPin>) -> 
         "panic" => "lock_panic_hash",
         _ => return Err(bad("kind is decoy or panic")),
     };
-    let n = b.pin.chars().count();
-    if !(4..=64).contains(&n) {
-        return Err(bad("use at least 4 characters"));
-    }
-    let hash = hash_secret(&st.salt, &b.pin);
+    crate::pin::check_new(&b.pin, crate::pin::kind_of(&b.pin)).map_err(|e| bad(&e))?;
+    let typed = crate::api::stretch(&st, &b.pin).await?;
     for other in ["lock_hash", "lock_decoy_hash", "lock_panic_hash"] {
-        if other != key && setting(&st, other).is_some_and(|v| eq(&v, &hash)) {
+        if other != key && setting(&st, other).is_some_and(|v| typed.is(&v)) {
             return Err(bad("use a PIN that's different from your other PINs"));
         }
     }
-    st.lib.set_setting(key, &hash)?;
+    st.lib.set_setting(key, &typed.stored())?;
     if key == "lock_decoy_hash" && decoy_count(&st) == 0 {
         let c = decoy_cfg(&st);
         let ids = st.lib.roll_decoy(&c)?;
@@ -522,8 +534,8 @@ async fn decoy_save(
     Ok(Json(json!({ "ok": true, "count": n })))
 }
 
-/// Hidden leak check: where else could a hidden photo be seen? Honest answers only: a hidden
-/// photo is still a file in your folders, so other apps can open it.
+/// Hidden leak check: where else could a hidden photo be seen? Honest answers only: one that
+/// isn't encrypted (yet) is still a file in your folders, so other apps can open it.
 async fn leak_check(State(st): State<App>, h: HeaderMap) -> R<Json<Value>> {
     if !crate::api::unlocked(&st, &h) {
         return Err(ApiError(
@@ -543,7 +555,7 @@ async fn leak_check(State(st): State<App>, h: HeaderMap) -> R<Json<Value>> {
         let mut in_gallery = 0;
         for it in &items {
             let p = std::path::Path::new(&it.path);
-            if p.exists() {
+            if !it.encrypted && p.exists() {
                 on_disk += 1;
                 // Android's own gallery and photo pickers skip folders with a .nomedia file.
                 let nomedia = p
@@ -574,15 +586,15 @@ async fn leak_check(State(st): State<App>, h: HeaderMap) -> R<Json<Value>> {
                 {
                     "name": "Previews",
                     "ok": true,
-                    "detail": if android { "Kept in FluidGallery's private storage, which other apps can't read." } else { "Kept in FluidGallery's data folder, not in the system thumbnail cache." }
+                    "detail": if android { "Kept in FluidGallery's private storage, which other apps can't read, and encrypted with the photo." } else { "Kept in FluidGallery's data folder, not in the system thumbnail cache, and encrypted with the photo." }
                 },
                 {
                     "name": if android { "The system gallery and photo pickers" } else { "Other apps and file managers" },
                     "ok": if android { in_gallery == 0 } else { on_disk == 0 },
                     "count": if android { in_gallery } else { on_disk },
                     "detail": if android {
-                        if in_gallery == 0 { "None of your hidden items show there.".to_string() } else { format!("{in_gallery} hidden items are still files in folders that the system gallery and other apps can see. Hiding only takes them out of FluidGallery's views.") }
-                    } else if on_disk == 0 { "None of your hidden items are files other apps can open.".to_string() } else { format!("{on_disk} hidden items are still files in your folders, so other apps and file managers can open them. Hiding only takes them out of FluidGallery's views.") }
+                        if in_gallery == 0 { "None of your hidden items show there.".to_string() } else { format!("{in_gallery} hidden items are still files in folders that the system gallery and other apps can see. Turn on encryption in Settings › Privacy to lock them away.") }
+                    } else if on_disk == 0 { "None of your hidden items are files other apps can open.".to_string() } else { format!("{on_disk} hidden items are still files in your folders, so other apps and file managers can open them. Turn on encryption in Settings › Privacy to lock them away.") }
                 },
                 {
                     "name": "Backups",

@@ -169,7 +169,7 @@ impl Library {
     pub fn faces_pending(&self) -> Result<usize> {
         let n: i64 = self.db().query_row(
             "SELECT COUNT(*) FROM items i LEFT JOIN faces_done d ON d.item=i.id
-             WHERE i.kind IN ('photo','live') AND i.deleted IS NULL AND i.hash IS NOT NULL
+             WHERE i.kind IN ('photo','live') AND i.deleted IS NULL AND i.vault IS NULL AND i.hash IS NOT NULL
                AND (d.item IS NULL OR d.hash IS NOT i.hash)",
             [],
             |r| r.get(0),
@@ -444,8 +444,7 @@ impl Library {
     pub fn face_thumb(&self, id: i64, size: u32) -> Result<Vec<u8>> {
         let f = self.face(id)?;
         let it = self.item(f.item)?;
-        let p = thumb::get(self, &it, thumb::LARGE)?;
-        let img = image::open(p)?;
+        let img = image::load_from_memory(&thumb::bytes(self, &it, thumb::LARGE)?)?;
         let (w, h) = (img.width() as f64, img.height() as f64);
         let side = (f.w * w).max(f.h * h) * 1.5;
         let cx = (f.x + f.w / 2.0) * w;

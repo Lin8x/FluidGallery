@@ -110,6 +110,7 @@ pub fn router(st: App) -> Router {
         .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024));
     #[cfg(feature = "ai")]
     let api = api.merge(crate::ai::router());
+    let api = api.merge(crate::vault::router());
     api.merge(crate::backups::router())
         .merge(crate::edits::router())
         .merge(crate::links::router())
@@ -244,6 +245,7 @@ async fn status(State(st): State<App>, h: HeaderMap) -> R<Json<Value>> {
             v["ai"] = json!(crate::ai::helper().is_some());
             v["aiOn"] = json!(crate::ai::on(&st));
         }
+        v["encrypted"] = json!(st.lib.vault_on());
         v["lockSet"] = json!(st.lib.setting("lock_hash")?.is_some());
         v["unlocked"] = json!(!decoy && unlocked(&st, &h));
     }
@@ -411,6 +413,10 @@ impl ListQ {
     }
 }
 
+pub(crate) fn need_unlocked(st: &App, h: &HeaderMap) -> R<()> {
+    need_unlock(st, h, View::Hidden)
+}
+
 fn need_unlock(st: &App, h: &HeaderMap, view: View) -> R<()> {
     if view == View::Hidden && !unlocked(st, h) {
         return Err(ApiError(StatusCode::FORBIDDEN, "locked".into()));
@@ -424,7 +430,14 @@ async fn list(State(st): State<App>, h: HeaderMap, Query(q): Query<ListQ>) -> R<
     need_unlock(&st, &h, f.view)?;
     let f2 = f.clone();
     let total = blocking(&st, move |l| l.count(&f2)).await?;
-    let items = blocking(&st, move |l| l.list(&f)).await?;
+    let items = blocking(&st, move |l| {
+        let mut v = l.list(&f)?;
+        if f.view == View::Hidden {
+            v.iter_mut().for_each(|it| l.vault_reveal(it));
+        }
+        Ok(v)
+    })
+    .await?;
     Ok(Json(json!({ "total": total, "items": items })))
 }
 
@@ -476,10 +489,23 @@ async fn visible_item(st: &App, h: &HeaderMap, id: i64) -> R<fg_core::Item> {
 }
 
 async fn item(State(st): State<App>, h: HeaderMap, Path(id): Path<i64>) -> R<Json<Value>> {
-    let it = visible_item(&st, &h, id).await?;
+    let mut it = visible_item(&st, &h, id).await?;
     let p = it.path.clone();
     let tags = if it.missing {
         vec![]
+    } else if it.encrypted {
+        let r = it.clone();
+        it = blocking(&st, move |l| {
+            l.vault_reveal(&mut it);
+            Ok(it)
+        })
+        .await?;
+        blocking(&st, move |l| {
+            Ok(l.vault_reader(&r)
+                .map(fg_core::meta::all_tags_in)
+                .unwrap_or_default())
+        })
+        .await?
     } else {
         tokio::task::spawn_blocking(move || fg_core::meta::all_tags(std::path::Path::new(&p)))
             .await
@@ -536,6 +562,7 @@ async fn thumb(
     // A preview that has to be made waits for a free core. One the page stopped waiting for
     // (it scrolled past) never starts, so the photos on screen now come first, and the
     // background work steps aside meanwhile.
+    let hidden = it.hidden;
     let cached = fg_core::thumb::path(&st.lib, id, fg_core::thumb::size_for(size));
     let _turn = if tokio::fs::try_exists(&cached).await.unwrap_or(false) {
         None
@@ -544,28 +571,35 @@ async fn thumb(
         Some((busy, st.thumb_slots.acquire().await.ok()))
     };
     let st2 = st.clone();
-    let res = tokio::task::spawn_blocking(move || fg_core::thumb::get(&st2.lib, &it, size))
+    let res = tokio::task::spawn_blocking(move || fg_core::thumb::bytes(&st2.lib, &it, size))
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     match res {
-        Ok(p) => {
-            let data = tokio::fs::read(&p)
-                .await
-                .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            Ok((
-                [
-                    (header::CONTENT_TYPE, "image/jpeg"),
-                    (header::CACHE_CONTROL, "private, max-age=86400"),
-                ],
-                data,
-            )
-                .into_response())
-        }
+        Ok(data) => Ok((
+            [
+                (header::CONTENT_TYPE, "image/jpeg"),
+                (
+                    header::CACHE_CONTROL,
+                    keep(hidden, "private, max-age=86400"),
+                ),
+            ],
+            data,
+        )
+            .into_response()),
         // The browser can make this one (a video frame or a format only it can decode).
         Err(fg_core::Error::Invalid(m)) if m == "needs-client" => {
             Err(ApiError(StatusCode::NOT_FOUND, "needs-client".into()))
         }
         Err(e) => Err(ApiError(StatusCode::NOT_FOUND, format!("no preview: {e}"))),
+    }
+}
+
+/// Hidden items never go into the browser's cache, which is on disk and not encrypted.
+fn keep(hidden: bool, otherwise: &'static str) -> &'static str {
+    if hidden {
+        "no-store"
+    } else {
+        otherwise
     }
 }
 
@@ -687,19 +721,41 @@ async fn file(
     Query(q): Query<FileQ>,
     req: Request,
 ) -> R<Response> {
-    let it = visible_item(&st, &h, id).await?;
+    let mut it = visible_item(&st, &h, id).await?;
     if it.missing {
         return Err(ApiError(
             StatusCode::GONE,
             "the original isn't on this device any more".into(),
         ));
     }
+    let sealed = it.encrypted.then(|| it.clone());
+    if sealed.is_some() {
+        // Its real name, for downloads.
+        it = blocking(&st, move |l| {
+            l.vault_reveal(&mut it);
+            Ok(it)
+        })
+        .await?;
+    }
     if q.strip == Some(1) {
         let mime = it.mime.clone();
-        let path = it.path.clone();
-        let data = tokio::fs::read(&path)
-            .await
-            .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?;
+        // FFmpeg reads a file: a readable copy of an encrypted video, removed when it's done.
+        let plain = match &sealed {
+            Some(s) if it.kind == "video" => {
+                let s = s.clone();
+                Some(blocking(&st, move |l| l.vault_plain(&s, false)).await?)
+            }
+            _ => None,
+        };
+        let path = plain
+            .as_ref()
+            .map_or_else(|| it.path.clone(), |p| p.path.to_string_lossy().to_string());
+        let data = match sealed.filter(|_| plain.is_none()) {
+            Some(s) => blocking(&st, move |l| l.vault_reader(&s)?.all()).await?,
+            None => tokio::fs::read(&path)
+                .await
+                .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?,
+        };
         let out = if it.kind == "video" {
             strip_video(&st, &path, data, mime).await?
         } else {
@@ -723,6 +779,29 @@ async fn file(
             header::CONTENT_DISPOSITION,
             HeaderValue::from_str(&disposition(&it.name)).map_err(|_| bad("name"))?,
         );
+        return Ok(r);
+    }
+    if let Some(s) = sealed {
+        let original = q.original == Some(1);
+        let r = blocking(&st, move |l| {
+            if original {
+                l.vault_original(id)
+            } else {
+                l.vault_reader(&s).map(Some)
+            }
+        })
+        .await?
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "not edited".into()))?;
+        let want = h.get(header::RANGE).and_then(|v| v.to_str().ok());
+        let mut r = crate::vault::serve(r, &it.mime, want);
+        if q.download == Some(1) {
+            r.headers_mut().insert(
+                header::CONTENT_DISPOSITION,
+                HeaderValue::from_str(&disposition(&it.name)).map_err(|_| bad("name"))?,
+            );
+        }
+        r.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         return Ok(r);
     }
     let path = if q.original == Some(1) {
@@ -752,7 +831,7 @@ async fn file(
     }
     r.headers_mut().insert(
         header::CACHE_CONTROL,
-        HeaderValue::from_static("private, max-age=3600"),
+        HeaderValue::from_static(keep(it.hidden, "private, max-age=3600")),
     );
     Ok(r)
 }
@@ -840,14 +919,22 @@ async fn check_ids_unlocked(st: &App, h: &HeaderMap, ids: &[i64]) -> R<()> {
     }
 }
 
-async fn patch(State(st): State<App>, h: HeaderMap, Json(b): Json<PatchBody>) -> R<Json<Value>> {
+async fn patch(State(st): State<App>, h: HeaderMap, Json(b): Json<PatchBody>) -> R<Response> {
     check_ids_unlocked(&st, &h, &b.ids).await?;
     // Unhiding needs the lock open too.
     if b.patch.hidden == Some(false) && !unlocked(&st, &h) {
         return Err(ApiError(StatusCode::FORBIDDEN, "locked".into()));
     }
+    let hide = b.patch.hidden == Some(true);
     let n = blocking(&st, move |l| l.patch(&b.ids, &b.patch)).await?;
-    Ok(Json(json!({ "changed": n })))
+    let mut r = Json(json!({ "changed": n })).into_response();
+    if hide && st.lib.vault_on() {
+        crate::vault::encrypt_soon(&st);
+        // Their previews from before are in the browser's cache, which isn't encrypted.
+        r.headers_mut()
+            .insert("clear-site-data", HeaderValue::from_static("\"cache\""));
+    }
+    Ok(r)
 }
 
 async fn trash(State(st): State<App>, h: HeaderMap, Json(b): Json<Ids>) -> R<Json<Value>> {
@@ -1157,6 +1244,9 @@ pub fn start_scan(st: &App) -> bool {
         done.store(true, Ordering::SeqCst);
         let _ = previews.join();
         st.scanning.store(false, Ordering::SeqCst);
+        // Files that a linked device or a restored backup says are hidden.
+        let _ = st.lib.vault_forget_moves();
+        crate::vault::encrypt_soon(&st);
         // A request may have slipped in between the last check and the store.
         if st.rescan.swap(false, Ordering::SeqCst) {
             start_scan(&st);
@@ -1310,7 +1400,7 @@ fn make_previews(st: &App, scan_done: &std::sync::atomic::AtomicBool) {
 
 // ---------- settings ----------
 
-const RESERVED: &[&str] = &["salt", "lock_hash"];
+const RESERVED: &[&str] = &["salt", "lock_hash", "vault_key"];
 
 async fn settings(State(st): State<App>) -> R<Json<Value>> {
     let mut m = blocking(&st, |l| l.settings()).await?;
@@ -1323,6 +1413,7 @@ async fn settings(State(st): State<App>) -> R<Json<Value>> {
             && !k.starts_with("ai_")
             && k != "device_id"
             && k != "shares"
+            && !k.starts_with("vault_")
             && (!k.starts_with("lock_") || k == "lock_policy")
     });
     Ok(Json(Value::Object(m)))
@@ -1340,6 +1431,7 @@ async fn put_settings(
             || k.starts_with("ai_")
             || k == "device_id"
             || k == "shares"
+            || k.starts_with("vault_")
             || (k.starts_with("lock_") && k != "lock_policy")
             || k.len() > 40
             || !k
@@ -1379,6 +1471,7 @@ async fn reset_settings(State(st): State<App>) -> R<Json<Value>> {
         for k in keys {
             let keep = RESERVED.contains(&k.as_str())
                 || k.starts_with("lock_")
+                || k.starts_with("vault_")
                 || k.starts_with("backup_")
                 || k.starts_with("sync_")
                 || k.starts_with("ai_")
@@ -1410,6 +1503,8 @@ fn policy(st: &App) -> auth::Policy {
 
 async fn lock_state(State(st): State<App>, h: HeaderMap) -> R<Json<Value>> {
     Ok(Json(json!({
+        "kind": lock_kind(&st),
+        "recovery": st.lib.vault_on(),
         "set": st.lib.setting("lock_hash")?.is_some(),
         "unlocked": unlocked(&st, &h),
         "wait": st.throttle.wait_left("lock"),
@@ -1422,100 +1517,163 @@ struct PinBody {
     pin: String,
     /// Required to change an existing PIN.
     current: Option<String>,
+    /// "pin" or "password", for a new one.
+    kind: Option<String>,
 }
 
-fn pin_ok(p: &str) -> bool {
-    (4..=64).contains(&p.chars().count())
+/// What the lock screen asks for: a number pad or a text field.
+fn lock_kind(st: &App) -> String {
+    st.lib
+        .setting("lock_kind")
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "pin".into())
 }
 
-async fn lock_set(State(st): State<App>, Json(b): Json<PinBody>) -> R<Json<Value>> {
-    if !pin_ok(&b.pin) {
-        return Err(bad("use at least 4 characters"));
+pub(crate) async fn stretch(st: &App, typed: &str) -> R<crate::pin::Typed> {
+    let typed = typed.to_string();
+    crate::vault::off_thread(st, move |st| Ok(crate::pin::stretch(st, &typed)?)).await
+}
+
+fn wait_over(st: &App) -> R<()> {
+    match st.throttle.wait_left("lock") {
+        0 => Ok(()),
+        w => Err(ApiError(
+            StatusCode::TOO_MANY_REQUESTS,
+            format!("wait {w} seconds"),
+        )),
     }
-    if let Some(old) = st.lib.setting("lock_hash")? {
-        let wait = st.throttle.wait_left("lock");
-        if wait > 0 {
-            return Err(ApiError(
-                StatusCode::TOO_MANY_REQUESTS,
-                format!("wait {wait} seconds"),
-            ));
-        }
-        let cur = b.current.as_deref().unwrap_or("");
-        if !auth::eq(&old, &auth::hash_secret(&st.salt, cur)) {
-            let (_, w) = st.throttle.fail("lock", &policy(&st));
-            return Err(ApiError(
-                StatusCode::UNAUTHORIZED,
-                if w > 0 {
-                    format!("wrong PIN, wait {w} seconds")
-                } else {
-                    "wrong PIN".into()
-                },
-            ));
-        }
-        st.throttle.ok("lock");
+}
+
+/// Checks the real PIN, counting a wrong one.
+pub(crate) async fn real_pin(st: &App, typed: &str) -> R<crate::pin::Typed> {
+    let _one = st.pin_gate.lock().await;
+    real_pin_held(st, typed).await
+}
+
+/// [`real_pin`] for callers that hold `pin_gate`.
+pub(crate) async fn real_pin_held(st: &App, typed: &str) -> R<crate::pin::Typed> {
+    wait_over(st)?;
+    let t = stretch(st, typed).await?;
+    let Some(old) = st.lib.setting("lock_hash")? else {
+        return Err(bad("no PIN is set"));
+    };
+    if !t.is(&old) {
+        let (_, w) = crate::pin::wrong(st, &policy(st));
+        return Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            if w > 0 {
+                format!("wrong PIN, wait {w} seconds")
+            } else {
+                "wrong PIN".into()
+            },
+        ));
     }
-    let new = auth::hash_secret(&st.salt, &b.pin);
+    crate::pin::right(st);
+    Ok(t)
+}
+
+/// Saves a new PIN or password, and the vault's key sealed with it, in one go. The vault must be
+/// open when there is one.
+pub(crate) async fn save_pin(st: &App, new: &str, kind: &str) -> R<()> {
+    let t = stretch(st, new).await?;
     for other in ["lock_decoy_hash", "lock_panic_hash"] {
-        if st.lib.setting(other)?.is_some_and(|v| auth::eq(&v, &new)) {
+        if st.lib.setting(other)?.is_some_and(|v| t.is(&v)) {
             return Err(bad(
                 "use a PIN that's different from your decoy and panic PINs",
             ));
         }
     }
-    st.lib.set_setting("lock_hash", &new)?;
+    let kind = if kind == "pin" { "pin" } else { "password" };
+    crate::vault::off_thread(st, move |st| {
+        Ok(st.lib.vault_change_pin(
+            &t.kek,
+            &[("lock_hash", t.stored()), ("lock_kind", kind.into())],
+        )?)
+    })
+    .await?;
     st.unlocks.revoke_all();
-    Ok(Json(json!({ "ok": true })))
+    Ok(())
+}
+
+/// Lets this client into Hidden.
+pub(crate) fn unlocked_answer(st: &App, h: &HeaderMap, mut body: Value) -> Response {
+    let t = st.unlocks.grant();
+    body["token"] = json!(t);
+    body["ttl"] = json!(auth::UNLOCK_TTL.as_secs());
+    crate::vault::after_unlock(st);
+    let mut r = Json(body).into_response();
+    let c = format!(
+        "fg_u={t}; Path=/api; HttpOnly; SameSite=Strict{}",
+        secure_cookie(h)
+    );
+    if let Ok(v) = HeaderValue::from_str(&c) {
+        r.headers_mut().insert(header::SET_COOKIE, v);
+    }
+    r
+}
+
+async fn lock_set(State(st): State<App>, h: HeaderMap, Json(b): Json<PinBody>) -> R<Response> {
+    let kind = b
+        .kind
+        .as_deref()
+        .unwrap_or_else(|| crate::pin::kind_of(&b.pin));
+    crate::pin::check_new(&b.pin, kind).map_err(|e| bad(&e))?;
+    let _one = st.pin_gate.lock().await;
+    if st.lib.setting("lock_hash")?.is_some() {
+        let t = real_pin_held(&st, b.current.as_deref().unwrap_or("")).await?;
+        if st.lib.vault_on() && !st.lib.vault_unlock(&t.kek)? {
+            return Err(bad(
+                "your PIN doesn't open the key for hidden items; use your recovery key",
+            ));
+        }
+    }
+    save_pin(&st, &b.pin, kind).await?;
+    // Whoever just typed it is in.
+    Ok(unlocked_answer(&st, &h, json!({ "ok": true })))
 }
 
 async fn lock_unlock(State(st): State<App>, h: HeaderMap, Json(b): Json<PinBody>) -> R<Response> {
-    let Some(hash) = st.lib.setting("lock_hash")? else {
+    if st.lib.setting("lock_hash")?.is_none() {
         return Err(bad("no PIN is set"));
-    };
-    let wait = st.throttle.wait_left("lock");
-    if wait > 0 {
-        return Err(ApiError(
-            StatusCode::TOO_MANY_REQUESTS,
-            format!("wait {wait} seconds"),
-        ));
     }
-    if matches!(
-        crate::applock::check_pin(&st, &b.pin),
-        crate::applock::Typed::Panic
-    ) {
-        // The panic PIN works at every PIN prompt. Afterwards it looks like a wrong PIN.
-        let st2 = st.clone();
-        let _ = tokio::task::spawn_blocking(move || crate::applock::wipe(&st2)).await;
-        return Ok((
-            StatusCode::UNAUTHORIZED,
-            Json(json!({ "error": "wrong PIN" })),
-        )
-            .into_response());
+    let _one = st.pin_gate.lock().await;
+    wait_over(&st)?;
+    let t = stretch(&st, &b.pin).await?;
+    match crate::applock::check_pin(&st, &t) {
+        crate::applock::Typed::Real => {
+            crate::pin::right(&st);
+            crate::applock::upgrade(&st, "lock_hash", &t);
+            let lib = crate::vault::off_thread(&st, move |st| Ok(st.lib.vault_unlock(&t.kek)?));
+            let open = lib.await?;
+            if !open && st.lib.vault_on() {
+                eprintln!("fluidgallery: the PIN doesn't open the key for hidden items");
+            }
+            Ok(unlocked_answer(&st, &h, json!({ "ok": true })))
+        }
+        crate::applock::Typed::Panic => {
+            // The panic PIN works at every PIN prompt. Afterwards it looks like a wrong PIN.
+            let st2 = st.clone();
+            let _ = tokio::task::spawn_blocking(move || crate::applock::wipe(&st2)).await;
+            Ok((
+                StatusCode::UNAUTHORIZED,
+                Json(json!({ "error": "wrong PIN" })),
+            )
+                .into_response())
+        }
+        _ => {
+            let (n, w) = crate::pin::wrong(&st, &policy(&st));
+            Ok((
+                StatusCode::UNAUTHORIZED,
+                Json(json!({ "error": "wrong PIN", "tries": n, "wait": w })),
+            )
+                .into_response())
+        }
     }
-    if !auth::eq(&hash, &auth::hash_secret(&st.salt, &b.pin)) {
-        let (n, w) = st.throttle.fail("lock", &policy(&st));
-        return Ok((
-            StatusCode::UNAUTHORIZED,
-            Json(json!({ "error": "wrong PIN", "tries": n, "wait": w })),
-        )
-            .into_response());
-    }
-    st.throttle.ok("lock");
-    let t = st.unlocks.grant();
-    let mut r =
-        Json(json!({ "ok": true, "token": t, "ttl": auth::UNLOCK_TTL.as_secs() })).into_response();
-    let c = format!(
-        "fg_u={t}; Path=/api; HttpOnly; SameSite=Strict{}",
-        secure_cookie(&h)
-    );
-    r.headers_mut().insert(
-        header::SET_COOKIE,
-        HeaderValue::from_str(&c).map_err(|_| bad("cookie"))?,
-    );
-    Ok(r)
 }
 
 async fn lock_lock(State(st): State<App>) -> Response {
-    st.unlocks.revoke_all();
+    st.lock_hidden();
     let mut r = Json(json!({ "ok": true })).into_response();
     r.headers_mut().insert(
         header::SET_COOKIE,

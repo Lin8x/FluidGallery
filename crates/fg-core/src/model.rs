@@ -31,12 +31,19 @@ pub struct Item {
     pub deleted: Option<i64>,
     pub missing: bool,
     pub hash: Option<String>,
+    /// The file is encrypted (see `vault`): `path` is the encrypted file, and the name, place and
+    /// camera are empty until `Library::vault_reveal`.
+    #[serde(default)]
+    pub encrypted: bool,
+    #[serde(skip)]
+    pub sealed: Option<Vec<u8>>,
 }
 
-pub(crate) const ITEM_COLS: &str = "id,path,name,kind,mime,size,width,height,taken,duration,lat,lon,make,model,lens,iso,fnumber,exposure,focal,orient,fav,hidden,deleted,missing,hash";
+pub(crate) const ITEM_COLS: &str = "id,path,name,kind,mime,size,width,height,taken,duration,lat,lon,make,model,lens,iso,fnumber,exposure,focal,orient,fav,hidden,deleted,missing,hash,vault";
 
 impl Item {
     pub(crate) fn from_row(r: &Row) -> rusqlite::Result<Self> {
+        let sealed: Option<Vec<u8>> = r.get(25)?;
         Ok(Self {
             id: r.get(0)?,
             path: r.get(1)?,
@@ -63,6 +70,8 @@ impl Item {
             deleted: r.get(22)?,
             missing: r.get::<_, i64>(23)? != 0,
             hash: r.get(24)?,
+            encrypted: sealed.is_some(),
+            sealed,
         })
     }
 }
@@ -109,7 +118,17 @@ impl Library {
         .ok_or(Error::NotFound)
     }
 
+    /// Showing encrypted items again puts their files back first, which needs the vault open.
+    /// Hidden ones are encrypted afterwards, by `vault_hide`.
     pub fn patch(&self, ids: &[i64], p: &ItemPatch) -> Result<usize> {
+        if p.hidden == Some(false) {
+            for id in ids {
+                match self.vault_show(*id) {
+                    Ok(()) | Err(Error::NotFound) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
         self.hash_now(ids)?;
         let mut db = self.db();
         let tx = db.transaction()?;

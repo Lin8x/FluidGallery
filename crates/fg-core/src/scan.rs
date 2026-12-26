@@ -165,6 +165,7 @@ impl Library {
         }
         self.add_new(&fresh, &mut rep)?;
         progress(&rep);
+        // Encrypted items are in a folder scans skip; `check_missing` looks at those.
         // Anything under this root we didn't see is missing now.
         let prefix = format!(
             "{}{}",
@@ -175,7 +176,7 @@ impl Library {
         let gone: Vec<i64> = {
             let db = self.db();
             let mut st = db.prepare(
-                "SELECT id,path FROM items WHERE missing=0 AND substr(path,1,length(?1))=?1",
+                "SELECT id,path FROM items WHERE missing=0 AND vault IS NULL AND substr(path,1,length(?1))=?1",
             )?;
             let rows = st.query_map([&prefix], |r| {
                 Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
@@ -307,7 +308,7 @@ impl Library {
 
     /// Hashes one item's file if that wasn't done yet. A file that can't be read, or that
     /// changed since it was listed, is left for the next scan.
-    fn hash_item(&self, id: i64) -> Result<bool> {
+    pub(crate) fn hash_item(&self, id: i64) -> Result<bool> {
         let row: Option<(String, String, i64, i64)> = self
             .db()
             .query_row(
@@ -407,11 +408,15 @@ impl Library {
             rep.moved += 1;
             return Ok(Some(id));
         }
-        db.execute(
+        let n = db.execute(
             "INSERT INTO items(path,name,kind,mime,size,mtime,hash,width,height,taken,duration,lat,lon,make,model,lens,iso,fnumber,exposure,focal,orient,added)
              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             params![path, name, kind, mime, size, mtime, hash, b.width, b.height, taken, b.duration, b.lat, b.lon, b.make, b.model, b.lens, b.iso, b.fnumber, b.exposure, b.focal, b.orient, now()],
         )?;
+        if n == 0 {
+            // Hidden and encrypted a moment ago (see `vault`).
+            return Ok(None);
+        }
         rep.added += 1;
         Ok(Some(db.last_insert_rowid()))
     }
@@ -539,7 +544,7 @@ impl Library {
         let all: Vec<(i64, String, String)> = {
             let db = self.db();
             let mut st = db.prepare(
-                "SELECT id,path,kind FROM items WHERE deleted IS NULL AND missing=0 ORDER BY taken DESC, id DESC",
+                "SELECT id,path,kind FROM items WHERE deleted IS NULL AND missing=0 AND vault IS NULL ORDER BY taken DESC, id DESC",
             )?;
             let mut rows = st.query([])?;
             let mut v = Vec::new();

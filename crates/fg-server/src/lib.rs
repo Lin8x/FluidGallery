@@ -10,10 +10,12 @@ pub mod backups;
 pub mod edits;
 pub mod folders;
 pub mod links;
+pub mod pin;
 pub mod release_sig;
 pub mod shares;
 pub mod stores;
 pub mod updates;
+pub mod vault;
 pub mod watch;
 pub mod web;
 
@@ -90,6 +92,9 @@ pub struct State {
     pub unlocks: auth::Unlocks,
     pub app_tokens: applock::Tokens,
     pub throttle: auth::Throttle,
+    /// One PIN is checked at a time, so many at once can't slip past the wait after wrong ones.
+    pub pin_gate: tokio::sync::Mutex<()>,
+    pub vault: vault::Work,
     pub scanning: AtomicBool,
     pub rescan: AtomicBool,
     pub last_scan: Mutex<Option<fg_core::ScanReport>>,
@@ -106,6 +111,25 @@ pub struct State {
     pub backups: backups::Jobs,
     #[cfg(feature = "ai")]
     pub ai: ai::Ai,
+}
+
+impl State {
+    /// Locks Hidden everywhere.
+    pub fn lock_hidden(&self) {
+        self.unlocks.revoke_all();
+        self.vault.forget();
+        self.lib.vault_lock();
+    }
+    fn close_vault(&self) {
+        // Somebody is just coming in: the key is open a moment before their token exists.
+        let Ok(_none) = self.pin_gate.try_lock() else {
+            return;
+        };
+        if self.lib.vault_is_open() && !self.unlocks.any() {
+            self.vault.forget();
+            self.lib.vault_lock();
+        }
+    }
 }
 
 pub type App = Arc<State>;
@@ -169,6 +193,14 @@ pub fn open(cfg: Config) -> Result<App, String> {
             let _ = lib.set_setting("default_folders", "1");
         }
     }
+    if !cfg.read_only {
+        // Before anything is scanned: a move into or out of the vault may have been cut off.
+        if let Err(e) = lib.vault_finish() {
+            eprintln!("fluidgallery: can't finish hiding an item: {e}");
+        }
+    }
+    let throttle = auth::Throttle::new();
+    pin::restore(&lib, &throttle);
     let salt = match lib.setting("salt") {
         Ok(Some(s)) => s,
         _ => {
@@ -182,7 +214,9 @@ pub fn open(cfg: Config) -> Result<App, String> {
         sessions: auth::Sessions::new(),
         unlocks: auth::Unlocks::new(),
         app_tokens: applock::Tokens::default(),
-        throttle: auth::Throttle::new(),
+        throttle,
+        pin_gate: Default::default(),
+        vault: Default::default(),
         scanning: AtomicBool::new(false),
         rescan: AtomicBool::new(false),
         last_scan: Mutex::new(None),
@@ -210,6 +244,15 @@ pub fn spawn_background(state: &App) {
     #[cfg(feature = "ai")]
     ai::spawn(state);
     watch::spawn(state);
+    vault::encrypt_soon(state);
+    let st = state.clone();
+    tokio::spawn(async move {
+        // The key for hidden items leaves memory once nobody has Hidden open.
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+            st.close_vault();
+        }
+    });
     let st = state.clone();
     tokio::spawn(async move {
         // In the desktop and Android apps, let the window load first: the first check reads

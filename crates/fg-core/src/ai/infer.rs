@@ -258,7 +258,7 @@ impl Library {
             let db = self.db();
             let mut st = db.prepare(
                 "SELECT i.id, i.hash FROM items i LEFT JOIN faces_done d ON d.item=i.id
-                 WHERE i.kind IN ('photo','live') AND i.deleted IS NULL AND i.hash IS NOT NULL
+                 WHERE i.kind IN ('photo','live') AND i.deleted IS NULL AND i.vault IS NULL AND i.hash IS NOT NULL
                    AND (d.item IS NULL OR d.hash IS NOT i.hash)
                  ORDER BY i.taken DESC LIMIT ?",
             )?;
@@ -368,10 +368,13 @@ impl SubjectModel {
 impl Library {
     /// The subject mask of an item, as a PNG the size of the upright image (at most 2048
     /// pixels on the long side; the editor scales it to fit).
-    pub fn subject_mask(&self, m: &SubjectModel, id: i64) -> Result<Vec<u8>> {
+    /// `file` is a readable copy of an encrypted item, which this process has no key for.
+    pub fn subject_mask(&self, m: &SubjectModel, id: i64, file: Option<&Path>) -> Result<Vec<u8>> {
         let it = self.item(id)?;
         // The editor always starts from the untouched original, so the mask must too.
-        let img = if let Some(orig) = self.original_path(id)?.filter(|p| p.exists()) {
+        let img = if let Some(f) = file {
+            thumb::decode(f)?
+        } else if let Some(orig) = self.original_path(id)?.filter(|p| p.exists()) {
             thumb::decode(&orig)?
         } else if it.missing {
             image::open(thumb::get(self, &it, thumb::LARGE)?)?

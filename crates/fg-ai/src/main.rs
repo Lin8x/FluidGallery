@@ -7,7 +7,8 @@
 //!
 //! ```text
 //! fluidgallery-ai faces --data DIR         find faces in new photos; one JSON line per batch
-//! fluidgallery-ai mask --data DIR --id N   subject mask of item N as a PNG on stdout
+//! fluidgallery-ai mask --data DIR --id N [--file F]   subject mask of item N as a PNG on
+//!                                          stdout; F is a readable copy of an encrypted item
 //! ```
 
 use fg_core::ai::{self, infer};
@@ -76,7 +77,9 @@ fn run(args: &[String]) -> Result<(), String> {
                 .and_then(|v| v.parse().ok())
                 .ok_or("--id N is needed")?;
             let m = infer::SubjectModel::load(&models).map_err(|e| e.to_string())?;
-            let png = lib.subject_mask(&m, id).map_err(|e| e.to_string())?;
+            let png = lib
+                .subject_mask(&m, id, flag(args, "--file").map(PathBuf::from).as_deref())
+                .map_err(|e| e.to_string())?;
             std::io::stdout().write_all(&png).map_err(|e| e.to_string())
         }
     }

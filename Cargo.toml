@@ -8,6 +8,12 @@ edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/Lin8x/FluidGallery"
 
+# Deriving a key from a PIN takes seconds without optimization, which tests would wait for.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
 [profile.release]
 opt-level = "s"
 lto = true

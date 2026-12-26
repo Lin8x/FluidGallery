@@ -584,8 +584,16 @@ impl Library {
             return Err(Error::Invalid("that isn't a video on this device".into()));
         }
         check(parts, it.duration)?;
-        let src = PathBuf::from(&it.path);
-        let out_dir = match dir {
+        // FFmpeg needs a file it can read: a copy in the app's own folder for as long as it
+        // runs, next to which its output goes until that's encrypted too.
+        let plain = it
+            .encrypted
+            .then(|| self.vault_plain(&it, false))
+            .transpose()?;
+        let src = plain
+            .as_ref()
+            .map_or_else(|| PathBuf::from(&it.path), |p| p.path.clone());
+        let out_dir = match dir.filter(|_| plain.is_none()) {
             Some(d) => {
                 std::fs::create_dir_all(d)?;
                 let root = d.to_string_lossy().to_string();
@@ -641,6 +649,10 @@ impl Library {
         }
         let mut ids = Vec::new();
         for m in made {
+            if plain.is_some() {
+                ids.push(self.add_hidden_video(&it, &m)?);
+                continue;
+            }
             // Keep the original's date: the new file's own time is "now".
             let nid = self.index_path(&m)?;
             self.db().execute(
@@ -658,6 +670,32 @@ impl Library {
             ids.push(nid);
         }
         Ok(ids)
+    }
+
+    fn add_hidden_video(&self, from: &crate::Item, made: &Path) -> Result<i64> {
+        let (kind, mime) = crate::meta::kind_of(made)
+            .ok_or_else(|| Error::Invalid("not a photo or video".into()))?;
+        let b = crate::meta::read_basic(made, kind);
+        let folder = PathBuf::from(self.vault_meta(from)?.path);
+        let meta = crate::vault::Meta {
+            path: folder
+                .with_file_name(made.file_name().unwrap_or_default())
+                .to_string_lossy()
+                .to_string(),
+            kind: kind.into(),
+            mime: mime.into(),
+            size: std::fs::metadata(made)?.len() as i64,
+            mtime: crate::now(),
+            hash: Some(crate::content_hash(made)?),
+            taken: from.taken,
+            width: b.width,
+            height: b.height,
+            duration: b.duration,
+            orient: b.orient,
+            ..Default::default()
+        };
+        let frame = crate::thumb::video_frame(made).ok();
+        self.vault_add(from, &meta, &mut std::fs::File::open(made)?, frame.as_ref())
     }
 
     #[allow(clippy::too_many_arguments)]

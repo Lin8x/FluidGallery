@@ -1,7 +1,7 @@
 use rusqlite::Connection;
 use std::path::Path;
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 /// Faces and people (see `ai`). Kept even when built without AI, so the catalog is the same.
 const FACES_SCHEMA: &str = r#"
@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS items (
   hidden    INTEGER NOT NULL DEFAULT 0,
   deleted   INTEGER,                  -- unix seconds when moved to the trash
   missing   INTEGER NOT NULL DEFAULT 0,-- original no longer on disk; the thumbnail is kept
-  added     INTEGER NOT NULL
+  added     INTEGER NOT NULL,
+  vault     BLOB                      -- encrypted: what it was before, sealed (see `vault`)
 );
 CREATE INDEX IF NOT EXISTS items_taken ON items(taken DESC);
 CREATE INDEX IF NOT EXISTS items_unhashed ON items(id) WHERE hash IS NULL;
@@ -90,11 +91,14 @@ CREATE TABLE IF NOT EXISTS settings (
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
-        "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;",
+        "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON;",
     )?;
     conn.execute_batch(SCHEMA)?;
     conn.execute_batch(crate::edit::SCHEMA)?;
     conn.execute_batch(FACES_SCHEMA)?;
+    // Version 4: hidden items are encrypted.
+    add_column(conn, "items", "vault", "BLOB")?;
+    conn.execute_batch(crate::vault::SCHEMA)?;
     crate::sync::init(conn)?;
     let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     // Version 3: people can be hidden.

@@ -26,9 +26,34 @@ pub fn path(lib: &Library, id: i64, size: u32) -> PathBuf {
         .join(format!("{id}-{size}.jpg"))
 }
 
+/// Removes an item's previews.
 pub(crate) fn remove_cached(lib: &Library, id: i64) {
+    remove_plain(lib, id);
+    crate::vault::remove_thumbs(lib, id);
+}
+
+pub(crate) fn remove_plain(lib: &Library, id: i64) {
     for s in [SMALL, LARGE] {
         let _ = std::fs::remove_file(path(lib, id, s));
+    }
+}
+
+/// The preview's JPEG, making it first if needed; also for encrypted items, when unlocked.
+pub fn bytes(lib: &Library, it: &Item, size: u32) -> Result<Vec<u8>> {
+    if it.encrypted {
+        return lib.vault_thumb(it, size_for(size));
+    }
+    match std::fs::read(get(lib, it, size)?) {
+        // Hidden and encrypted a moment ago.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let it = lib.item(it.id)?;
+            if it.encrypted {
+                lib.vault_thumb(&it, size_for(size))
+            } else {
+                Err(e.into())
+            }
+        }
+        r => Ok(r?),
     }
 }
 
@@ -36,6 +61,9 @@ pub(crate) fn remove_cached(lib: &Library, id: i64) {
 /// For a video without FFmpeg this fails with [`Error::Invalid`]`("needs-client")`: the
 /// client can then grab a frame itself and send it with [`put`].
 pub fn get(lib: &Library, it: &Item, size: u32) -> Result<PathBuf> {
+    if it.encrypted {
+        return Err(Error::Invalid("encrypted".into()));
+    }
     let size = size_for(size);
     let p = path(lib, it.id, size);
     if p.exists() {
@@ -64,7 +92,17 @@ pub fn get(lib: &Library, it: &Item, size: u32) -> Result<PathBuf> {
         }
     };
     save(&img, &p, size)?;
+    not_since_hidden(lib, it.id)?;
     Ok(p)
+}
+
+/// Making a preview takes a moment: if the item was encrypted meanwhile, no readable one stays.
+fn not_since_hidden(lib: &Library, id: i64) -> Result<()> {
+    if lib.item(id).is_ok_and(|it| it.encrypted) {
+        remove_plain(lib, id);
+        return Err(Error::NotFound);
+    }
+    Ok(())
 }
 
 /// Whether this item's preview has to come from the app rather than from this library: a
@@ -93,12 +131,16 @@ pub fn client_only(path: &str, kind: &str) -> bool {
 /// Stores a client-made thumbnail (any decodable image) for an item.
 pub fn put(lib: &Library, id: i64, data: &[u8]) -> Result<()> {
     let img = image::load_from_memory(data)?;
+    if lib.item(id)?.encrypted {
+        return lib.vault_put_thumbs(id, &img);
+    }
     for s in [SMALL, LARGE] {
         let p = path(lib, id, s);
         if !p.exists() {
             save(&img, &p, s)?;
         }
     }
+    let _ = not_since_hidden(lib, id);
     Ok(())
 }
 
@@ -201,9 +243,15 @@ fn decode_jpeg_scaled(p: &Path, size: u32) -> Result<DynamicImage> {
 
 /// Decodes an image with its EXIF rotation applied.
 pub fn decode(p: &Path) -> Result<DynamicImage> {
-    let mut dec = ImageReader::open(p)?
-        .with_guessed_format()?
-        .into_decoder()?;
+    decode_from(ImageReader::open(p)?)
+}
+
+pub(crate) fn decode_bytes(b: &[u8]) -> Result<DynamicImage> {
+    decode_from(ImageReader::new(std::io::Cursor::new(b)))
+}
+
+fn decode_from<R: std::io::BufRead + std::io::Seek>(r: ImageReader<R>) -> Result<DynamicImage> {
+    let mut dec = r.with_guessed_format()?.into_decoder()?;
     let o = dec
         .orientation()
         .unwrap_or(image::metadata::Orientation::NoTransforms);
@@ -212,13 +260,25 @@ pub fn decode(p: &Path) -> Result<DynamicImage> {
     Ok(img)
 }
 
-fn save(img: &DynamicImage, p: &Path, size: u32) -> Result<()> {
+/// A preview of `size` as a JPEG.
+pub(crate) fn jpeg(img: &DynamicImage, size: u32) -> Result<Vec<u8>> {
     let t = if img.width() > size || img.height() > size {
         img.thumbnail(size, size)
     } else {
         img.clone()
     };
     let t = DynamicImage::ImageRgb8(t.to_rgb8());
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(
+        &mut out,
+        if size == SMALL { 78 } else { 84 },
+    )
+    .encode_image(&t)?;
+    Ok(out)
+}
+
+fn save(img: &DynamicImage, p: &Path, size: u32) -> Result<()> {
+    let data = jpeg(img, size)?;
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;
     }
@@ -226,13 +286,7 @@ fn save(img: &DynamicImage, p: &Path, size: u32) -> Result<()> {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = p.with_extension(format!("{n}.tmp"));
-    let mut out = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-    image::codecs::jpeg::JpegEncoder::new_with_quality(
-        &mut out,
-        if size == SMALL { 78 } else { 84 },
-    )
-    .encode_image(&t)?;
-    drop(out);
+    std::fs::write(&tmp, data)?;
     std::fs::rename(&tmp, p)?;
     Ok(())
 }
@@ -254,7 +308,7 @@ pub fn ffmpeg_bin() -> String {
     std::env::var("FG_FFMPEG").unwrap_or_else(|_| "ffmpeg".into())
 }
 
-fn video_frame(p: &Path) -> Result<DynamicImage> {
+pub(crate) fn video_frame(p: &Path) -> Result<DynamicImage> {
     if !ffmpeg_available() {
         return Err(Error::Invalid("needs-client".into()));
     }

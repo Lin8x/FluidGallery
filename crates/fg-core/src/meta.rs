@@ -217,9 +217,11 @@ pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 
 /// Every EXIF field, for the details panel.
 pub fn all_tags(path: &Path) -> Vec<Tag> {
-    let Ok(f) = std::fs::File::open(path) else {
-        return vec![];
-    };
+    std::fs::File::open(path).map_or_else(|_| vec![], all_tags_in)
+}
+
+/// [`all_tags`] of a file that's already open.
+pub fn all_tags_in(f: impl std::io::Read + std::io::Seek) -> Vec<Tag> {
     let Ok(ex) = exif::Reader::new().read_from_container(&mut BufReader::new(f)) else {
         return vec![];
     };
