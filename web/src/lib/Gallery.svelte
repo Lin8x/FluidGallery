@@ -12,6 +12,7 @@
   import { app, clearSel, errToast, setScale, toast } from './store.svelte.js';
   import { SCALES, COARSE, bytes, groupKey, plural } from './fmt.js';
   import * as act from './actions.js';
+  import { dragSelect } from './dragselect.js';
 
   /** filter: base API filter; mode: normal | trash | hidden | album */
   let { filter = {}, mode = 'normal', empty = 'Nothing here yet.', emptyHint = '', scales = true, memories = false, locked } = $props();
@@ -221,7 +222,7 @@
   }
   let pinch = null;
   const dist = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-  function tstart(e) { if (scales && e.touches.length === 2) pinch = dist(e); }
+  function tstart(e) { if (scales && !drag && e.touches.length === 2) pinch = dist(e); }
   function tmove(e) {
     if (!pinch || e.touches.length !== 2) return;
     const dd = dist(e);
@@ -251,18 +252,87 @@
   }
 
   // ---------- selection ----------
-  function toggle(it, e) {
-    const s = new Set(app.sel);
-    if (e?.shiftKey && app.lastSel != null) {
-      const a = items.findIndex((x) => x.id === app.lastSel);
-      const b = items.findIndex((x) => x.id === it.id);
-      if (a >= 0 && b >= 0) for (let i = Math.min(a, b); i <= Math.max(a, b); i++) s.add(items[i].id);
-    } else if (s.has(it.id)) s.delete(it.id);
-    else s.add(it.id);
+  let ranging = $state(false); // the next photo picked takes everything up to it
+  $effect(() => { if (!app.sel.size) ranging = false; });
+  function setSel(s, last) {
     app.sel = s;
-    app.lastSel = it.id;
+    if (last != null) app.lastSel = last;
     app.selecting = s.size > 0;
   }
+  /** Where a range starts: the photo selected last. */
+  const rangeFrom = () => (app.sel.has(app.lastSel) ? app.lastSel : [...app.sel].at(-1));
+  /** Selects every photo from one to another, in either direction. */
+  function selectRange(from, to) {
+    const s = new Set(app.sel);
+    const a = items.findIndex((x) => x.id === from);
+    const b = items.findIndex((x) => x.id === to);
+    if (a >= 0 && b >= 0) for (let i = Math.min(a, b); i <= Math.max(a, b); i++) s.add(items[i].id);
+    else s.add(to);
+    setSel(s, to);
+  }
+  function toggle(it, e) {
+    if ((e?.shiftKey || ranging) && app.sel.size) {
+      ranging = false;
+      return selectRange(rangeFrom(), it.id);
+    }
+    const s = new Set(app.sel);
+    if (s.has(it.id)) s.delete(it.id);
+    else s.add(it.id);
+    setSel(s, it.id);
+  }
+
+  // Dragging over photos (dragselect.js). Everything between the first photo and the finger
+  // gets what the first one got, selected or deselected, and dragging back undoes it.
+  let drag = null; // { base: selected before, on, id, from, list, prev, last, moved }
+  function dragStart(i) {
+    const id = items[i].id;
+    ranging = false;
+    drag = { base: app.sel, on: !app.sel.has(id), id, from: i, list: items, prev: rangeFrom(), last: -1, moved: false };
+    dragTo(i);
+  }
+  function dragTo(i) {
+    if (!drag || i < 0) return;
+    if (drag.list !== items) {
+      // Photos were added or removed meanwhile.
+      const at = items.findIndex((x) => x.id === drag.id);
+      if (at < 0) return;
+      Object.assign(drag, { list: items, from: at, last: -1 });
+    }
+    if (i === drag.last) return;
+    drag.last = i;
+    if (i !== drag.from) drag.moved = true;
+    const s = new Set(drag.base);
+    for (let k = Math.min(i, drag.from); k <= Math.max(i, drag.from); k++) {
+      if (drag.on) s.add(items[k].id); else s.delete(items[k].id);
+    }
+    setSel(s, items[i].id);
+  }
+  function dragEnd(held) {
+    const d = drag;
+    drag = null;
+    // Holding a second photo and letting go takes everything between the two.
+    if (d && held && d.on && !d.moved && d.prev != null) selectRange(d.prev, d.id);
+  }
+  /** The photo at a point on screen, or the nearest one. */
+  function photoAt(x, y) {
+    if (!groups.length || !main || !box) return -1;
+    const m = main.getBoundingClientRect();
+    const z = m.height / main.offsetHeight || 1;
+    const px = (x - box.getBoundingClientRect().left) / z;
+    const py = offset() + (y - m.top) / z;
+    const g = groups[groupAt(Math.max(0, py))];
+    const into = py - g.top - g.head;
+    // On a heading: not into its photos yet when coming from above.
+    if (into < 0) return drag && drag.from < g.start ? g.start - 1 : g.start;
+    const col = Math.max(0, Math.min(cells.cols - 1, Math.floor((px * cells.cols) / width)));
+    return Math.min(g.end - 1, g.start + Math.floor(into / cells.row) * cells.cols + col);
+  }
+  let dragging = null;
+  $effect(() => {
+    if (!box) return;
+    dragging = dragSelect(box, { main: () => main, selecting: () => app.selecting, at: photoAt, start: dragStart, move: dragTo, end: dragEnd });
+    return () => dragging.destroy();
+  });
   function selectGroup(g) {
     const s = new Set(app.sel);
     const list = items.slice(g.start, g.end);
@@ -302,7 +372,7 @@
       e.preventDefault();
       app.sel = new Set(items.map((x) => x.id));
       app.selecting = true;
-    } else if (e.key === 'Escape' && (app.selecting || menu)) { clearSel(); menu = false; }
+    } else if (e.key === 'Escape' && (app.selecting || menu)) { dragging?.stop(); clearSel(); menu = false; }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && app.sel.size && mode !== 'trash') act.trash(ids).then(clearSel);
     else if (scales && (e.key === '+' || e.key === '=') && !e.ctrlKey) setSc(si + 1);
     else if (scales && e.key === '-' && !e.ctrlKey) setSc(si - 1);
@@ -372,8 +442,9 @@
 
 {#if app.sel.size}
   <div class="selbar" role="toolbar" aria-label="Selection">
-    <b>{app.sel.size.toLocaleString()} selected{selBytes ? ` · ${bytes(selBytes)}` : ''}</b>
+    <b role="status">{#if ranging}Now tap the last photo{:else}{app.sel.size.toLocaleString()} selected{selBytes ? ` · ${bytes(selBytes)}` : ''}{/if}</b>
     <span class="acts">
+      <button class:on={ranging} aria-pressed={ranging} onclick={() => (ranging = !ranging)} title="Select everything from the last photo you picked to the next one (or Shift-click it)"><Icon name="range" />Select to…</button>
       {#if mode === 'trash'}
         <button onclick={() => run(act.restore(ids))}><Icon name="undo" />Restore</button>
         <button onclick={() => act.purge(ids).then((ok) => ok && clearSel())}><Icon name="trash" />Delete for good</button>

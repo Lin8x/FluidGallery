@@ -9,7 +9,7 @@ each phase. ✅ built · 🟡 partly · ❌ not yet.
 | --- | --- | --- |
 | Time scales Decades … Days, zoom pill, pinch, Ctrl+scroll | ✅ | 0.3.0 |
 | Year scrubber, sticky headers, select a whole day/month/year | ✅ | 0.3.0 |
-| Range select (Shift), select mode, selection bar | ✅ | |
+| Range select (Shift, hold two photos, Select to…), drag to select, select mode, selection bar | ✅ | |
 | On this day | ✅ | |
 | Viewer: zoom, swipe, details cards, all metadata | ✅ | |
 | Viewer: save the zoomed view or a video frame as a new photo | ✅ | not in the mockup, asked for later |
