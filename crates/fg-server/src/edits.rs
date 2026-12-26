@@ -39,6 +39,20 @@ struct SaveQ {
     name: Option<String>,
 }
 
+/// The folder for new files made from an item, when that isn't the item's own.
+fn copy_dir(st: &App, id: i64) -> Option<std::path::PathBuf> {
+    if st.cfg.read_only {
+        return Some(st.lib.data_dir().join("edited"));
+    }
+    if !cfg!(target_os = "android") {
+        return None;
+    }
+    let it = st.lib.item(id).ok()?;
+    let storage = crate::folders::android_storage();
+    crate::folders::shared_copy_dir(std::path::Path::new(&it.path), &storage)
+        .filter(|d| std::fs::create_dir_all(d).is_ok())
+}
+
 async fn save(
     State(st): State<App>,
     h: HeaderMap,
@@ -79,7 +93,7 @@ async fn save(
     let nid = tokio::task::spawn_blocking(move || {
         let d = fg_core::edit::Details::from_query(q.details);
         if copy {
-            let dir = st2.cfg.read_only.then(|| st2.lib.data_dir().join("edited"));
+            let dir = copy_dir(&st2, id);
             st2.lib
                 .save_copy_with(id, &data, &q.mime, d, dir.as_deref(), q.name.as_deref())
         } else {
@@ -146,7 +160,7 @@ async fn cut(
     visible(&st, &h, id).await?;
     let st2 = st.clone();
     let ids = tokio::task::spawn_blocking(move || {
-        let dir = st2.cfg.read_only.then(|| st2.lib.data_dir().join("edited"));
+        let dir = copy_dir(&st2, id);
         st2.lib
             .edit_video(id, &b.parts, b.split, b.exact, dir.as_deref(), &b.look)
     })

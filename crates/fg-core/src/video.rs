@@ -252,6 +252,8 @@ struct Probe {
     fps: f64,
     dur: f64,
     audio: bool,
+    /// Stored sideways with a note to turn it, as phones do: `w` and `h` are before turning.
+    turned: bool,
 }
 
 fn probe(p: &Path) -> Probe {
@@ -274,6 +276,9 @@ fn probe(p: &Path) -> Probe {
             if v.len() == 3 {
                 r.dur = v[0] * 3600.0 + v[1] * 60.0 + v[2];
             }
+        }
+        if l.starts_with("displaymatrix:") || l.starts_with("rotate ") {
+            r.turned = true;
         }
         if l.starts_with("Stream") && l.contains("Audio:") {
             r.audio = true;
@@ -346,7 +351,16 @@ pub(crate) fn run(cmd: &mut Command) -> Result<()> {
     }
 }
 
-/// Writes one part to `dest`, with the look's per-part changes.
+/// H.264 for the finished file. "veryfast" takes less than half the time of FFmpeg's default,
+/// "medium", for about the same size and quality.
+const FINAL: [&str; 2] = ["-preset", "veryfast"];
+/// For a file the whole-video pass reads right after and that's then deleted: as fast as it
+/// goes, with quality to spare instead of a small size.
+const BETWEEN: [&str; 2] = ["-preset", "ultrafast"];
+
+/// Writes one part to `dest`, with the look's per-part changes. `between` when the whole-video
+/// pass still follows.
+#[allow(clippy::too_many_arguments)]
 fn cut(
     src: &Path,
     p: Part,
@@ -354,6 +368,7 @@ fn cut(
     exact: bool,
     look: &Look,
     masks: &[unmark::Mask],
+    between: bool,
 ) -> Result<()> {
     let mut c = Command::new(ffmpeg_bin());
     c.args(["-v", "error", "-nostdin", "-y", "-ss"])
@@ -378,10 +393,10 @@ fn cut(
         c.arg("-af").arg(af.join(","));
     }
     if exact || look.per_part() {
-        c.args([
-            "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a",
-            "aac", "-b:a", "192k",
-        ]);
+        c.args(["-c:v", "libx264"])
+            .args(if between { BETWEEN } else { FINAL })
+            .args(["-crf", if between { "12" } else { "18" }])
+            .args(["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k"]);
     } else {
         c.args(["-c", "copy", "-avoid_negative_ts", "make_zero"]);
     }
@@ -496,16 +511,14 @@ fn finish(lib: &Library, src: &Path, dest: &Path, look: &Look) -> Result<()> {
                 "libopus",
                 "-b:a",
                 "128k",
+                "-deadline",
+                "good",
+                "-cpu-used",
+                "4",
             ]);
         }
         _ => {
-            c.args([
-                "-c:v",
-                "libx264",
-                "-crf",
-                "20",
-                "-preset",
-                "medium",
+            c.args(["-c:v", "libx264", "-crf", "20"]).args(FINAL).args([
                 "-pix_fmt",
                 "yuv420p",
                 "-c:a",
@@ -641,6 +654,7 @@ impl Library {
                 self.hash_now(&[nid])?;
                 self.log_item_state(nid)?;
             }
+            self.wrote(&m);
             ids.push(nid);
         }
         Ok(ids)
@@ -675,8 +689,19 @@ impl Library {
             }
             r
         };
+        // The whole video with only whole-video changes needs no cutting first.
+        let whole = fin && !look.per_part() && parts.len() == 1 && {
+            let pr = probe(src);
+            !pr.turned && pr.dur > 0.0 && parts[0].start < 0.01 && parts[0].end > pr.dur - 0.05
+        };
         let mut made = Vec::new();
-        if split || parts.len() == 1 {
+        if whole {
+            let dest = free_name(out_dir, stem, "trimmed", ext);
+            finish(self, src, &dest, look).inspect_err(|_| {
+                let _ = std::fs::remove_file(&dest);
+            })?;
+            made.push(dest);
+        } else if split || parts.len() == 1 {
             for (i, p) in parts.iter().enumerate() {
                 let label = if parts.len() == 1 {
                     "trimmed".to_string()
@@ -684,7 +709,7 @@ impl Library {
                     format!("part {}", i + 1)
                 };
                 let dest = free_name(out_dir, stem, &label, ext);
-                produce(&dest, i, &|to| cut(src, *p, to, exact, look, masks))?;
+                produce(&dest, i, &|to| cut(src, *p, to, exact, look, masks, fin))?;
                 made.push(dest);
             }
         } else {
@@ -699,7 +724,7 @@ impl Library {
                 let mut list = String::new();
                 for (i, p) in parts.iter().enumerate() {
                     let seg = tmp.join(format!("{i}.{seg_ext}"));
-                    cut(src, *p, &seg, exact, look, masks)?;
+                    cut(src, *p, &seg, exact, look, masks, fin)?;
                     list += &format!("file '{}'\n", seg.to_string_lossy().replace('\'', "'\\''"));
                 }
                 let lf = tmp.join("list.txt");

@@ -26,6 +26,7 @@ pub mod crypto {
 pub mod thumb;
 pub mod unmark;
 pub mod video;
+mod written;
 
 pub use db::now;
 pub use folders::{FolderEntry, FolderPage};
@@ -56,6 +57,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub struct Library {
     pub(crate) conn: Mutex<rusqlite::Connection>,
     data_dir: PathBuf,
+    /// Files this library wrote or deleted, for the system's own photo index (see `written`).
+    written: Mutex<std::collections::BTreeSet<PathBuf>>,
 }
 
 impl Library {
@@ -67,6 +70,7 @@ impl Library {
         Ok(Self {
             conn: Mutex::new(conn),
             data_dir,
+            written: Mutex::default(),
         })
     }
 
@@ -78,6 +82,7 @@ impl Library {
         Ok(Self {
             conn: Mutex::new(conn),
             data_dir,
+            written: Mutex::default(),
         })
     }
 

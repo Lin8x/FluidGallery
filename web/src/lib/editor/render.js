@@ -8,6 +8,8 @@
 import { applySelection, blurred, brush, bucket, effects } from './extra.js';
 import { drawObject, FONTS, OBJECT_TYPES } from './objects.js';
 import { canvasSize, compose, placePhoto } from './format.js';
+import { adjustCanvas } from './pixels.js';
+import { clarityPixels, hasTone, sharpenPixels, tonePixels } from './px-core.js';
 
 export { FONTS };
 
@@ -186,72 +188,32 @@ function clamp(v) {
   return v < 0 ? 0 : v > 255 ? 255 : v;
 }
 
-/** Tone curve for one channel value 0..1 after exposure. */
-function toneLUT(a) {
-  const lut = new Uint8ClampedArray(256);
-  const ex = Math.pow(2, a.exposure / 100);
-  const ct = 1 + a.contrast / 100;
-  for (let i = 0; i < 256; i++) {
-    // exposure: brighten along a curve so highlights don't clip hard
-    let v = ex >= 1 ? 1 - Math.pow(1 - i / 255, ex) : (i / 255) * ex;
-    // highlights and shadows: lift or lower each end, leaving the middle alone
-    const hl = a.highlights / 100, sh = a.shadows / 100;
-    v += hl * 0.35 * Math.max(0, v - 0.5) * 2 * v;
-    v += sh * 0.35 * Math.max(0, 0.5 - v) * 2 * (1 - v);
-    // whites and blacks move the end points
-    const wt = 1 + a.whites / 250, bk = -a.blacks / 400;
-    v = bk + v * (wt - bk);
-    // contrast around the middle
-    v = (v - 0.5) * ct + 0.5;
-    // fade lifts the blacks
-    v = a.fade / 100 * 0.18 + v * (1 - (a.fade / 100) * 0.18);
-    lut[i] = clamp(Math.round(v * 255));
+/** Clarity, tone and color, sharpness, vignette and grain, in place. */
+export function adjust(c, a) {
+  const x = c.getContext('2d', { willReadFrequently: true });
+  const change = (f) => {
+    const img = x.getImageData(0, 0, c.width, c.height);
+    const out = f(img.data);
+    if (out) img.data.set(out);
+    x.putImageData(img, 0, 0);
+  };
+  if (a.clarity) {
+    const bl = wideBlur(c).getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data;
+    change((d) => clarityPixels(d, bl, a.clarity / 100));
   }
-  return lut;
+  if (hasTone(a)) change((d) => tonePixels(d, a));
+  if (a.sharpness) change((d) => sharpenPixels(d, c.width, c.height, a.sharpness / 100));
+  finishAdjust(c, a);
 }
 
-/** Tone and color, in place. */
-export function adjust(c, a) {
-  const keys = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'saturation', 'vibrance', 'warmth', 'tint', 'fade'];
+/** The same as `adjust`, shared between workers: for full-size files. */
+async function adjustFull(c, a) {
+  await adjustCanvas(c, a, a.clarity ? wideBlur(c) : null);
+  finishAdjust(c, a);
+}
+
+function finishAdjust(c, a) {
   const x = c.getContext('2d', { willReadFrequently: true });
-  if (a.clarity) clarity(c, a.clarity / 100);
-  const tone = a.tone ? [toneOffset(a.tone.sh), (a.tone.shK || 0) / 100, toneOffset(a.tone.hi), (a.tone.hiK || 0) / 100] : null;
-  if (keys.some((k) => a[k]) || tone) {
-    const img = x.getImageData(0, 0, c.width, c.height);
-    const d = img.data;
-    const lut = toneLUT(a);
-    const sat = 1 + a.saturation / 100;
-    const vib = a.vibrance / 100;
-    const wr = a.warmth * 0.18, tg = a.tint * 0.15;
-    for (let i = 0; i < d.length; i += 4) {
-      let r = lut[d[i]], g = lut[d[i + 1]], b = lut[d[i + 2]];
-      r += wr;
-      b -= wr;
-      g -= tg;
-      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      let s = sat;
-      if (vib) {
-        const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-        const cur = mx ? (mx - mn) / mx : 0;
-        s *= 1 + vib * (1 - cur);
-      }
-      r = l + (r - l) * s;
-      g = l + (g - l) * s;
-      b = l + (b - l) * s;
-      if (tone) {
-        // Color the shadows and the highlights, keeping the brightness.
-        const v = l / 255, ws = (1 - v) * (1 - v) * tone[1], wh = v * v * tone[3];
-        r += tone[0][0] * ws + tone[2][0] * wh;
-        g += tone[0][1] * ws + tone[2][1] * wh;
-        b += tone[0][2] * ws + tone[2][2] * wh;
-      }
-      d[i] = clamp(r);
-      d[i + 1] = clamp(g);
-      d[i + 2] = clamp(b);
-    }
-    x.putImageData(img, 0, 0);
-  }
-  if (a.sharpness) sharpen(c, a.sharpness / 100);
   if (a.vignette) {
     const w = c.width, h = c.height;
     const g = x.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.hypot(w, h) / 2);
@@ -265,21 +227,10 @@ export function adjust(c, a) {
   if (a.grain) grain(c, a.grain / 100);
 }
 
-/** How far a color is from gray of the same brightness, for split toning. */
-function toneOffset(hex) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
-  if (!m) return [0, 0, 0];
-  const v = parseInt(m[1], 16);
-  const c = [(v >> 16) & 255, (v >> 8) & 255, v & 255];
-  const l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-  return c.map((x) => (x - l) * 0.9);
-}
-
-/** Local contrast: brings out (or softens) texture and detail without touching the overall tone. */
-function clarity(c, k) {
-  const x = c.getContext('2d', { willReadFrequently: true });
+/** The picture blurred wide, for clarity (local contrast). */
+function wideBlur(c) {
   const W = c.width, H = c.height;
-  // A wide blur, made at a quarter size.
+  // Made at a quarter size.
   const q = canvas(Math.max(1, Math.round(W / 4)), Math.max(1, Math.round(H / 4)));
   const qx = q.getContext('2d');
   qx.imageSmoothingQuality = 'high';
@@ -289,40 +240,7 @@ function clarity(c, k) {
   const bx = big.getContext('2d', { willReadFrequently: true });
   bx.imageSmoothingQuality = 'high';
   bx.drawImage(b, 0, 0, W, H);
-  const img = x.getImageData(0, 0, W, H), d = img.data;
-  const bl = bx.getImageData(0, 0, W, H).data;
-  const amt = k * 0.9;
-  for (let i = 0; i < d.length; i += 4) {
-    const l = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
-    const lb = 0.2126 * bl[i] + 0.7152 * bl[i + 1] + 0.0722 * bl[i + 2];
-    // Strongest in the midtones, so skies and blacks don't clip.
-    const mid = 1 - Math.abs(l / 127.5 - 1);
-    const dl = (l - lb) * amt * (0.4 + 0.6 * mid);
-    d[i] = clamp(d[i] + dl);
-    d[i + 1] = clamp(d[i + 1] + dl);
-    d[i + 2] = clamp(d[i + 2] + dl);
-  }
-  x.putImageData(img, 0, 0);
-}
-
-function sharpen(c, k) {
-  const x = c.getContext('2d', { willReadFrequently: true });
-  const w = c.width, h = c.height;
-  const img = x.getImageData(0, 0, w, h);
-  const s = img.data, o = new Uint8ClampedArray(s);
-  const amt = k * 1.2;
-  for (let y = 1; y < h - 1; y++) {
-    for (let xx = 1; xx < w - 1; xx++) {
-      const i = (y * w + xx) * 4;
-      for (let ch = 0; ch < 3; ch++) {
-        const p = i + ch;
-        const blur = (s[p - 4] + s[p + 4] + s[p - w * 4] + s[p + w * 4]) / 4;
-        o[p] = s[p] + (s[p] - blur) * amt;
-      }
-    }
-  }
-  img.data.set(o);
-  x.putImageData(img, 0, 0);
+  return big;
 }
 
 function grain(c, k) {
@@ -500,7 +418,10 @@ export function renderBaseFrom(oriented, r) {
 
 /** Full-size output as a Blob. */
 export async function renderFull(src, r, type = 'image/jpeg', quality = 0.92, opt = {}) {
-  let c = renderBase(src, r, 1, opt.assets || {});
+  let c = cropTo(orient(src, r, 1), r.crop);
+  await adjustFull(c, effective(r));
+  effects(c, r.fx);
+  c = compose(c, r.canvas, opt.assets || {});
   drawLayers(c, r.layers, opt.assets || {}, opt.subject ? subjectFor(opt.subject, r) : null);
   c = resizeTo(c, opt.size || r.size);
   if (opt.watermark) watermark(c, opt.watermark);

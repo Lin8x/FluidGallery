@@ -556,6 +556,9 @@ async fn restore(
                     st2.lib.scan_folder(r, &|_| {})?;
                 }
                 applied = st2.lib.apply_snapshot(&snap, &got, b.settings)?;
+                for (_, p) in &got {
+                    st2.lib.wrote(p);
+                }
             }
             Ok(json!({ "restored": got.len(), "organized": applied }))
         })();

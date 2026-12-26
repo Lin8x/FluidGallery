@@ -112,6 +112,14 @@ pub fn android_storage() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/storage/emulated/0"))
 }
 
+/// Where a copy of an edited file goes when it can't go next to it: a file another app handed
+/// over is kept in this app's own folder (Android/data/…), which no other app can look into,
+/// so its copy goes to Pictures/FluidGallery instead. None for files anywhere else.
+pub fn shared_copy_dir(file: &Path, storage: &Path) -> Option<PathBuf> {
+    file.starts_with(storage.join("Android"))
+        .then(|| storage.join("Pictures/FluidGallery"))
+}
+
 /// The phone's own storage, then any SD cards (named like /storage/1A2B-3C4D).
 pub fn android_volumes() -> Vec<PathBuf> {
     let mut v = vec![android_storage()];
@@ -334,6 +342,20 @@ mod tests {
     fn touch(p: &Path) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, b"x").unwrap();
+    }
+
+    #[test]
+    fn copies_of_handed_over_files_go_where_other_apps_look() {
+        let storage = Path::new("/storage/emulated/0");
+        let own = storage.join("Android/data/io.github.lin8x.fluidgallery/files/Opened/1/a.jpg");
+        assert_eq!(
+            shared_copy_dir(&own, storage),
+            Some(storage.join("Pictures/FluidGallery"))
+        );
+        assert_eq!(
+            shared_copy_dir(&storage.join("DCIM/Camera/a.jpg"), storage),
+            None
+        );
     }
 
     #[test]

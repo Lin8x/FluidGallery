@@ -796,6 +796,7 @@ fn place(st: &App, dir: &std::path::Path, tmp: &std::path::Path, name: &str) -> 
         i += 1;
     }
     std::fs::rename(tmp, &dest).map_err(|e| e.to_string())?;
+    st.lib.wrote(&dest);
     let root = incoming_dir(st);
     let listed = st
         .lib

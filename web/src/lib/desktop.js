@@ -136,6 +136,11 @@ export function androidMakePreviews() {
   bridge()?.makePreviews?.();
 }
 
+/** Has Android look at the files the library saved or deleted, so other apps see the change. */
+export function androidIndexFiles() {
+  bridge()?.indexFiles?.();
+}
+
 /** Whether the file can be shown in the system file manager. */
 export const canReveal = isDesktop && !isAndroid;
 

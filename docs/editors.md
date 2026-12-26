@@ -93,6 +93,8 @@ The Save dialog also chooses:
 - **Details:** keep camera, date and location; keep everything but the location; or remove them all. When **Remove location, camera and dates when sharing** is on in Settings, copies start without those details.
 - **Watermark:** a short text in a corner.
 
+On Android, what you save is added to Android's own list of photos, so other apps can pick it at once (hidden photos aren't). A photo another app shared without letting its file be changed is always saved as a copy, in `Pictures/FluidGallery`.
+
 On a read-only server (the Docker default), only **Save as copy** is offered. Copies go to an `edited` folder inside the data folder, which is added to the library.
 
 ## Video editor

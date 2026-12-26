@@ -2,7 +2,7 @@
 import { api } from './api.js';
 import { SCALES } from './fmt.js';
 import { APP_ICONS, DEFAULT_ICON } from './app-icons.js';
-import { nativeAppIcon } from './desktop.js';
+import { androidIndexFiles, nativeAppIcon } from './desktop.js';
 
 const SCALE_KEYS = SCALES.map((x) => x[0]);
 
@@ -19,6 +19,7 @@ export const app = $state({
   lastSel: null,
   scale: SCALE_KEYS.includes(localStorage.getItem('fg-scale')) ? localStorage.getItem('fg-scale') : 'month',
   unlocked: false,
+  copyOnly: new Set(), // items another app handed over without letting us change its file
   rev: 0, // bump to make lists reload
 });
 
@@ -83,6 +84,7 @@ export function clearSel() {
 export function refresh() {
   app.rev++;
   loadStatus();
+  androidIndexFiles();
 }
 
 export async function loadStatus() {

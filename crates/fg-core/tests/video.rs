@@ -357,3 +357,62 @@ fn videos_lose_their_details_without_ffmpeg() {
     }
     assert!(fg_core::meta::strip_mp4(b"not a video at all").is_none());
 }
+
+/// Only making a whole video smaller skips the cutting pass; a phone video stored sideways
+/// still has to come out upright.
+#[test]
+fn whole_video_changes_keep_length_and_rotation() {
+    if !has_ffmpeg() {
+        eprintln!("skipped: no FFmpeg");
+        return;
+    }
+    use fg_core::video::Look;
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path().join("videos");
+    std::fs::create_dir_all(&dir).unwrap();
+    let ff = |args: &[&str], out: &std::path::Path| {
+        assert!(Command::new("ffmpeg")
+            .args(["-v", "error", "-y"])
+            .args(args)
+            .arg(out)
+            .status()
+            .unwrap()
+            .success())
+    };
+    let flat = dir.join("flat.mp4");
+    let src = "testsrc2=size=320x240:rate=25:duration=3";
+    let enc = ["-c:v", "libx264", "-pix_fmt", "yuv420p"];
+    ff(&[&["-f", "lavfi", "-i", src][..], &enc[..]].concat(), &flat);
+    let flat_s = flat.to_str().unwrap().to_string();
+    ff(
+        &["-display_rotation", "90", "-i", &flat_s, "-c", "copy"],
+        &dir.join("turned.mp4"),
+    );
+    let lib = Library::open(t.path().join("data")).unwrap();
+    lib.add_folder(dir.to_str().unwrap()).unwrap();
+    lib.scan_all(&|_| {}).unwrap();
+    let look = Look {
+        height: 120,
+        ..Default::default()
+    };
+    for it in lib.list(&Default::default()).unwrap() {
+        let whole = [Part {
+            start: 0.0,
+            end: it.duration.unwrap(),
+        }];
+        let ids = lib
+            .edit_video(it.id, &whole, false, false, None, &look)
+            .unwrap();
+        let made = lib.item(ids[0]).unwrap();
+        let d = made.duration.unwrap();
+        assert!((2.8..3.2).contains(&d), "{}: {d}", it.name);
+        let size = (made.width.unwrap(), made.height.unwrap());
+        let want = if it.name == "turned.mp4" {
+            (90, 120)
+        } else {
+            (160, 120)
+        };
+        assert_eq!(size, want, "{}", it.name);
+        assert_eq!(lib.take_written().unwrap(), [made.path]);
+    }
+}

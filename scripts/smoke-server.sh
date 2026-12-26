@@ -26,6 +26,8 @@ check status '"items":4' "$(curl -s "$U/api/status")"
 check list '"total":4' "$(curl -s "$U/api/items")"
 # Only the desktop and Android apps open files by path; a server on the network never does.
 check open-path-refused 404 "$(curl -s -o /dev/null -w '%{http_code}' $J -d '{"path":"/etc/hostname"}' "$U/api/open")"
+check written-refused 404 "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$U/api/written")"
+check shown-refused 404 "$(curl -s -o /dev/null -w '%{http_code}' "$U/api/shown")"
 check thumb 200 "$(curl -s -o /dev/null -w '%{http_code}' "$U/api/items/1/thumb")"
 check range 206 "$(curl -s -o /dev/null -w '%{http_code}' -r 0-9 "$U/api/items/1/file")"
 check duplicates '"duplicates":1' "$(curl -s "$U/api/cleanup")"

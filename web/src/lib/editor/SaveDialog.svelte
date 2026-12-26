@@ -17,7 +17,10 @@
   // The dialog is made fresh each time it opens, so the starting values are read once.
   const init = untrack(() => ({ item, natural, startCopy }));
   const stem = init.item.name.replace(/\.[^.]+$/, '');
-  let copy = $state(init.startCopy || app.status?.readOnly || !sameKinds.includes(init.item.mime));
+  // Saving over this app's own copy of another app's photo would leave the edit where no other
+  // app can see it: save a new photo instead.
+  const handed = app.copyOnly.has(init.item.id);
+  let copy = $state(init.startCopy || handed || app.status?.readOnly || !sameKinds.includes(init.item.mime));
   let type = $state(sameKinds.includes(init.item.mime) ? init.item.mime : 'image/jpeg');
   let quality = $state(92);
   let sizeKey = $state('orig');
@@ -28,7 +31,7 @@
   let markPos = $state('right');
   let name = $state(`${stem}_edit`);
 
-  const canReplace = $derived(!app.status?.readOnly && type === item.mime);
+  const canReplace = $derived(!app.status?.readOnly && !handed && type === item.mime);
   $effect(() => { if (!canReplace) copy = true; });
   const lossy = $derived(type === 'image/jpeg' || type === 'image/webp' || type === 'image/avif');
   const avifOk = !!app.status?.ffmpeg;
@@ -63,8 +66,8 @@
   <div class="modal wide savedlg" role="dialog" aria-modal="true" aria-labelledby="svT">
     <h3 id="svT">Save edits</h3>
     <div class="savemode">
-      <button class:on={!copy} disabled={!canReplace} onclick={() => (copy = false)}><Icon name="edit" /><b>Save to the original</b><small>{canReplace ? 'The untouched original is kept, so you can revert any time' : app.status?.readOnly ? 'This library is read-only' : 'Only in the same format as the file'}</small></button>
-      <button class:on={copy} onclick={() => (copy = true)}><Icon name="copy" /><b>Save as a copy</b><small>A new photo next to the original</small></button>
+      <button class:on={!copy} disabled={!canReplace} onclick={() => (copy = false)}><Icon name="edit" /><b>Save to the original</b><small>{canReplace ? 'The untouched original is kept, so you can revert any time' : app.status?.readOnly ? 'This library is read-only' : handed ? 'The other app didn’t allow changing its file' : 'Only in the same format as the file'}</small></button>
+      <button class:on={copy} onclick={() => (copy = true)}><Icon name="copy" /><b>Save as a copy</b><small>{handed ? 'A new photo in Pictures › FluidGallery' : 'A new photo next to the original'}</small></button>
     </div>
     <div class="fld"><span>Format</span>
       <div class="fmts">
