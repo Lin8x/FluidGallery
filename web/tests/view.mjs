@@ -154,7 +154,7 @@ const pic = (page, name) => (OUT ? page.screenshot({ path: `${OUT}/${name}.png` 
   check(Math.abs(t1 - 1) < 0.1 && t2 > t1, `clip.webm: the position slider seeks, and so do the arrow keys on it (${t1.toFixed(2)} to ${t2.toFixed(2)})`);
   const pip = await vid(() => document.pictureInPictureEnabled);
   check(!pip || (await page.locator('.vctl button[aria-label="Picture in picture"]').count()) === 1, `clip.webm: picture-in-picture button${pip ? '' : ' (this browser has none)'}`);
-  await vid(() => { const v = document.querySelector('video'); v.loop = true; return v.play(); });
+  await vid(() => { const v = document.querySelector('video'); return v.play(); });
   await page.click('.vctl button[aria-label="Full screen"]');
   await page.waitForSelector('.viewer.full.idle', { timeout: 6000 });
   await page.waitForTimeout(300);
@@ -221,7 +221,7 @@ for (const size of ['', 'larger']) {
     await touch('touchEnd', []);
     const tapAt = async (n) => { for (let i = 0; i < n; i++) { await touch('touchStart', [[middle, vy]]); await touch('touchEnd', []); await wait(60); } await wait(500); };
     const state = () => page.evaluate(() => { const v = document.querySelector('.vstage video'); return { paused: v.paused, zoom: +v.style.transform.match(/scale\((.+)\)/)[1] }; });
-    await page.evaluate(() => { const v = document.querySelector('.vstage video'); v.loop = true; return v.play(); });
+    await page.evaluate(() => { const v = document.querySelector('.vstage video'); return v.play(); });
     await tapAt(1);
     const one = await state();
     check(one.paused && one.zoom === 1, `${at}: a tap pauses the video`);
@@ -236,6 +236,43 @@ for (const size of ['', 'larger']) {
     await wait(300);
     check((await holdAt(side)) === 1, `${at}: turned off in Settings, holding does nothing`);
     await page.request.put(`${URL}/api/settings`, { data: { hold_speed: 2 } });
+    // Videos start over at the end, unless that's turned off in Settings.
+    const nearEnd = async () => {
+      await page.waitForSelector('.vctl button[title^="Save this frame"]:not([disabled])');
+      await page.evaluate(() => {
+        const v = document.querySelector('.vstage video');
+        window.ended = false;
+        v.addEventListener('ended', () => (window.ended = true));
+        v.currentTime = v.duration - 0.4;
+        return v.play();
+      });
+      await wait(1400);
+      return page.evaluate(() => { const v = document.querySelector('.vstage video'); return { ended: window.ended, paused: v.paused, t: v.currentTime, left: v.duration - v.currentTime }; });
+    };
+    await show(page, 'clip.webm');
+    const around = await nearEnd();
+    check(!around.ended && !around.paused && around.t < 2, `${at}: a video starts over at the end (at ${around.t.toFixed(1)} s)`);
+    await page.evaluate(() => document.querySelector('.vstage video').pause());
+    await wait(100);
+    await page.evaluate(() => { const v = document.querySelector('.vstage video'); v.currentTime = v.duration; });
+    await wait(400);
+    const last = await page.evaluate(() => { const v = document.querySelector('.vstage video'); return v.duration - v.currentTime; });
+    check(last < 0.1, `${at}: paused, going to the last frame stays there`);
+    await page.tap('.vctl button[aria-label="Play"]');
+    await wait(500);
+    const again = await page.evaluate(() => { const v = document.querySelector('.vstage video'); return { paused: v.paused, t: v.currentTime }; });
+    check(!again.paused && again.t < 2, `${at}: and Play goes on from the start`);
+    await page.goto('about:blank');
+    await page.goto(`${URL}/#/settings/library`);
+    const loopSwitch = page.getByLabel('Loop videos');
+    check(await loopSwitch.isChecked(), `${at}: Loop videos is on to begin with`);
+    const put = page.waitForResponse((r) => r.url().endsWith('/api/settings') && r.request().method() === 'PUT');
+    await loopSwitch.click();
+    await put;
+    await show(page, 'clip.webm');
+    const once = await nearEnd();
+    check(once.ended && once.left < 0.1, `${at}: turned off in Settings, it stops at the end`);
+    await page.request.put(`${URL}/api/settings`, { data: { loop_videos: true } });
     // Photos: two steps when there's detail for it, one when there isn't, then back.
     for (const [name, want] of [['big.jpg', 2], ['small.jpg', 1]]) {
       await show(page, name);

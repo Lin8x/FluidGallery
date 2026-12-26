@@ -14,6 +14,7 @@ each phase. ✅ built · 🟡 partly · ❌ not yet.
 | Viewer: zoom, swipe, details cards, all metadata | ✅ | |
 | Viewer: save the zoomed view or a video frame as a new photo | ✅ | not in the mockup, asked for later |
 | Viewer: double-tap zoom in steps, hold a video to speed it up | ✅ | not in the mockup, asked for later |
+| Viewer: videos loop, with a setting to turn it off | ✅ | not in the mockup, asked for later |
 | Viewer: map in details, captions, edit place | ❌ | Phase 4 |
 | Live photos, motion photos, RAW+JPEG pairs, stacks | ❌ | Phase 4 |
 | Frame-accurate video player, speed | ✅ | |

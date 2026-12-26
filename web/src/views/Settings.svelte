@@ -292,6 +292,8 @@
     <section>
       <h3>Videos</h3>
       <div class="rows">
+        <label class="row"><span class="grow">Loop videos<br /><small class="muted">A video starts over when it ends, until you pause it or move on.</small></span>
+          <input type="checkbox" class="sw" checked={s.loop_videos !== false} onchange={(e) => setSetting('loop_videos', e.target.checked)} /></label>
         <label class="row"><span class="grow">Hold to speed up<br /><small class="muted">Press and hold the left or right side of a video. It goes back to normal when you let go.</small></span>
           <select class="inp sel" value={String(s.hold_speed ?? 2)} onchange={(e) => setSetting('hold_speed', Number(e.target.value))}>
             {#each [[0, 'Off'], [1.5, '1.5×'], [2, '2×'], [3, '3×'], [4, '4×']] as [k, l]}<option value={String(k)}>{l}</option>{/each}

@@ -2,6 +2,10 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- **Videos loop** when you watch them. Turn it off in Settings › Library › Videos.
+
 ## [0.9.1] - 2026-12-26
 
 - **Android: other apps see what you save.** Discord, messengers and Android's own photo picker
