@@ -19,7 +19,7 @@
   import { autoCheck } from './lib/updates.svelte.js';
   import { bytes, plural } from './lib/fmt.js';
   import Onboarding from './lib/Onboarding.svelte';
-  import { androidMakePreviews } from './lib/desktop.js';
+  import { androidIndexFiles, androidMakePreviews } from './lib/desktop.js';
   import About from './views/About.svelte';
   import Explore from './views/Explore.svelte';
   import { androidLeave, androidSaveBack, androidTakeOpened } from './lib/desktop.js';
@@ -51,7 +51,7 @@
 
   // Previews only Android can make (videos, HEIC): start on them once the app is open.
   $effect(() => {
-    if (ready && app.status?.signedIn) setTimeout(androidMakePreviews, 1500);
+    if (ready && app.status?.signedIn) setTimeout(() => { androidMakePreviews(); androidIndexFiles(); }, 1500);
   });
 
   // Once a day while open, look for a new version (About and updates).
@@ -214,6 +214,7 @@
         const r = await api.openPath(f.path);
         items.push(r.item);
         tokens.set(r.item.id, f);
+        if (f.copy && !f.writable) app.copyOnly.add(r.item.id);
       } catch (e) { errToast(e); }
     }
     if (!items.length) return;

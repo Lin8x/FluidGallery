@@ -2,6 +2,21 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.9.1] - 2026-12-26
+
+- **Android: other apps see what you save.** Discord, messengers and Android's own photo picker
+  only list photos Android knows about, and FluidGallery never told it about the ones it saved.
+  Now edits, copies, saved frames and photos sent from a linked device show up there right away,
+  and the first start after this update adds the ones saved before. Hidden photos are left out.
+- **Android: edits of a photo another app shared** without letting its file be changed are saved as
+  a new photo in Pictures › FluidGallery. They used to stay in the app's own folder, where no other
+  app can look.
+- **Saving photos is faster.** Color, clarity, sharpness and enlarging a saved view or video frame
+  now use several processor cores, and the app stays smooth meanwhile. The result is the same.
+- **Saving videos is much faster.** Filters, speed, crop and text take less than half the time for
+  about the same size and quality, and only changing the size, format, text or music of a whole
+  video no longer encodes it twice.
+
 ## [0.9.0] - 2026-12-24
 
 - **Editing is as easy as a story**: the editor now opens in a simple mode with the photo

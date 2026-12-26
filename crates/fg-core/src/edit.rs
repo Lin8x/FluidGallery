@@ -404,6 +404,7 @@ impl Library {
         };
         write_atomic(&path, &out)?;
         let nid = self.index_path(&path)?;
+        self.wrote(&path);
         self.db().execute(
             "INSERT INTO edits(item,original,recipe,saved) VALUES(?1,?2,?3,?4)
              ON CONFLICT(item) DO UPDATE SET recipe=?3, saved=?4",
@@ -524,6 +525,7 @@ impl Library {
             self.hash_now(&[nid])?;
             self.log_item_state(nid)?;
         }
+        self.wrote(&dest);
         Ok(nid)
     }
 
@@ -536,6 +538,7 @@ impl Library {
         self.db().execute("DELETE FROM edits WHERE item=?", [id])?;
         let _ = std::fs::remove_file(&e.original);
         let nid = self.index_path(Path::new(&it.path))?;
+        self.wrote(Path::new(&it.path));
         self.log_item_state(nid)?;
         Ok(nid)
     }

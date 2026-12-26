@@ -15,6 +15,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.media.ThumbnailUtils
 import android.util.Size
 import android.view.KeyEvent
@@ -194,6 +195,55 @@ class GalleryActivity : TauriActivity() {
       // The next change, the next return to the app or the next scan picks it up.
     }
   }
+
+  // The other direction: other apps (Discord, a messenger, Android's own photo picker) only see
+  // photos that are in Android's media index, and a file saved by path isn't until Android is
+  // asked to look at it. The library lists what it wrote or deleted since the last call
+  // (/api/written, without hidden photos), and Android looks at those files. Once per app version
+  // it also goes through the whole library, for files saved before (or when the app was closed
+  // in between).
+  private val indexPool = Executors.newSingleThreadExecutor()
+
+  private fun indexFiles() {
+    indexPool.execute {
+      try {
+        if (!hasAccess()) return@execute
+        val page = pageUrl() ?: return@execute
+        lookAt(strings(send("/api/written", ByteArray(0), page, "application/json")))
+        val prefs = getSharedPreferences("access", MODE_PRIVATE)
+        val version = PackageInfoCompat.getLongVersionCode(packageManager.getPackageInfo(packageName, 0))
+        if (prefs.getLong("indexed", 0) != version) {
+          val known = indexedPaths() ?: return@execute
+          val own = "${storageRoot()}/Android/"
+          lookAt(strings(fetchText("/api/shown", page)).filter { it !in known && !it.startsWith(own) && File(it).isFile })
+          prefs.edit().putLong("indexed", version).apply()
+        }
+      } catch (e: Exception) {
+        // The app is locked or still starting: the next change or start asks again.
+      }
+    }
+  }
+
+  private fun lookAt(paths: List<String>) {
+    for (some in paths.chunked(500)) MediaScannerConnection.scanFile(applicationContext, some.toTypedArray(), null, null)
+  }
+
+  private fun strings(json: String): List<String> = JSONArray(json).let { a -> (0 until a.length()).map { a.getString(it) } }
+
+  /** The photos and videos Android's media index has, or null when it doesn't answer. */
+  @Suppress("DEPRECATION")
+  private fun indexedPaths(): Set<String>? =
+    contentResolver.query(
+      MediaStore.Files.getContentUri("external"),
+      arrayOf(MediaStore.MediaColumns.DATA),
+      "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (1, 3)",
+      null,
+      null
+    )?.use { c ->
+      val v = HashSet<String>(c.count)
+      while (c.moveToNext()) c.getString(0)?.let { v += it }
+      v
+    }
 
   // The back button and the back gesture: the library page closes what's on top first (the
   // photo viewer, an editor, a dialog, the menu, a selection: window.fgBack in App.svelte),
@@ -707,6 +757,11 @@ class GalleryActivity : TauriActivity() {
   }
 
   private fun upload(path: String, body: ByteArray, page: String, type: String = "image/jpeg") {
+    send(path, body, page, type)
+  }
+
+  /** Posts [body] to the library's own server and returns its answer. */
+  private fun send(path: String, body: ByteArray, page: String, type: String): String {
     val origin = URL(page)
     val url = URL(origin, path)
     if (url.host != origin.host || url.port != origin.port) throw SecurityException("only the library's own server")
@@ -718,6 +773,7 @@ class GalleryActivity : TauriActivity() {
       CookieManager.getInstance().getCookie(origin.toString())?.let { con.setRequestProperty("Cookie", it) }
       con.outputStream.use { it.write(body) }
       if (con.responseCode !in 200..299) throw IllegalStateException("the library refused it")
+      return con.inputStream.bufferedReader().use { it.readText() }
     } finally {
       con.disconnect()
     }
@@ -743,6 +799,10 @@ class GalleryActivity : TauriActivity() {
         sweepPreviews(page)
       }.start()
     }
+
+    /** Tells Android about files the library wrote or deleted, so other apps see them. */
+    @JavascriptInterface
+    fun indexFiles() = this@GalleryActivity.indexFiles()
 
     /** How much of the phone's storage the app may read: all, media, partial or none. */
     @JavascriptInterface

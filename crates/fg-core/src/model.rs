@@ -129,6 +129,15 @@ impl Library {
             }
         }
         tx.commit()?;
+        drop(db);
+        if p.hidden == Some(false) {
+            // Not hidden any more: other apps may be told about it (see `written`).
+            for id in ids {
+                if let Ok(it) = self.item(*id) {
+                    self.wrote(std::path::Path::new(&it.path));
+                }
+            }
+        }
         Ok(n)
     }
 
@@ -179,6 +188,7 @@ impl Library {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e.into()),
             }
+            self.wrote(std::path::Path::new(&it.path));
             crate::thumb::remove_cached(self, *id);
             if let Ok(Some(orig)) = self.original_path(*id) {
                 let _ = std::fs::remove_file(orig);

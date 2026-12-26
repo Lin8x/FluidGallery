@@ -2,6 +2,7 @@
 // It's taken from the full-size original, never from the screen, so it's as sharp as the photo
 // allows. A small area is enlarged and sharpened a little on top of that.
 import { api } from './api.js';
+import { enlargeTo } from './editor/pixels.js';
 
 /** Views smaller than this on their long side are enlarged… */
 export const ENLARGE_BELOW = 2560;
@@ -35,90 +36,6 @@ export function visibleArea(box, view, nw, nh) {
   return w > 0 && h > 0 ? { x, y, w, h } : null;
 }
 
-const breathe = () => new Promise((r) => setTimeout(r));
-
-/** Lanczos weights for making `src` samples into `dst` (larger) ones, 6 for each. */
-function weights(src, dst) {
-  const at = new Int32Array(dst * 6), w = new Float32Array(dst * 6);
-  const f = (x) => {
-    if (x === 0) return 1;
-    if (Math.abs(x) >= 3) return 0;
-    const p = Math.PI * x;
-    return (3 * Math.sin(p) * Math.sin(p / 3)) / (p * p);
-  };
-  for (let i = 0; i < dst; i++) {
-    const c = ((i + 0.5) * src) / dst - 0.5;
-    const first = Math.floor(c) - 2;
-    let sum = 0;
-    for (let j = 0; j < 6; j++) {
-      at[i * 6 + j] = Math.min(src - 1, Math.max(0, first + j));
-      sum += w[i * 6 + j] = f(c - first - j);
-    }
-    for (let j = 0; j < 6; j++) w[i * 6 + j] /= sum;
-  }
-  return { at, w };
-}
-
-/** Evens out the softness enlarging adds: each pixel moves a little away from its neighbors. */
-function sharpen({ data: d, width: w, height: h }, amount = 0.35) {
-  const out = new Float32Array(w * h * 3);
-  for (let y = 0; y < h; y++) {
-    const up = (y ? y - 1 : 0) * w, row = y * w, down = (y < h - 1 ? y + 1 : y) * w;
-    for (let x = 0; x < w; x++) {
-      const l = x ? x - 1 : 0, r = x < w - 1 ? x + 1 : x;
-      for (let c = 0; c < 3; c++) {
-        const v = d[(row + x) * 4 + c];
-        const near = (d[(up + x) * 4 + c] + d[(down + x) * 4 + c] + d[(row + l) * 4 + c] + d[(row + r) * 4 + c]) / 4;
-        out[(row + x) * 3 + c] = v + (v - near) * amount;
-      }
-    }
-  }
-  return out;
-}
-
-/** Enlarges opaque pixels to w × h, giving the screen a turn every few milliseconds. */
-export async function enlarge(img, w, h) {
-  const { width: sw, height: sh } = img;
-  const src = sharpen(img);
-  const X = weights(sw, w), Y = weights(sh, h);
-  const wide = new Float32Array(w * sh * 3);
-  let t = performance.now();
-  const turn = async () => {
-    if (performance.now() - t < 12) return;
-    await breathe();
-    t = performance.now();
-  };
-  for (let y = 0; y < sh; y++) {
-    const row = y * sw;
-    for (let x = 0, o = y * w * 3; x < w; x++) {
-      for (let c = 0; c < 3; c++, o++) {
-        let v = 0;
-        for (let j = x * 6, e = j + 6; j < e; j++) v += X.w[j] * src[(row + X.at[j]) * 3 + c];
-        wide[o] = v;
-      }
-    }
-    await turn();
-  }
-  const out = new ImageData(w, h);
-  const d = out.data; // clamps to 0…255 and rounds
-  const line = new Float32Array(w * 3);
-  for (let y = 0; y < h; y++) {
-    line.fill(0);
-    for (let j = y * 6, e = j + 6; j < e; j++) {
-      const k = Y.w[j];
-      for (let i = 0, s = Y.at[j] * w * 3; i < line.length; i++, s++) line[i] += k * wide[s];
-    }
-    for (let i = 0, s = 0, o = y * w * 4; i < w; i++, o += 4) {
-      d[o] = line[s++];
-      d[o + 1] = line[s++];
-      d[o + 2] = line[s++];
-      d[o + 3] = 255;
-    }
-    await turn();
-  }
-  return out;
-}
-
 function canvas(w, h) {
   const c = document.createElement('canvas');
   c.width = w;
@@ -141,7 +58,7 @@ export async function render(source, area) {
   const px = g.getImageData(0, 0, c.width, c.height);
   let opaque = true;
   for (let i = 3; i < px.data.length && opaque; i += 4) opaque = px.data[i] === 255;
-  if (opaque) b.putImageData(await enlarge(px, size.w, size.h), 0, 0);
+  if (opaque) await enlargeTo(b, px, size.w, size.h);
   else {
     b.imageSmoothingQuality = 'high';
     b.drawImage(c, 0, 0, size.w, size.h);

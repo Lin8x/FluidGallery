@@ -173,3 +173,62 @@ fn copies_and_refusals() {
     assert!(lib.revert_edit(id).is_err());
     assert_eq!(std::fs::read(&p).unwrap(), before);
 }
+
+/// Other apps on a phone only see files Android was told about: every file an edit writes is
+/// handed on once, and hidden photos never are.
+#[test]
+fn written_files_are_listed_for_the_system() {
+    let t = tempfile::tempdir().unwrap();
+    let (lib, id, p) = setup(t.path());
+    let real = |p: &Path| p.canonicalize().unwrap().to_string_lossy().to_string();
+    let none = serde_json::json!({});
+    assert!(
+        lib.take_written().unwrap().is_empty(),
+        "a scan writes nothing"
+    );
+    assert_eq!(lib.shown_paths().unwrap(), [real(&p)]);
+
+    lib.save_edit(id, &jpeg(30, 40, 200, false), "image/jpeg", &none, true)
+        .unwrap();
+    assert_eq!(lib.take_written().unwrap(), [real(&p)]);
+    assert!(lib.take_written().unwrap().is_empty(), "handed on once");
+
+    let copy = lib
+        .save_copy(id, &jpeg(30, 40, 90, false), "image/jpeg", true, None)
+        .unwrap();
+    let copy_path = lib.item(copy).unwrap().path;
+    assert_eq!(
+        lib.take_written().unwrap(),
+        std::slice::from_ref(&copy_path)
+    );
+    lib.revert_edit(id).unwrap();
+    assert_eq!(lib.take_written().unwrap(), [real(&p)]);
+
+    // Deleted for good: listed too, so it doesn't linger in other apps.
+    lib.trash(&[copy]).unwrap();
+    lib.purge(&[copy]).unwrap();
+    assert_eq!(lib.take_written().unwrap(), [copy_path]);
+
+    // Hidden: neither the photo nor its copies, until it's shown again.
+    let hide = |v| ItemPatch {
+        hidden: Some(v),
+        ..Default::default()
+    };
+    lib.patch(&[id], &hide(true)).unwrap();
+    lib.save_edit(id, &jpeg(30, 40, 20, false), "image/jpeg", &none, true)
+        .unwrap();
+    lib.save_copy(id, &jpeg(30, 40, 50, false), "image/jpeg", true, None)
+        .unwrap();
+    assert!(lib.take_written().unwrap().is_empty());
+    assert!(lib.shown_paths().unwrap().is_empty());
+    lib.patch(&[id], &hide(false)).unwrap();
+    assert_eq!(lib.take_written().unwrap(), [real(&p)]);
+
+    // Not in the catalog yet: kept until it is.
+    let new = p.with_file_name("sent.jpg");
+    std::fs::write(&new, jpeg(20, 20, 5, false)).unwrap();
+    lib.wrote(&new);
+    assert!(lib.take_written().unwrap().is_empty());
+    lib.index_path(&new).unwrap();
+    assert_eq!(lib.take_written().unwrap(), [real(&new)]);
+}

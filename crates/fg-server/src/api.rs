@@ -68,6 +68,8 @@ pub fn router(st: App) -> Router {
         .route("/api/open", post(open_path))
         .route("/api/items/{id}/thumb", get(thumb).post(put_thumb))
         .route("/api/previews/wanted", get(previews_wanted))
+        .route("/api/written", post(written))
+        .route("/api/shown", get(shown))
         .route("/api/items/{id}/file", get(file))
         .route("/api/timeline", get(timeline))
         .route("/api/places", get(places))
@@ -603,6 +605,27 @@ async fn previews_wanted(State(st): State<App>, Query(q): Query<WantedQ>) -> R<J
     })
     .await?;
     Ok(Json(json!(out)))
+}
+
+/// The Android app: files written or deleted since it last asked, and every file that isn't
+/// hidden. It tells Android about them, so other apps can see them (GalleryActivity.kt). Only
+/// for the app's own window: nobody else has a use for this device's paths.
+async fn written(State(st): State<App>) -> R<Json<Value>> {
+    own_window(&st)?;
+    Ok(Json(json!(blocking(&st, |l| l.take_written()).await?)))
+}
+
+async fn shown(State(st): State<App>) -> R<Json<Value>> {
+    own_window(&st)?;
+    Ok(Json(json!(blocking(&st, |l| l.shown_paths()).await?)))
+}
+
+fn own_window(st: &App) -> R<()> {
+    if st.cfg.key_login {
+        Ok(())
+    } else {
+        Err(ApiError(StatusCode::NOT_FOUND, "not found".into()))
+    }
 }
 
 async fn put_thumb(
