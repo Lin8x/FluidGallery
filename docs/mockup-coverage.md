@@ -51,8 +51,8 @@ each phase. ✅ built · 🟡 partly · ❌ not yet.
 | Panic PIN, erase after N wrong tries | ✅ | 0.5.0. Erases the library on the device; deleting hidden files is an opt-in |
 | Offline mode (kill switch) | ✅ | 0.4.0 |
 | Guest view (Show only these) | ✅ | 0.4.0 |
-| Hidden-photos leak check | ✅ | 0.5.0. Reports honestly that hidden items are still files other apps can open |
-| Encrypted Hidden vault (hidden files moved out of your folders) | ❌ | later |
+| Hidden-photos leak check | ✅ | 0.5.0. Says which hidden items are still files other apps can open |
+| Encrypted Hidden vault (hidden files moved out of your folders) | ✅ | 0.10.0, with a recovery key. See [hidden.md](hidden.md) |
 | Blur other faces when sharing, sensitive photo suggestions, auto-hide | ❌ | Phase 4 |
 | Network log, Tor routing | ❌ | Phase 5 |
 

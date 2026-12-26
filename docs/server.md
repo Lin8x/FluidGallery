@@ -19,11 +19,13 @@
 - Put the server behind a reverse proxy with HTTPS for access over the internet. When the proxy
   sends `X-Forwarded-Proto: https`, cookies are marked `Secure`.
 - Hidden items, including their thumbnails and files, are refused until the PIN is entered. The
-  PIN is stored as a keyed BLAKE3 hash with a per-install salt. Because PINs are short, the main
-  protection is the wait after wrong tries, which the server enforces.
+  PIN or password is stored stretched with Argon2id. The server makes each wrong try wait
+  longer, and remembers the count over a restart.
+- With encryption turned on in the app, hidden files are encrypted on disk with a key the server
+  only holds in memory while somebody has Hidden open. See [hidden.md](hidden.md).
 - Every response carries a strict Content-Security-Policy, `nosniff`, `no-referrer` and
   `frame-ancestors 'none'`.
-- The catalog isn't encrypted at rest yet. Encryption of backups and sync arrives with phase 4.
+- The rest of the catalog and library isn't encrypted at rest. Backups and sync are.
 
 ## Video
 

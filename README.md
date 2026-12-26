@@ -34,7 +34,8 @@ clickable mockup in [`mockups/gallery/`](mockups/gallery/).
   export, import and reset.
 - **Places** from photo locations, drawn offline. Nothing is looked up online.
 - **Favorites, Videos, Clean up** (exact duplicates, screenshots, large videos).
-- **Hidden** with an optional PIN, enforced by the server, with a growing wait after wrong tries
+- **Hidden** with encryption at rest, so other gallery apps can't see what's in it
+  ([how it works](docs/hidden.md)), and an optional PIN of any length or a password, enforced by the server, with a growing wait after wrong tries
   that you can tune.
 - **Recently deleted** with restore, and deletion for good after 7–90 days or never.
 - **Share without details**: location, camera and dates are removed from JPEG, PNG and WebP

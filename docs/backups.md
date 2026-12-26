@@ -44,7 +44,7 @@ The service's password or secret key is kept in FluidGallery's data folder, like
 
 Scheduled backups need to run without you typing the passphrase, so by default FluidGallery keeps the backup's key in its own data folder. Anyone who can read that data folder can then open the backup. If you'd rather not keep it, turn off **Keep the key on this device**: backups then run only when you start them and type the passphrase.
 
-When a PIN protects Hidden, adding, changing or restoring a backup needs Hidden unlocked first, because backups include hidden items.
+When a PIN protects Hidden, adding, changing or restoring a backup needs Hidden unlocked first, because backups include hidden items. An encrypted hidden item goes into the backup as the photo itself, protected by the backup's own passphrase. While Hidden is locked, a scheduled backup keeps the copy it already has, or stores the encrypted file, which needs the recovery key of Hidden to open.
 
 ## Format (version 1)
 
