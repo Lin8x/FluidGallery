@@ -1,124 +1,145 @@
-<p align="center"><img src="docs/images/logo.png" width="128" height="128" alt=""></p>
+<div align="center">
+
+<img src="docs/images/logo.png" width="112" height="112" alt="FluidGallery logo">
 
 # FluidGallery
 
-A private photo and video library that stays on your devices. Light on every platform: the
-whole server, web app included, is one ~6 MB binary that idles at about 14 MB of memory.
+**Your photos, kept by you.**
 
-**Status:** version 0.2.0: the server, the web app, the desktop app for Linux and Windows and
-the Android app, with encrypted backups, linked devices, the photo and video editors and
-optional on-device AI. Android TV comes next. See [CHANGELOG.md](CHANGELOG.md). The approved design is the
-clickable mockup in [`mockups/gallery/`](mockups/gallery/).
+A free gallery for your photos and videos that works on your phone, your computer and your own server.<br>No account, no ads, no tracking.
 
-## What works today
+<a href="https://github.com/Lin8x/FluidGallery/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Lin8x/FluidGallery?label=release&color=3bb85f&style=for-the-badge"></a> <a href="LICENSE"><img alt="Free and open source" src="https://img.shields.io/badge/free-open%20source-7b4fe0?style=for-the-badge"></a> <img alt="no account, no tracking" src="https://img.shields.io/badge/no%20account-no%20tracking-ff2d55?style=for-the-badge"><br><a href="https://github.com/Lin8x/FluidGallery/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Lin8x/FluidGallery/total?label=downloads&style=flat-square"></a> <a href="https://github.com/Lin8x/FluidGallery/actions/workflows/ci.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/Lin8x/FluidGallery/ci.yml?branch=main&label=tests&style=flat-square"></a> <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/Lin8x/FluidGallery?style=flat-square"></a>
 
-- **Library** from your own folders, grouped by years, months or days, hold and
-  drag to select, everything between two photos (hold both, or Shift-click), pinch or Ctrl+scroll to resize the grid, and search by file name, camera,
-  lens or folder. New photos show up within a second of landing in a library folder.
-- **Folders** to browse folders and the folders inside them, and to hide a folder, with
-  everything inside it, from the rest of the gallery without touching the files.
-- **Viewer** with zoom, swipe, full details and every metadata field, and a video player
-  with frame-by-frame stepping and playback speed. Videos loop unless you turn that off in
-  Settings. Double-tap zooms photos and
-  videos, and holding the side of a video speeds it up. **Save this view** turns what you zoomed in on,
-  or a video frame, into a new photo at full resolution.
-- **Albums**: create, rename, combine, separate by month, year, type, camera or folder, add to and
-  remove from; deleting an album keeps its photos. **Share links** from the server: view or
-  download, expiry, optional password, location removed, hidden photos never shown.
-- **Offline mode**: one switch stops every connection the app makes by itself (backups to
-  services, sync, share links, model downloads, update checks).
-- **Guest view**: show only the photos you picked; leaving needs your PIN.
-- **App lock** with a **decoy PIN** (opens only photos you choose) and a **panic PIN** (erases the
-  library on the device), enforced by the server, plus a hidden-photos leak check.
-- **Command palette** (Ctrl+K), shortcuts list (?), text size and reduce motion, and settings
-  export, import and reset.
-- **Places** from photo locations, drawn offline. Nothing is looked up online.
-- **Favorites, Videos, Clean up** (exact duplicates, screenshots, large videos).
-- **Hidden** with encryption at rest, so other gallery apps can't see what's in it
-  ([how it works](docs/hidden.md)), and an optional PIN of any length or a password, enforced by the server, with a growing wait after wrong tries
-  that you can tune.
-- **Recently deleted** with restore, and deletion for good after 7–90 days or never.
-- **Share without details**: location, camera and dates are removed from JPEG, PNG and WebP
-  (and from videos when FFmpeg is installed) without touching the pixels.
-- **Saved previews**: thumbnails are kept after an original is moved off the device, so you can
-  still see what it was. Moved or renamed files keep their albums and favorites.
-- **Encrypted backups** to a folder or drive, S3 (Amazon, B2, R2, Wasabi, MinIO), Nextcloud or
-  WebDAV, or through rclone Google Drive, OneDrive, Dropbox, SFTP, SMB and FTP, on a schedule, copying only what changed, with
-  checking and restore that brings back albums, favorites and hidden items.
-  See [docs/backups.md](docs/backups.md).
-- **Photo editor**: adjust, filters, crop and straighten, resize, text, nine brushes and
-  shapes, hiding parts, select tools (lasso, magic wand, sky, subject), effects and layers.
-  Removes watermarks, logos and date stamps, found by itself or marked by you.
-  Save as JPEG, WebP, PNG, TIFF or AVIF with your own size, details and watermark. The
-  original is always kept, and every edit can be changed or reverted later.
-- **Video editor**: trim, cut parts out and split, losslessly or frame-exact; speed, filters,
-  crop, stabilize, slow zoom, watermark removal, captions and a music track; save as MP4, MOV, WebM or GIF
-  (needs FFmpeg).
-  See [docs/editors.md](docs/editors.md).
-- **Linked devices**: link with a one-time code. Favorites, hidden items, albums, date fixes and
-  Recently deleted stay the same on every device. Photos and videos can be copied between
-  them too, encrypted end to end. See [docs/sync.md](docs/sync.md).
-- **People and background removal** (optional, off until you turn it on): faces are found and
-  grouped by person, and the editor can remove, recolor or blur a photo's background. It all
-  runs on your device after a one-time 42 MB model download. See [docs/ai.md](docs/ai.md).
-- **Updates from the app**: the About and updates page (in the menu and in Settings) checks GitHub once a day (or when you ask) and
-  installs the new version after checking its signature. See [docs/updates.md](docs/updates.md).
-- Light and dark themes, accent colour, phone and desktop layouts, installable as a PWA.
+<br>
 
-## Run it
+<a href="#android"><img src="docs/images/get-android.svg" height="56" alt="Get it for Android"></a> <a href="#windows"><img src="docs/images/get-windows.svg" height="56" alt="Get it for Windows"></a> <a href="#linux"><img src="docs/images/get-linux.svg" height="56" alt="Get it for Linux"></a><br><a href="#docker-and-self-hosting"><img src="docs/images/get-docker.svg" height="56" alt="Run it with Docker"></a><br><a href="https://github.com/Lin8x/FluidGallery/releases"><img src="docs/images/get-releases.svg" height="56" alt="All releases and downloads"></a>
 
-### Desktop (Linux, Windows)
+</div>
 
-Install the `.deb`, the AppImage, or the Windows installer from the
-[latest release](https://github.com/Lin8x/FluidGallery/releases/latest). On first start it
-includes your Pictures and Videos folders.
-The library runs inside the app on a private local port that only the app's own window can
-use, and closing the window quits the app.
+<br>
 
-Build it yourself on Linux:
+<p align="center">
+  <img src="docs/images/card-1.webp" width="32%" alt="Your photos, where you left them. It reads the folders you already have and sorts them by date.">
+  <img src="docs/images/card-2.webp" width="32%" alt="Edit now, undo next year. Filters, crop, text and layers. The original is always kept.">
+  <img src="docs/images/card-3.webp" width="32%" alt="Big screens welcome. The same library on your computer, or from your own server.">
+  <br><sub>FluidGallery with made-up photos.</sub>
+</p>
+
+**Contents:** [Overview](#what-is-fluidgallery) · [Features](#features) · [Installation](#installation) ([Android](#android) · [Windows](#windows) · [Linux](#linux) · [Docker](#docker-and-self-hosting)) · [Updating](#updating-and-uninstalling) · [Verifying downloads](#verifying-downloads) · [Privacy](#privacy) · [Why I made this](#why-i-made-this) · [Building from source](#building-from-source) · [Documentation](#documentation) · [License](#license)
+
+<br>
+
+# What is FluidGallery?
+
+At some point your phone fills up and offers to put your photos in the cloud. You say yes, because what else are you going to do, and it works well until the free space runs out. Then there's a monthly fee, and you pay it, because by now ten years of your life is in there and getting it all back out would take a weekend.
+
+FluidGallery leaves your photos where they are. It reads the folders you already have, sorts them by date, and lets you search, edit and share them without sending them to anyone. A photo you take shows up in it within about a second. If you stop using it one day, your photos are still sitting in the same folders.
+
+What the cloud was good for was having a second copy, and you can still have one. FluidGallery makes encrypted backups to a drive, to your own storage, or to a cloud account you already pay for, which then holds files it can't read. If you have several devices, you can link them so your albums and favorites match everywhere.
+
+<p align="center">
+  <img src="docs/images/screenshot-library.png" width="860" alt="The FluidGallery library in a wide window and on a phone-sized one, with photos grouped by month">
+  <br><sub>The same library on a computer and at phone size. The photos are made up.</sub>
+</p>
+
+<br>
+
+# Features
+
+| | |
+|---|---|
+| 🖼️ **Library** | Browse by years, months or days, or by folder. Search by file name, camera, lens or folder. Drag to select, pinch to resize the grid, and hide any folder you don't want to see. |
+| 📚 **Albums** | Make them, combine them, or split one up by month, camera or folder. Deleting an album keeps its photos. |
+| ✏️ **Photo editor** | Filters, crop, resize, text, brushes, layers, and select tools like a magic wand. It can take out watermarks and date stamps. Every edit can be changed or undone later. [More](docs/editors.md) |
+| 🎬 **Video editor** | Trim, cut and split without losing quality, change the speed, stabilize, add captions and music, and save as MP4, MOV, WebM or GIF (needs FFmpeg). |
+| 🔒 **Hidden photos** | Encrypted, so other gallery apps can't see them. Lock them with a PIN or a password. [How it works](docs/hidden.md) |
+| 🎭 **App lock** | A decoy PIN opens only the photos you choose, and a panic PIN erases the library on the device. Guest view shows a friend just what you picked. |
+| 💾 **Backups** | Encrypted, on a schedule, and only what changed. To a folder or drive, S3, Nextcloud or WebDAV, and through rclone to Google Drive, OneDrive, Dropbox, SFTP and SMB. [More](docs/backups.md) |
+| 🔗 **Linked devices** | Favorites, albums and hidden items stay the same on each one, and photos can be copied between them, encrypted end to end. [More](docs/sync.md) |
+| 📤 **Sharing** | Remove the location, camera and dates before you share. From a server you can also send a link that expires, with a password if you like. |
+| 🧹 **Clean up** | Finds exact duplicates, screenshots and large videos. Deleted items can be restored for 7 to 90 days, or for as long as you like. |
+| 📍 **Places** | A map of where your photos were taken, drawn offline. Nothing is looked up online. |
+| 🙂 **People** | Off until you turn it on. It groups faces and can remove or blur a background, all on your device after one 42 MB download. [More](docs/ai.md) |
+
+There are light and dark themes, text sizes, keyboard shortcuts and a command palette (Ctrl+K). Android TV comes next.
+
+<br>
+
+# Installation
+
+Free. No account. No ads. Pick your device to see how to install it.
+
+<p align="center">
+  <a href="#android"><img src="docs/images/get-android.svg" height="60" alt="Get it for Android"></a> <a href="#windows"><img src="docs/images/get-windows.svg" height="60" alt="Get it for Windows"></a> <a href="#linux"><img src="docs/images/get-linux.svg" height="60" alt="Get it for Linux"></a><br><a href="#docker-and-self-hosting"><img src="docs/images/get-docker.svg" height="60" alt="Run it with Docker"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Lin8x/FluidGallery/releases"><img src="docs/images/get-releases.svg" height="60" alt="All releases and downloads"></a>
+</p>
+
+## Android
+
+For Android 7 or newer.
+
+<p align="center">
+  <a href="https://github.com/Lin8x/FluidGallery/releases/latest"><img src="docs/images/get-github.svg" height="60" alt="Download the APK from GitHub"></a>
+</p>
+
+1. On your phone, open the [latest release](https://github.com/Lin8x/FluidGallery/releases/latest) and download the file ending in `_android.apk`.
+2. Open it and tap **Install**. If your phone asks, allow installs from your browser.
+3. FluidGallery asks for access to your photos and shows every folder that has some in it. Tick the ones you want. If it asks for **All files access**, that's so it can read all the folders you chose and encrypt hidden photos.
+
+It also shows up in other apps under "Open with", "Edit with" and Share.
+
+## Windows
+
+<p align="center">
+  <a href="https://github.com/Lin8x/FluidGallery/releases/latest"><img src="docs/images/get-github.svg" height="60" alt="Download the installer from GitHub"></a>
+</p>
+
+Get the file ending in `_x64-setup.exe` from the [latest release](https://github.com/Lin8x/FluidGallery/releases/latest) and open it. Windows may say the publisher is unknown, because the app isn't signed with a paid certificate yet. [Check the download](#verifying-downloads), then choose **More info** and **Run anyway**.
+
+The first time it opens, it includes your Pictures and Videos folders. Closing the window quits the app.
+
+## Linux
+
+For 64-bit PCs (x86_64).
+
+<p align="center">
+  <a href="https://github.com/Lin8x/FluidGallery/releases/latest"><img src="docs/images/get-github.svg" height="60" alt="Download the .deb or AppImage from GitHub"></a>
+</p>
+
+From the [latest release](https://github.com/Lin8x/FluidGallery/releases/latest):
+
+- **Debian or Ubuntu:** the file ending in `_amd64.deb`. Install it with `sudo apt install ./FluidGallery_*_amd64.deb`.
+- **Any other Linux:** the file ending in `_amd64.AppImage`. Allow it to run (`chmod +x`), then open it.
+
+## Docker and self-hosting
+
+Run it on a home server and open your photos from any browser. The whole server, web app included, is about 6 MB and uses about 14 MB of memory when idle.
 
 ```sh
-sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev
-cd web && npm ci && npm run build && cd ..
-cd crates/fg-desktop && npx @tauri-apps/cli@2 build --bundles deb
-```
-
-### Android
-
-Install `FluidGallery_<version>_android.apk` from the
-[latest release](https://github.com/Lin8x/FluidGallery/releases/latest) (allow installing
-apps from your browser or file manager when Android asks). It needs Android 7 or newer. On
-first start it asks for access to your photos and videos, then lists every folder with photos
-or videos in it (Camera, Screenshots, Download, WhatsApp…) to tick or untick. Allow *All files
-access* when it asks, so it can read every folder you choose. Like the desktop app, the library runs privately inside the app.
-FluidGallery also shows up in other apps' "Open with", "Edit with" and share menus for photos
-and videos, opening them in its viewer or editors.
-Building it is described in [docs/releasing.md](docs/releasing.md#the-android-app).
-
-### Docker
-
-```sh
+git clone https://github.com/Lin8x/FluidGallery && cd FluidGallery
 echo 'a long password' > fg-password.txt
-# edit docker-compose.yml: point /path/to/your/photos at your photo folder
+# in docker-compose.yml, change /path/to/your/photos to your photo folder
 docker compose up -d
 ```
 
-Then open `http://<this machine>:8787`. The image (`ghcr.io/lin8x/fluidgallery`, amd64 and
-arm64) is about 9 MB to download (22 MB unpacked, 15 MB of it the optional AI helper), runs as a non-root user on an
-empty base, and mounts your photos read-only by default.
+Then open `http://<this machine>:8787`. The image (`ghcr.io/lin8x/fluidgallery`, for amd64 and arm64) runs as a non-root user and can't change your photos unless you allow it.
 
-### Server download (Linux, Windows, headless)
+**Without Docker:** the [latest release](https://github.com/Lin8x/FluidGallery/releases/latest) also has `fluidgallery-server` for Linux (x86_64 and ARM64) and Windows. Unpack it and run `./fluidgallery-server --library ~/Pictures`. Keep `fluidgallery-ai` next to it if you want People and background removal. All the options are in [docs/server.md](docs/server.md).
 
-Unpack `fluidgallery-server-<version>-<system>` from the
-[latest release](https://github.com/Lin8x/FluidGallery/releases/latest) and run
-`./fluidgallery-server --library ~/Pictures`. Run it without `--library` and it starts with
-your Pictures and Videos folders. Keep `fluidgallery-ai` next to it for People
-and background removal, or delete it if you don't want those.
+## Updating and uninstalling
 
-### Check a download
+FluidGallery looks for a new version once a day and asks before it installs one, after checking its signature. You can turn that off in **About and updates**. [How each kind of install updates](docs/updates.md)
 
-Every release has `SHA256SUMS`, signed in `SHA256SUMS.asc` with the key in
-[docs/release-signing-key.asc](docs/release-signing-key.asc):
+Uninstall it like any other app. Your photos stay in their folders. If you've hidden photos with encryption, **unhide them first or save your recovery key**, because nothing else can open them.
+
+<br>
+
+# Verifying downloads
+
+Every release comes with `SHA256SUMS`, signed with the key in [docs/release-signing-key.asc](docs/release-signing-key.asc) (fingerprint `FB52 0696 4858 A542 32B9  A85B 303A 3798 8B14 FB2E`). From a copy of this repository, with the downloads next to it:
 
 ```sh
 gpg --import docs/release-signing-key.asc
@@ -126,7 +147,29 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-### From source
+# Privacy
+
+There's no account and no tracking. FluidGallery goes online to check for updates, and for the things you set up yourself, like backups and linked devices. **Offline mode** stops all of it with one switch. To report a security problem, see [SECURITY.md](SECURITY.md).
+
+<br>
+
+# Why I made this
+
+Photos are the one thing on a phone you can't replace, and the easy way to keep them is to hand them to a company and pay rent. I wanted a gallery that was just as nice to use and left them with you.
+
+In 2022 a man told Tim Cook that he couldn't send his mum certain videos, because he had an iPhone and she didn't, and asked if Apple would fix it. Cook's answer was ["Buy your mom an iPhone."](https://www.npr.org/2022/09/08/1121756012/iphone-android-text-message-green-blue-tim-cook) Apple had already talked about this in private. Years before, one of its executives [wrote in an email](https://www.theverge.com/2021/4/9/22375128/apple-imessage-android-eddy-cue-emails-epic-deposition) that putting iMessage on Android would make it easier for iPhone families to give their kids Android phones. The green bubble was a decision, and it sells iPhones.
+
+Samsung does its own version of this. It ran ads making fun of Apple for taking away the headphone jack, and when it took away its own, it [quietly took the ads down](https://appleinsider.com/articles/19/08/08/samsung-removes-ads-mocking-apple-after-removing-headphone-jack).
+
+After a while you see it everywhere. Your phone or your app won't do some ordinary thing, and you assume it must be hard. Usually it isn't. Somebody worked out that they'd make more money if you couldn't. That bothers me, because tech is the one place where a person with an idea can make almost anything, and most people only ever get to see the fences. You should have some of that freedom too.
+
+So I want there to be free, open source versions of the apps we use every day. They should be safe, with all the code out in the open so anyone can check it. You should be able to back them up, and they should feel good enough that you'd put them on your mum's phone. I build them with AI because that's the quickest way for me to get an app to that point, keep it free, and still add the things people ask for. If something is missing or broken, [tell me](https://github.com/Lin8x/FluidGallery/issues).
+
+If you'd like to help me keep going, you can [support me on PayPal](https://paypal.me/parprogrammer) (@parprogrammer). The apps stay free either way.
+
+<br>
+
+# Building from source
 
 ```sh
 cd web && npm ci && npm run build && cd ..
@@ -135,26 +178,22 @@ cargo build --release -p fluidgallery-ai      # optional: People and background 
 ./target/release/fluidgallery-server --library ~/Pictures
 ```
 
-Build the two with separate commands, as above; see [docs/ai.md](docs/ai.md) for why.
+Then open <http://127.0.0.1:8787>. Build the two with separate commands, as above ([why](docs/ai.md)). Opening it to other devices needs `--password-file`.
 
-Open http://127.0.0.1:8787. Run `fluidgallery-server --help` for every option. Listening on
-anything other than loopback requires `--password-file`. See [docs/server.md](docs/server.md).
-
-## Develop
+The desktop app on Linux:
 
 ```sh
-./target/debug/fluidgallery-server --library ~/Pictures &   # API on :8787
-cd web && npm run dev                                         # web app with hot reload
-cargo test && bash scripts/smoke-server.sh                    # core tests and an API smoke test
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev
+cd web && npm ci && npm run build && cd ..
+cd crates/fg-desktop && npx @tauri-apps/cli@2 build --bundles deb
 ```
 
-Layout: `crates/fg-core` (catalog, scanning, metadata, thumbnails), `crates/fg-server` (HTTP
-API and the embedded web app, as a binary and a library), `crates/fg-ai` (the optional AI
-helper), `crates/fg-desktop` (Tauri shell),
-`web/` (Svelte 5). Decisions are in
-[docs/architecture.md](docs/architecture.md). Releases are made by pushing a `v*` tag; see
-[docs/releasing.md](docs/releasing.md).
+While you work on it, `npm run dev` in `web/` reloads as you type, and `cargo test && bash scripts/smoke-server.sh` runs the tests. The Android app is covered in [docs/releasing.md](docs/releasing.md#the-android-app).
 
-## License
+# Documentation
 
-Apache-2.0. See [LICENSE](LICENSE).
+[Architecture](docs/architecture.md) · [Server](docs/server.md) · [Backups](docs/backups.md) · [Linked devices](docs/sync.md) · [Hidden photos](docs/hidden.md) · [Editors](docs/editors.md) · [On-device AI](docs/ai.md) · [Updates](docs/updates.md) · [Releasing](docs/releasing.md) · [Mockups](mockups/README.md) · [Changelog](CHANGELOG.md)
+
+# License
+
+[Apache-2.0](LICENSE)
