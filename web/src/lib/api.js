@@ -60,8 +60,10 @@ export const api = {
     }));
   },
   item: (id) => req('GET', `/api/items/${id}`),
-  /** The desktop and Android apps: the item for a file another app opened (added if new). */
-  openPath: (path) => req('POST', '/api/open', { path }),
+  /** The desktop and Android apps: the item for a file another app opened. `add` puts it in the
+   *  library; otherwise it's out of sight there, and `openDone` lets go of it. */
+  openPath: (path, add = false) => req('POST', '/api/open', { path, add }),
+  openDone: (ids, saved_back) => req('POST', '/api/open/done', { ids, saved_back }),
   patch: (ids, p) => req('PATCH', '/api/items', { ids, ...p }),
   trash: (ids) => req('POST', '/api/items/trash', { ids }),
   restore: (ids) => req('POST', '/api/items/restore', { ids }),

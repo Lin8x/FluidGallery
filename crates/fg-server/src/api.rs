@@ -66,6 +66,7 @@ pub fn router(st: App) -> Router {
         .route("/api/items/purge", post(purge))
         .route("/api/items/{id}", get(item))
         .route("/api/open", post(open_path))
+        .route("/api/open/done", post(open_done))
         .route("/api/items/{id}/thumb", get(thumb).post(put_thumb))
         .route("/api/previews/wanted", get(previews_wanted))
         .route("/api/written", post(written))
@@ -521,11 +522,14 @@ async fn item(State(st): State<App>, h: HeaderMap, Path(id): Path<i64>) -> R<Jso
 #[derive(Deserialize)]
 struct OpenB {
     path: String,
+    /// Shared with FluidGallery to add it, and not just opened.
+    #[serde(default)]
+    add: bool,
 }
 
 /// The desktop and Android apps only: opens a photo or video another app handed over ("Open
 /// with", "Edit with", Share). Finds the file's item, adding the file to the catalog first
-/// when it isn't in it yet, so the viewer and the editors can work on it like any other.
+/// when it isn't in it yet (out of sight, see `fg_core::opened`), so the viewer and the editors can work on it like any other.
 /// A server reached over the network never reads a path it's given.
 async fn open_path(State(st): State<App>, h: HeaderMap, Json(b): Json<OpenB>) -> R<Json<Value>> {
     if !st.cfg.key_login {
@@ -541,9 +545,34 @@ async fn open_path(State(st): State<App>, h: HeaderMap, Json(b): Json<OpenB>) ->
     if !path.is_absolute() {
         return Err(bad("path must be absolute"));
     }
-    let id = blocking(&st, move |l| l.index_path(&path)).await?;
+    let id = blocking(&st, move |l| {
+        if b.add {
+            l.index_path(&path)
+        } else {
+            l.open_file(&path)
+        }
+    })
+    .await?;
     let it = visible_item(&st, &h, id).await?;
     Ok(Json(json!({ "item": it })))
+}
+
+#[derive(Deserialize)]
+struct OpenDoneB {
+    ids: Vec<i64>,
+    /// Those whose edit was written back to the other app.
+    #[serde(default)]
+    saved_back: Vec<i64>,
+}
+
+/// The files from `open_path` were closed: they leave the catalog again, unless something was
+/// done to them that's worth keeping.
+async fn open_done(State(st): State<App>, Json(b): Json<OpenDoneB>) -> R<Json<Value>> {
+    if !st.cfg.key_login {
+        return Err(ApiError(StatusCode::NOT_FOUND, "not found".into()));
+    }
+    let n = blocking(&st, move |l| l.close_opened(Some(&b.ids), &b.saved_back)).await?;
+    Ok(Json(json!({ "removed": n })))
 }
 
 #[derive(Deserialize)]

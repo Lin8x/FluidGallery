@@ -44,8 +44,9 @@ impl Default for DecoyCfg {
 impl Library {
     /// Photos that could go into the decoy library: never hidden, deleted, missing or videos.
     pub fn decoy_pool(&self, c: &DecoyCfg, limit: Option<i64>) -> Result<Vec<i64>> {
-        let mut w =
-            vec!["hidden=0 AND deleted IS NULL AND missing=0 AND kind<>'video'".to_string()];
+        let mut w = vec![
+            "hidden=0 AND opened=0 AND deleted IS NULL AND missing=0 AND kind<>'video'".to_string(),
+        ];
         let mut args: Vec<Value> = Vec::new();
         if let Some(f) = c.from {
             w.push("taken>=?".into());
@@ -81,7 +82,7 @@ impl Library {
         if c.mode != "random" {
             let db = self.db();
             let mut st = db.prepare(
-                "SELECT 1 FROM items WHERE id=? AND hidden=0 AND deleted IS NULL AND missing=0",
+                "SELECT 1 FROM items WHERE id=? AND hidden=0 AND opened=0 AND deleted IS NULL AND missing=0",
             )?;
             for id in &c.picked {
                 if st.exists([id])? && !out.contains(id) {

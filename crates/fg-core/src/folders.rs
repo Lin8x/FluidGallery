@@ -128,7 +128,7 @@ impl Library {
             let db = self.db();
             let mut st = db.prepare(&format!(
                 "SELECT rtrim(path, replace(path, ?1, '')) d, COUNT(*), id, MAX(taken) FROM items
-                 WHERE deleted IS NULL AND hidden=0 {} GROUP BY d",
+                 WHERE deleted IS NULL AND hidden=0 AND opened=0 {} GROUP BY d",
                 if decoy {
                     format!("AND id IN {DECOY_IDS}")
                 } else {

@@ -273,7 +273,7 @@ impl Library {
         let db = self.db();
         let mut st = db.prepare(
             "SELECT id,hash,name,size,taken,kind,path FROM items
-             WHERE id>? AND hidden=0 AND deleted IS NULL AND missing=0 AND hash IS NOT NULL
+             WHERE id>? AND hidden=0 AND opened=0 AND deleted IS NULL AND missing=0 AND hash IS NOT NULL
              ORDER BY id LIMIT ?",
         )?;
         let v = st
@@ -305,7 +305,7 @@ impl Library {
         Ok(self
             .db()
             .query_row(
-                "SELECT path FROM items WHERE hash=? AND hidden=0 AND deleted IS NULL AND missing=0 LIMIT 1",
+                "SELECT path FROM items WHERE hash=? AND hidden=0 AND opened=0 AND deleted IS NULL AND missing=0 LIMIT 1",
                 [hash],
                 |r| r.get(0),
             )

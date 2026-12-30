@@ -270,6 +270,31 @@ impl Library {
         Ok(())
     }
 
+    /// Adds a file that's only being looked at (see `opened`), without taking it for a moved one.
+    pub(crate) fn insert_opened(&self, p: &Path, kind: &str, mime: &str) -> Result<i64> {
+        let (size, mtime) = size_mtime(&std::fs::metadata(p)?);
+        let path = p.to_string_lossy();
+        let name = p.file_name().unwrap_or_default().to_string_lossy();
+        let b = meta::read_basic(p, kind);
+        let db = self.db();
+        db.execute(
+            "INSERT INTO items(path,name,kind,mime,size,mtime,width,height,taken,duration,lat,lon,make,model,lens,iso,fnumber,exposure,focal,orient,added,opened)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
+            params![path, name, kind, mime, size, mtime, b.width, b.height, b.taken.unwrap_or(mtime), b.duration, b.lat, b.lon, b.make, b.model, b.lens, b.iso, b.fnumber, b.exposure, b.focal, b.orient, now()],
+        )?;
+        Ok(db.last_insert_rowid())
+    }
+
+    /// Whether scans cover this (canonical) path: in a library folder, and not left out.
+    pub(crate) fn scans(&self, p: &Path) -> Result<bool> {
+        let data = std::fs::canonicalize(self.data_dir()).ok();
+        Ok(!data.is_some_and(|d| p.starts_with(d))
+            && self
+                .folders()?
+                .iter()
+                .any(|f| p.strip_prefix(f).is_ok_and(|rel| !rel.iter().any(skipped))))
+    }
+
     /// Fills in the content hashes `list_folder` left out, newest first. They're for finding
     /// duplicates and moved files and for matching photos across linked devices.
     pub fn hash_pending(&self) -> Result<usize> {
@@ -402,7 +427,7 @@ impl Library {
         };
         if let Some(id) = moved {
             db.execute(
-                "UPDATE items SET path=?,name=?,mtime=?,missing=0 WHERE id=?",
+                "UPDATE items SET path=?,name=?,mtime=?,missing=0,opened=0 WHERE id=?",
                 params![path, name, mtime, id],
             )?;
             rep.moved += 1;

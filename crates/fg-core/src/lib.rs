@@ -14,6 +14,7 @@ pub mod edit;
 pub mod folders;
 pub mod meta;
 mod model;
+mod opened;
 pub mod privacy;
 mod query;
 mod scan;
