@@ -162,14 +162,14 @@ pub(crate) fn from_blob(b: &[u8]) -> Vec<f32> {
         .collect()
 }
 
-const VISIBLE: &str = "i.hidden=0 AND i.deleted IS NULL";
+const VISIBLE: &str = "i.hidden=0 AND i.deleted IS NULL AND i.opened=0";
 
 impl Library {
     /// Photos that still need a face search.
     pub fn faces_pending(&self) -> Result<usize> {
         let n: i64 = self.db().query_row(
             "SELECT COUNT(*) FROM items i LEFT JOIN faces_done d ON d.item=i.id
-             WHERE i.kind IN ('photo','live') AND i.deleted IS NULL AND i.vault IS NULL AND i.hash IS NOT NULL
+             WHERE i.kind IN ('photo','live') AND i.opened=0 AND i.deleted IS NULL AND i.vault IS NULL AND i.hash IS NOT NULL
                AND (d.item IS NULL OR d.hash IS NOT i.hash)",
             [],
             |r| r.get(0),
@@ -289,7 +289,7 @@ impl Library {
              JOIN faces f ON f.person=p.id JOIN items i ON i.id=f.item
              WHERE {VISIBLE} AND {NOT_IN_HIDDEN_FOLDER} AND {cond} GROUP BY p.id
              ORDER BY p.name IS NULL, n DESC, p.id",
-            hf2 = NOT_IN_HIDDEN_FOLDER.replace("i.path", "i2.path")
+            hf2 = NOT_IN_HIDDEN_FOLDER.replace("i.", "i2.")
         ))?;
         let rows = st.query_map([], |r| {
             Ok(Person {

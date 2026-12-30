@@ -45,6 +45,17 @@ While Hidden is open, photos are decrypted in memory and never cached by the bro
 cut or stripped of details, and photos whose background is being removed, use a readable copy in the
 app's private data that's deleted right after.
 
+## Files opened from another app
+
+Opening a photo or video from another app with FluidGallery only shows it. It doesn't join the
+library, so FluidCamera's private captures stay private. When you close it, FluidGallery forgets it
+and deletes the copy it made to show it. It's kept only if you made it a favorite, hid it, put it in
+an album, or saved an edit that the other app couldn't take back. **Share** to FluidGallery does add
+the photo to the library.
+
+Up to 0.10.0, opening a file did add it. The first start after the update moves FluidCamera's
+private captures that got in that way to Hidden, where you can check and delete them.
+
 ## How it works
 
 - Each file is encrypted with XChaCha20-Poly1305 in pieces of 256 KiB, so videos can be played and

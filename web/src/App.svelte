@@ -224,7 +224,16 @@
   // Share) open in the viewer, or straight in the editor for "Edit with". Saving an edit over
   // a file the other app let us change writes it back to that app too. When the viewer closes,
   // or the editor for "Edit with", the phone goes back to the other app.
-  let opened = $state.raw(null); // { mode, tokens: Map<item id, file> }
+  // They aren't added to the library, except by Share: when they close, the library lets go of
+  // them again (unless they were edited, hidden, made a favorite or put in an album).
+  let opened = $state.raw(null); // { mode, ids, tokens: Map<item id, file>, back: Set<item id>, saving }
+  async function closeOpened(o) {
+    await o.saving?.catch(() => {}); // an edit still being written back is read from the library's file
+    try {
+      await api.openDone(o.ids, [...o.back]);
+    } catch { /* locked: the next start does it */ }
+    refresh();
+  }
   async function takeOpened() {
     const o = androidTakeOpened();
     if (!o) return;
@@ -233,16 +242,21 @@
     const tokens = new Map();
     for (const f of o.files || []) {
       try {
-        const r = await api.openPath(f.path);
+        const r = await api.openPath(f.path, !!o.add);
         items.push(r.item);
         tokens.set(r.item.id, f);
         if (f.copy && !f.writable) app.copyOnly.add(r.item.id);
       } catch (e) { errToast(e); }
     }
     if (!items.length) return;
+    if (opened) {
+      // Opened again while it was still showing: that item is in use.
+      const now = new Set(items.map((i) => i.id));
+      closeOpened({ ...opened, ids: opened.ids.filter((id) => !now.has(id)) });
+    }
     app.editor = null;
     clearSel();
-    opened = { mode: o.mode, tokens };
+    opened = { mode: o.mode, ids: items.map((i) => i.id), tokens, back: new Set(), saving: null };
     app.viewer = { items, index: 0, mode: 'normal', edit: o.mode === 'edit', onEdited };
     refresh();
   }
@@ -254,8 +268,11 @@
       o.tokens.set(item.id, f);
       if (!copy && f.writable) {
         try {
-          await androidSaveBack(f.token, `/api/items/${item.id}/file`);
+          o.saving = androidSaveBack(f.token, `/api/items/${item.id}/file`).then(() => o.back.add(item.id));
+          await o.saving;
         } catch (e) {
+          o.saving = null;
+          o.back.delete(item.id); // the library's is the only one with this edit
           errToast(new Error(`Saved in FluidGallery, but not in the other app: ${e.message}`));
         }
       } else if (!copy && f.copy) {
@@ -272,6 +289,7 @@
   });
   $effect(() => {
     if (opened && !app.viewer && !app.editor) {
+      closeOpened(opened);
       opened = null;
       androidLeave();
     }

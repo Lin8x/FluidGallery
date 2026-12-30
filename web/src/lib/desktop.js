@@ -73,7 +73,7 @@ export function androidAllowAllFiles() {
 
 /**
  * Photos and videos other apps handed to the Android app ("Open with", "Edit with", Share)
- * since the last call: { mode: 'view' | 'edit', files: [{ path, token, writable, copy }], error },
+ * since the last call: { mode: 'view' | 'edit', add, files: [{ path, token, writable, copy }], error },
  * or null. The page hears `fg-open` when more arrive.
  */
 export function androidTakeOpened() {

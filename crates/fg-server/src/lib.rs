@@ -198,6 +198,10 @@ pub fn open(cfg: Config) -> Result<App, String> {
         if let Err(e) = lib.vault_finish() {
             eprintln!("fluidgallery: can't finish hiding an item: {e}");
         }
+        // The app was closed while it showed another app's file.
+        if let Err(e) = lib.close_opened(None, &[]) {
+            eprintln!("fluidgallery: can't put away an opened file: {e}");
+        }
     }
     let throttle = auth::Throttle::new();
     pin::restore(&lib, &throttle);

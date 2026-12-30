@@ -103,6 +103,43 @@ async fn opens_a_file_from_outside_the_library() {
     let again: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(again["item"]["id"].as_i64(), Some(id));
 
+    // It's shown, not added: the library doesn't list it, and lets go of it when it's closed.
+    let c2 = cookie.clone();
+    let list = move || {
+        let head = format!("GET /api/items HTTP/1.1\r\nCookie: {c2}");
+        request(addr, &head, "").2
+    };
+    let body = tokio::task::spawn_blocking(list.clone()).await.unwrap();
+    assert!(!body.contains("sent.png"), "{body}");
+    let c2 = cookie.clone();
+    let (code, _, body) = tokio::task::spawn_blocking(move || {
+        let head = format!(
+            "POST /api/open/done HTTP/1.1\r\nContent-Type: application/json\r\nCookie: {c2}"
+        );
+        request(addr, &head, &format!("{{\"ids\":[{id}]}}"))
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        (code, body.contains("\"removed\":1")),
+        (200, true),
+        "{body}"
+    );
+    assert!(photo.exists());
+
+    // Share adds it.
+    let (c2, p2) = (cookie.clone(), photo.clone());
+    tokio::task::spawn_blocking(move || {
+        let head =
+            format!("POST /api/open HTTP/1.1\r\nContent-Type: application/json\r\nCookie: {c2}");
+        let body = serde_json::json!({ "path": p2, "add": true }).to_string();
+        assert_eq!(request(addr, &head, &body).0, 200);
+    })
+    .await
+    .unwrap();
+    let body = tokio::task::spawn_blocking(list).await.unwrap();
+    assert!(body.contains("sent.png"), "{body}");
+
     // Only photos and videos, by absolute path, and only when signed in.
     let c2 = cookie.clone();
     let txt = elsewhere.join("notes.txt");

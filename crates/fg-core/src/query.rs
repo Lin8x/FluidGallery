@@ -107,9 +107,10 @@ macro_rules! sep {
 }
 /// The path separator, as it's written in the catalog's paths.
 pub(crate) const SEP: &str = sep!();
-/// `i.path` is not in a folder hidden from the gallery, nor in any folder inside one.
+/// `i.path` is not in a folder hidden from the gallery, nor in any folder inside one, and isn't
+/// just being looked at for another app (see `opened`).
 pub(crate) const NOT_IN_HIDDEN_FOLDER: &str = concat!(
-    "NOT EXISTS (SELECT 1 FROM hidden_folders hf WHERE substr(i.path,1,length(hf.path)+1)=hf.path||'",
+    "i.opened=0 AND NOT EXISTS (SELECT 1 FROM hidden_folders hf WHERE substr(i.path,1,length(hf.path)+1)=hf.path||'",
     sep!(),
     "')"
 );
@@ -127,6 +128,7 @@ impl Filter {
             View::Hidden => w.push("i.deleted IS NULL AND i.hidden=1".into()),
             v => {
                 w.push("i.deleted IS NULL AND i.hidden=0".into());
+                w.push("i.opened=0".into());
                 if self.folder.is_none() && !self.hidden_folders {
                     w.push(NOT_IN_HIDDEN_FOLDER.into());
                 }

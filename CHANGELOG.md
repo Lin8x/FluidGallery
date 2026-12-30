@@ -2,8 +2,15 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.10.1] - 2026-12-30
 
+- **Files opened from another app stay out of the library.** Opening one of FluidCamera's private
+  captures with FluidGallery used to put a copy in the library, where it stayed. "Open with" and
+  "Edit with" now only show the file, and FluidGallery's copy is deleted when you close it. It's
+  kept only if you made it a favorite, hid it, put it in an album, or saved an edit that the other
+  app couldn't take back. **Share** to FluidGallery still adds the photo.
+- **Private captures that got in before move to Hidden** on the first start after this update.
+  Nothing is deleted: look through them there and delete what you don't need.
 - **New photos show up faster, above all on Android**: when you come back to FluidGallery
   (from the camera, say) it asks Android what's new at once instead of a second later, the
   grid updates as soon as a photo is added rather than after its preview is made, and the app

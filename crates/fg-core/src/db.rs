@@ -1,7 +1,7 @@
 use rusqlite::Connection;
 use std::path::Path;
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 /// Faces and people (see `ai`). Kept even when built without AI, so the catalog is the same.
 const FACES_SCHEMA: &str = r#"
@@ -58,7 +58,8 @@ CREATE TABLE IF NOT EXISTS items (
   deleted   INTEGER,                  -- unix seconds when moved to the trash
   missing   INTEGER NOT NULL DEFAULT 0,-- original no longer on disk; the thumbnail is kept
   added     INTEGER NOT NULL,
-  vault     BLOB                      -- encrypted: what it was before, sealed (see `vault`)
+  vault     BLOB,                     -- encrypted: what it was before, sealed (see `vault`)
+  opened    INTEGER NOT NULL DEFAULT 0 -- only being looked at for another app (see `opened`)
 );
 CREATE INDEX IF NOT EXISTS items_taken ON items(taken DESC);
 CREATE INDEX IF NOT EXISTS items_unhashed ON items(id) WHERE hash IS NULL;
@@ -103,9 +104,34 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
     let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     // Version 3: people can be hidden.
     add_column(conn, "people", "hidden", "INTEGER NOT NULL DEFAULT 0")?;
+    // Version 5: files opened from another app stay out of the library.
+    add_column(conn, "items", "opened", "INTEGER NOT NULL DEFAULT 0")?;
+    if v < 5 {
+        hide_private_captures(conn)?;
+    }
     if v < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION}"))?;
     }
+    Ok(())
+}
+
+/// Up to 0.10.0, opening one of FluidCamera's private captures put a copy of it in the library.
+/// Those move to Hidden, where they can be looked at and deleted: the copy may be the only one
+/// left. FluidCamera's own file names tell them from other files. Left alone is what was
+/// edited, a favorite or in an album, and what's in the library from another place too.
+fn hide_private_captures(conn: &Connection) -> rusqlite::Result<()> {
+    let digits = |n: usize| "[0-9]".repeat(n);
+    let name = format!("_{}_{}_{}.*", digits(8), digits(6), digits(3));
+    conn.execute(
+        "UPDATE items SET hidden=1
+         WHERE hidden=0 AND deleted IS NULL AND fav=0 AND instr(path,?1)>0
+           AND (name GLOB 'IMG'||?2 OR name GLOB 'VID'||?2)
+           AND id NOT IN (SELECT item FROM edits)
+           AND id NOT IN (SELECT item FROM album_items)
+           AND NOT EXISTS (SELECT 1 FROM items o WHERE o.hash=items.hash AND o.hidden=0
+                           AND o.missing=0 AND instr(o.path,?1)=0)",
+        [crate::opened::COPIES, &name],
+    )?;
     Ok(())
 }
 

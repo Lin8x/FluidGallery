@@ -350,6 +350,8 @@ class GalleryActivity : TauriActivity() {
     val uris = incomingUris(intent).take(MAX_OPEN)
     if (uris.isEmpty()) return
     val type = intent.type
+    // Share puts the photo in the library; opening or editing it only shows it.
+    val add = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
     val batch = ++openCount
     // Copying a long video takes a while: off the main thread, while the other app's
     // permission to read it still holds.
@@ -375,7 +377,7 @@ class GalleryActivity : TauriActivity() {
           error = "Couldn't open a file from the other app: ${e.message}"
         }
       }
-      pendingOpen = JSONObject().put("mode", mode).put("files", files).put("error", error)
+      pendingOpen = JSONObject().put("mode", mode).put("add", add).put("files", files).put("error", error)
       tellOpened()
     }.start()
   }
@@ -875,7 +877,7 @@ class GalleryActivity : TauriActivity() {
 
     /**
      * What other apps handed over since the last call ("Open with", "Edit with", Share), as
-     * JSON: { mode: "view" | "edit", files: [{ path, token, writable, copy }], error }, or ""
+     * JSON: { mode: "view" | "edit", add, files: [{ path, token, writable, copy }], error }, or ""
      * when nothing is waiting.
      */
     @JavascriptInterface
