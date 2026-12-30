@@ -1334,9 +1334,10 @@ pub fn changed(st: &App) {
     st.changes.send_modify(|g| *g += 1);
 }
 
-/// Brings these files and folders up to date (see `Library::index_paths`), makes the grid
-/// previews of the first new ones so they don't show up blank, and tells open pages. With
-/// `removed`, also marks missing any item whose file is gone. Runs on a blocking thread.
+/// Brings these files and folders up to date (see `Library::index_paths`), tells open pages
+/// at once, then makes the grid previews of the first new ones (a page asks for the ones it
+/// shows itself, so they don't wait behind the rest). With `removed`, also marks missing any
+/// item whose file is gone. Runs on a blocking thread.
 pub fn apply_changes(st: &App, paths: &[std::path::PathBuf], removed: bool) -> fg_core::ScanReport {
     let (mut rep, ids) = match st.lib.index_paths(paths) {
         Ok(r) => r,
@@ -1354,6 +1355,11 @@ pub fn apply_changes(st: &App, paths: &[std::path::PathBuf], removed: bool) -> f
             Err(e) => rep.errors.push(e.to_string()),
         }
     }
+    if rep.added + rep.updated + rep.moved + rep.missing > 0 {
+        changed(st);
+        #[cfg(feature = "ai")]
+        st.ai.wake.notify_one();
+    }
     let items: Vec<fg_core::Item> = ids
         .iter()
         .take(24)
@@ -1370,11 +1376,6 @@ pub fn apply_changes(st: &App, paths: &[std::path::PathBuf], removed: bool) -> f
             });
         }
     });
-    if rep.added + rep.updated + rep.moved + rep.missing > 0 {
-        changed(st);
-        #[cfg(feature = "ai")]
-        st.ai.wake.notify_one();
-    }
     rep
 }
 

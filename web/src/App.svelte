@@ -97,22 +97,42 @@
   $effect(() => {
     if (!live) return;
     const stop = new AbortController();
+    let waiting = null; // the request now waiting for a change
     (async () => {
       let gen = null;
+      let fails = 0;
       while (!stop.signal.aborted) {
+        waiting = new AbortController();
+        const one = waiting;
         try {
-          const r = await api.changes(gen, stop.signal);
+          const r = await api.changes(gen, one.signal);
           if (gen !== null && r.gen !== gen) libraryChanged();
           gen = r.gen;
+          fails = 0;
         } catch {
           if (stop.signal.aborted) return;
-          await new Promise((ok) => setTimeout(ok, 5000));
+          // Cut short on purpose (back in the app): ask again at once.
+          if (one.signal.aborted) continue;
+          fails++;
+          await new Promise((ok) => setTimeout(ok, Math.min(5000, 500 * fails)));
         }
       }
     })();
-    const shown = () => { if (!document.hidden && stale) libraryChanged(); };
+    // Back in the app: a phone may have paused the app (and its waiting request) while it was
+    // away, so ask again right away rather than trust that one.
+    const shown = () => {
+      if (document.hidden) return;
+      if (stale) libraryChanged();
+      waiting?.abort();
+    };
     document.addEventListener('visibilitychange', shown);
-    return () => { stop.abort(); document.removeEventListener('visibilitychange', shown); };
+    addEventListener('focus', shown);
+    return () => {
+      stop.abort();
+      waiting?.abort();
+      document.removeEventListener('visibilitychange', shown);
+      removeEventListener('focus', shown);
+    };
   });
 
   async function login(e) {

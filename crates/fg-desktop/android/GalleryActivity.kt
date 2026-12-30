@@ -138,10 +138,11 @@ class GalleryActivity : TauriActivity() {
 
   // Files often change several times in a row (a camera saves a photo, then finishes it), and
   // the index may answer with what it had a moment before: wait until it's been quiet for a
-  // second.
-  private fun mediaChanged() {
+  // moment. Coming back to the app checks at once: Android holds back changes from apps in the
+  // background, so that's when most new photos are found.
+  private fun mediaChanged(wait: Long = 300) {
     mainHandler.removeCallbacks(checkSoon)
-    mainHandler.postDelayed(checkSoon, 1000)
+    if (wait <= 0) mediaPool.execute { checkMedia() } else mainHandler.postDelayed(checkSoon, wait)
   }
 
   private fun checkMedia() {
@@ -466,7 +467,7 @@ class GalleryActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     accessChanged()
-    mediaChanged()
+    mediaChanged(0)
     // Back from "Install unknown apps" with installs now allowed: carry on with the update.
     val apk = pendingUpdate
     if (apk != null && mayInstall()) {
@@ -747,9 +748,18 @@ class GalleryActivity : TauriActivity() {
     }.start()
   }
 
+  // Only the page's address (the library's own server) is used, and that doesn't change while
+  // the app runs: kept, so background work doesn't wait for the main thread, which is busy
+  // just when the app comes back to the front.
+  @Volatile private var libraryPage: String? = null
+
   private fun pageUrl(): String? {
+    libraryPage?.let { return it }
     val wv = webView ?: return null
-    return java.util.concurrent.FutureTask<String?> { wv.url }.also { wv.post(it) }.get()
+    val url = java.util.concurrent.FutureTask<String?> { wv.url }.also { wv.post(it) }.get()
+    // Not the start page the app shows before the library is up.
+    if (url != null && runCatching { URL(url).host }.getOrNull() == "127.0.0.1") libraryPage = url
+    return url
   }
 
   private fun fetchText(path: String, page: String): String {

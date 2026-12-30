@@ -2,6 +2,14 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- **New photos show up faster, above all on Android**: when you come back to FluidGallery
+  (from the camera, say) it asks Android what's new at once instead of a second later, the
+  grid updates as soon as a photo is added rather than after its preview is made, and the app
+  stops waiting on a request the phone paused while it was in the background. Changes while
+  the app is open are picked up after a third of a second instead of a whole second.
+
 ## [0.10.0] - 2026-12-26
 
 - **Hidden photos are encrypted and gone from other gallery apps.** Until now hiding only took them

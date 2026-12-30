@@ -26,7 +26,7 @@ mod imp {
 
     /// How long things must stay quiet before a batch is handled, and the longest a change
     /// waits while files keep arriving.
-    const QUIET: Duration = Duration::from_millis(300);
+    const QUIET: Duration = Duration::from_millis(150);
     const MAX_WAIT: Duration = Duration::from_secs(2);
     /// How often the list of library folders is checked for folders added or removed.
     const FOLDERS_EVERY: Duration = Duration::from_secs(5);
