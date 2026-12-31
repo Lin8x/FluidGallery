@@ -2,7 +2,7 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.10.2] - 2026-12-30
 
 - **Linux and Windows: make FluidGallery your default app for photos and videos.** It now tells the
   system every type it opens, so KDE's Default Applications no longer warns about it, and it's
