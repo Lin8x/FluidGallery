@@ -23,7 +23,7 @@
   import { androidIndexFiles, androidMakePreviews } from './lib/desktop.js';
   import About from './views/About.svelte';
   import Explore from './views/Explore.svelte';
-  import { androidLeave, androidSaveBack, androidTakeOpened } from './lib/desktop.js';
+  import { androidLeave, androidSaveBack, takeOpenedFiles } from './lib/desktop.js';
   import { layout } from './lib/layout.svelte.js';
 
   let ready = $state(false);
@@ -220,10 +220,10 @@
     addEventListener('fg-scanned', done);
     return () => removeEventListener('fg-scanned', done);
   });
-  // Android: photos and videos another app opened with FluidGallery ("Open with", "Edit with",
-  // Share) open in the viewer, or straight in the editor for "Edit with". Saving an edit over
+  // Photos and videos opened with FluidGallery from a file manager or another app ("Open with",
+  // "Edit with", and Share on Android) open in the viewer, or straight in the editor for "Edit with". Saving an edit over
   // a file the other app let us change writes it back to that app too. When the viewer closes,
-  // or the editor for "Edit with", the phone goes back to the other app.
+  // or the editor for "Edit with", an Android phone goes back to the other app.
   // They aren't added to the library, except by Share: when they close, the library lets go of
   // them again (unless they were edited, hidden, made a favorite or put in an album).
   let opened = $state.raw(null); // { mode, ids, tokens: Map<item id, file>, back: Set<item id>, saving }
@@ -235,7 +235,7 @@
     refresh();
   }
   async function takeOpened() {
-    const o = androidTakeOpened();
+    const o = await takeOpenedFiles();
     if (!o) return;
     if (o.error) errToast(new Error(o.error));
     const items = [];

@@ -124,7 +124,7 @@ pub fn client_only(path: &str, kind: &str) -> bool {
         .unwrap_or_default();
     !matches!(
         ext.as_str(),
-        "jpg" | "jpeg" | "jpe" | "png" | "webp" | "gif" | "bmp" | "tif" | "tiff"
+        "jpg" | "jpeg" | "jpe" | "jfif" | "png" | "webp" | "gif" | "bmp" | "tif" | "tiff" | "icns"
     ) && !ffmpeg_available()
 }
 
@@ -194,10 +194,12 @@ pub fn embedded_preview(p: &Path) -> Option<DynamicImage> {
 /// megapixel camera photo then takes a fraction of the time and memory of a full decode, which
 /// is what made previews slow to appear on phones.
 pub fn decode_at_least(p: &Path, size: u32) -> Result<DynamicImage> {
-    let jpeg = p
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "jpe"));
+    let jpeg = p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        matches!(
+            e.to_ascii_lowercase().as_str(),
+            "jpg" | "jpeg" | "jpe" | "jfif"
+        )
+    });
     if jpeg {
         if let Ok(img) = decode_jpeg_scaled(p, size) {
             return Ok(img);
@@ -250,8 +252,38 @@ pub(crate) fn decode_bytes(b: &[u8]) -> Result<DynamicImage> {
     decode_from(ImageReader::new(std::io::Cursor::new(b)))
 }
 
+/// The biggest picture in a macOS icon file, on white: icons are mostly see-through around the
+/// edges, and previews are JPEGs.
+fn decode_icns<R: std::io::Read>(r: R) -> Result<DynamicImage> {
+    let unknown = || Error::Invalid("unknown image format".into());
+    let icon = icns::IconFamily::read(r).map_err(|_| unknown())?;
+    let mut types = icon.available_icons();
+    types.sort_by_key(|t| std::cmp::Reverse(t.pixel_width()));
+    // Old files can have sizes stored as JPEG 2000, which isn't read here: the next one then.
+    let img = types
+        .into_iter()
+        .find_map(|t| icon.get_icon_with_type(t).ok())
+        .ok_or_else(unknown)?
+        .convert_to(icns::PixelFormat::RGBA);
+    let (w, h) = (img.width(), img.height());
+    let mut out = image::RgbImage::new(w, h);
+    for (to, from) in out.pixels_mut().zip(img.data().as_chunks::<4>().0) {
+        let a = from[3] as u32;
+        for c in 0..3 {
+            to[c] = ((from[c] as u32 * a + 255 * (255 - a)) / 255) as u8;
+        }
+    }
+    Ok(DynamicImage::ImageRgb8(out))
+}
+
 fn decode_from<R: std::io::BufRead + std::io::Seek>(r: ImageReader<R>) -> Result<DynamicImage> {
-    let mut dec = r.with_guessed_format()?.into_decoder()?;
+    let r = r.with_guessed_format()?;
+    if r.format().is_none() {
+        let mut inner = r.into_inner();
+        inner.rewind()?;
+        return decode_icns(inner);
+    }
+    let mut dec = r.into_decoder()?;
     let o = dec
         .orientation()
         .unwrap_or(image::metadata::Orientation::NoTransforms);

@@ -6,26 +6,29 @@ use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 /// Media kind and MIME type from the file extension, or `None` if it isn't a photo or video.
+/// The apps register for these types with the system, in crates/fg-desktop/linux and
+/// crates/fg-desktop/windows: a type added here goes there too (a test there checks).
 pub fn kind_of(path: &Path) -> Option<(&'static str, &'static str)> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     Some(match ext.as_str() {
-        "jpg" | "jpeg" | "jpe" => ("photo", "image/jpeg"),
+        "jpg" | "jpeg" | "jpe" | "jfif" => ("photo", "image/jpeg"),
         "png" => ("photo", "image/png"),
         "webp" => ("photo", "image/webp"),
         "gif" => ("gif", "image/gif"),
         "bmp" => ("photo", "image/bmp"),
         "tif" | "tiff" => ("photo", "image/tiff"),
-        "heic" | "heif" => ("photo", "image/heic"),
+        "heic" | "heif" | "hif" => ("photo", "image/heic"),
         "avif" => ("photo", "image/avif"),
         "jxl" => ("photo", "image/jxl"),
+        "icns" => ("photo", "image/x-icns"),
         "dng" => ("photo", "image/x-adobe-dng"),
         "cr2" | "cr3" | "nef" | "arw" | "orf" | "rw2" | "raf" => ("photo", "image/x-raw"),
         "mp4" | "m4v" => ("video", "video/mp4"),
-        "mov" => ("video", "video/quicktime"),
+        "mov" | "qt" => ("video", "video/quicktime"),
         "webm" => ("video", "video/webm"),
         "mkv" => ("video", "video/x-matroska"),
         "avi" => ("video", "video/x-msvideo"),
-        "3gp" => ("video", "video/3gpp"),
+        "3gp" | "3gpp" => ("video", "video/3gpp"),
         _ => return None,
     })
 }
@@ -66,7 +69,15 @@ pub fn read_basic(path: &Path, kind: &str) -> Basic {
         read_exif(path).unwrap_or_default()
     };
     if kind != "video" && (b.width.is_none() || b.height.is_none()) {
-        if let Ok((w, h)) = image::image_dimensions(path) {
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("icns"))
+        {
+            if let Ok(img) = crate::thumb::decode(path) {
+                b.width = Some(img.width() as i64);
+                b.height = Some(img.height() as i64);
+            }
+        } else if let Ok((w, h)) = image::image_dimensions(path) {
             b.width = Some(w as i64);
             b.height = Some(h as i64);
         }

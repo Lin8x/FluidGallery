@@ -131,6 +131,8 @@ Get the file ending in `_x64-setup.exe` from the [latest release](https://github
 
 The first time it opens, it includes your Pictures and Videos folders. Closing the window quits the app.
 
+To open photos and videos with it, go to **Settings › Apps › Default apps › FluidGallery**. Right-click a file and choose **Edit with FluidGallery** to go straight to the editor (on Windows 11 it's under **Show more options**).
+
 ## Linux
 
 For 64-bit PCs (x86_64).
@@ -143,6 +145,8 @@ From the [latest release](https://github.com/Lin8x/FluidGallery/releases/latest)
 
 - **Debian or Ubuntu:** the file ending in `_amd64.deb`. Install it with `sudo apt install ./FluidGallery_*_amd64.deb`.
 - **Any other Linux:** the file ending in `_amd64.AppImage`. Allow it to run (`chmod +x`), then open it.
+
+With the `.deb`, you can make it your default photo viewer and video player in your desktop's settings, and open files from the file manager with it. An AppImage needs a tool like AppImageLauncher to show up there.
 
 ## Docker and self-hosting
 

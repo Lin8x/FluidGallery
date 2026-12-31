@@ -24,7 +24,10 @@
     "linux": {
       "deb": {
         "depends": [],
+        "desktopTemplate": "linux/fluidgallery.desktop",
         "files": {
+          "/usr/share/applications/fluidgallery-editor.desktop": "linux/fluidgallery-editor.desktop",
+          "/usr/share/kio/servicemenus/fluidgallery-edit.desktop": "linux/fluidgallery-servicemenu.desktop",
           "/usr/share/icons/hicolor/scalable/apps/fluidgallery.svg": "icons/linux/scalable.svg",
           "/usr/share/icons/hicolor/symbolic/apps/fluidgallery-symbolic.svg": "icons/linux/symbolic.svg"
         }
@@ -33,7 +36,7 @@
     },
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
-      "nsis": { "installMode": "currentUser" }
+      "nsis": { "installMode": "currentUser", "installerHooks": "windows/file-types.nsh" }
     }
   }
 }

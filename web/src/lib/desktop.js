@@ -72,11 +72,12 @@ export function androidAllowAllFiles() {
 }
 
 /**
- * Photos and videos other apps handed to the Android app ("Open with", "Edit with", Share)
+ * Photos and videos the app was opened with ("Open with", "Edit with", and Share on Android)
  * since the last call: { mode: 'view' | 'edit', add, files: [{ path, token, writable, copy }], error },
  * or null. The page hears `fg-open` when more arrive.
  */
-export function androidTakeOpened() {
+export async function takeOpenedFiles() {
+  if (T?.core && !isAndroid) return T.core.invoke('take_opened').catch((e) => (console.error(e), null));
   const s = bridge()?.takeOpened?.();
   if (!s) return null;
   try {

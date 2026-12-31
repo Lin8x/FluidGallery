@@ -6,6 +6,9 @@
 //! made fresh at every launch, so other programs and web pages on this device can't use it.
 //! Closing the window quits the app: nothing keeps running in the background.
 
+#[cfg(desktop)]
+mod opened;
+
 use fluidgallery_server::{
     auth, folders, home_media_folders, open, serve, spawn_background, Config,
 };
@@ -134,12 +137,33 @@ fn set_app_icon(window: tauri::WebviewWindow, id: String) -> Result<(), String> 
     Ok(())
 }
 
+/// The files the app was opened with since the last call, for the page (web/src/lib/desktop.js).
+/// On Android the page asks GalleryActivity instead.
+#[tauri::command]
+fn take_opened(app: tauri::AppHandle) -> Option<serde_json::Value> {
+    #[cfg(desktop)]
+    return app.state::<opened::Pending>().take();
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        None
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // First of the plugins, so a second start hands over its files and quits before anything else.
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            opened::again(app, &args, std::path::Path::new(&cwd))
+        }))
+        .manage(opened::Pending::from_start());
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![set_app_icon])
+        .invoke_handler(tauri::generate_handler![set_app_icon, take_opened])
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             let listener =
