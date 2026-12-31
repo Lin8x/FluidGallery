@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=image/jpeg;image/png;image/webp;image/bmp;image/avif;video/mp4;video/x-m4v;video/quicktime;video/webm;video/x-matroska;video/x-msvideo;video/vnd.avi;video/3gpp;
+Actions=edit;
+X-KDE-Priority=TopLevel
+
+[Desktop Action edit]
+Name=Edit with FluidGallery
+Icon=fluidgallery
+Exec=fluidgallery --edit %F

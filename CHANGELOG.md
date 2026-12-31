@@ -2,6 +2,19 @@
 
 All notable changes to FluidGallery. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- **Linux and Windows: make FluidGallery your default app for photos and videos.** It now tells the
+  system every type it opens, so KDE's Default Applications no longer warns about it, and it's
+  offered in "Open with" and in Windows' Default apps. It never makes itself the default.
+- **Double-click a photo or video to open it in FluidGallery.** The desktop app used to ignore the file
+  it was started with. Files open in the window you already have, and stay out of your library
+  unless you edit or keep them, as on Android.
+- **"Edit with FluidGallery"** in the right-click menu (Dolphin and Windows) opens the editor
+  directly. Other Linux file managers list **FluidGallery Editor** under "Open with".
+- **Mac icon files (.icns)** can be viewed, as well as photos and videos ending in .jfif, .hif, .qt
+  and .3gpp.
+
 ## [0.10.1] - 2026-12-30
 
 - **Files opened from another app stay out of the library.** Opening one of FluidCamera's private

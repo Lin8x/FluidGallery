@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=FluidGallery Editor
+GenericName=Photo and Video Editor
+Comment=Edit photos and videos
+Exec=fluidgallery --edit %F
+Icon=fluidgallery
+StartupWMClass=fluidgallery
+Terminal=false
+NoDisplay=true
+InitialPreference=0
+Categories=Graphics;Photography;
+MimeType=image/jpeg;image/png;image/webp;image/bmp;image/avif;video/mp4;video/x-m4v;video/quicktime;video/webm;video/x-matroska;video/x-msvideo;video/vnd.avi;video/3gpp;

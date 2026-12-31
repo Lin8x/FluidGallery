@@ -24,4 +24,13 @@ fluidgallery-server = { path = "../fg-server" }
 tauri = { version = "2", features = ["image-png"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+serde_json = "1"
 tokio = { version = "1", features = ["net", "time"] }
+url = "2"
+
+# Files opened while the app is running go to its window instead of a second copy of the app.
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+tauri-plugin-single-instance = "2"
+
+[dev-dependencies]
+fg-core = { path = "../fg-core" }
