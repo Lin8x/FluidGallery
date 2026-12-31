@@ -46,6 +46,34 @@ What the cloud was good for was having a second copy, and you can still have one
 
 # Features
 
+
+<p align="center">
+  <img src="docs/images/how-it-works.svg" width="600" alt="Photos fly out of a folder on your phone and line up by month. A green label says they are still on your device.">
+</p>
+
+<table>
+<tr>
+<td width="50%" valign="top"><h3>🖼️ See every photo</h3>Sorted by date, all in one place.</td>
+<td width="50%" valign="top"><h3>🔎 Find one fast</h3>Search by name, folder or camera.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><h3>✏️ Fix a photo</h3>Crop it, add text, or undo it a year later.</td>
+<td width="50%" valign="top"><h3>🎬 Cut a video</h3>Trim it, speed it up, add music.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><h3>🔒 Hide the private ones</h3>Lock them with a PIN.</td>
+<td width="50%" valign="top"><h3>💾 Keep a second copy</h3>Your backups are locked, so only you can open them.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><h3>🔗 Use all your devices</h3>Albums and favorites match on each one.</td>
+<td width="50%" valign="top"><h3>🧹 Free up space</h3>Find doubles, screenshots and big videos.</td>
+</tr>
+</table>
+
+<details>
+<summary><b>See every feature</b></summary>
+<br>
+
 | | |
 |---|---|
 | 🖼️ **Library** | Browse by years, months or days, or by folder. Search by file name, camera, lens or folder. Drag to select, pinch to resize the grid, and hide any folder you don't want to see. |
@@ -62,6 +90,8 @@ What the cloud was good for was having a second copy, and you can still have one
 | 🙂 **People** | Off until you turn it on. It groups faces and can remove or blur a background, all on your device after one 42 MB download. [More](docs/ai.md) |
 
 There are light and dark themes, text sizes, keyboard shortcuts and a command palette (Ctrl+K). Android TV comes next.
+
+</details>
 
 <br>
 

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="450" viewBox="0 0 720 450" role="img" aria-label="Photos fly out of a folder on your phone and line up by month. A green label says they are still on your device.">
+<defs><filter id="sh" x="-20%" y="-30%" width="140%" height="170%"><feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#000" flood-opacity=".13"/></filter>
+<style>text{font-family:-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif}.c{transform-box:fill-box;transform-origin:center}
+.a1{animation:a1 9s ease-in-out infinite;}@keyframes a1{0%,6%{opacity:0;transform:translate(-190px,55px) scale(0.7)}8%{opacity:1;transform:translate(-190px,55px) scale(0.7)}16%,94%{opacity:1;transform:none}98%,100%{opacity:0;transform:none}}
+.a2{animation:a2 9s ease-in-out infinite;}@keyframes a2{0%,10%{opacity:0;transform:translate(-286px,55px) scale(0.7)}12%{opacity:1;transform:translate(-286px,55px) scale(0.7)}20%,94%{opacity:1;transform:none}98%,100%{opacity:0;transform:none}}
+.a3{animation:a3 9s ease-in-out infinite;}@keyframes a3{0%,14%{opacity:0;transform:translate(-382px,55px) scale(0.7)}16%{opacity:1;transform:translate(-382px,55px) scale(0.7)}24%,94%{opacity:1;transform:none}98%,100%{opacity:0;transform:none}}
+.a4{animation:a4 9s ease-in-out infinite;}@keyframes a4{0%,18%{opacity:0;transform:translate(-478px,55px) scale(0.7)}20%{opacity:1;transform:translate(-478px,55px) scale(0.7)}28%,94%{opacity:1;transform:none}98%,100%{opacity:0;transform:none}}
+.a5{animation:a5 9s ease-in-out infinite;}@keyframes a5{0%,22%{opacity:0;transform:translate(-190px,-63px) scale(0.7)}24%{opacity:1;transform:translate(-190px,-63px) scale(0.7)}32%,94%{opacity:1;transform:none}98%,100%{opacity:0;transform:none}}
+.a6{animation:a6 9s ease-in-out infinite;}@keyframes a6{0%,26%{opacity:0;transform:translate(-286px,-63px) scale(0.7)}28%{opacity:1;transform:translate(-286px,-63px) scale(0.7)}36%,94%{opacity:1;transform:none}98%,100%{opacity:0;transform:none}}
+.a7{animation:a7 9s ease-in-out infinite;}@keyframes a7{0%,30%{opacity:0;transform:translate(-382px,-63px) scale(0.7)}32%{opacity:1;transform:translate(-382px,-63px) scale(0.7)}40%,94%{opacity:1;transform:none}98%,100%{opacity:0;transform:none}}
+.a8{animation:a8 9s ease-in-out infinite;}@keyframes a8{0%,34%{opacity:0;transform:translate(-478px,-63px) scale(0.7)}36%{opacity:1;transform:translate(-478px,-63px) scale(0.7)}44%,94%{opacity:1;transform:none}98%,100%{opacity:0;transform:none}}
+.a9{animation:a9 9s ease-out infinite;}@keyframes a9{0%,54%{opacity:0;transform:scale(.4)}57%,94%{opacity:1;transform:none}98%,100%{opacity:0;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style></defs>
+<rect width="720" height="450" rx="32" fill="#f2f4f8"/>
+<text x="360" y="62" fill="#141820" font-size="35" font-weight="800" text-anchor="middle">Your photos stay with you</text>
+<text x="360" y="98" fill="#5b6070" font-size="22" text-anchor="middle">Sorted by date. Nothing leaves unless you say so.</text>
+<rect x="262" y="130" width="426" height="262" rx="20" fill="#fff" filter="url(#sh)"/>
+<text x="290" y="168" fill="#141820" font-size="21" font-weight="600" text-anchor="start">December</text>
+<text x="290" y="286" fill="#141820" font-size="21" font-weight="600" text-anchor="start">November</text>
+<path d="M54 217q0-12 12-12h45.0l12 14h69.0q12 0 12 12v82.0q0 12-12 12h-126q-12 0-12-12Z" fill="#2f7fe6"/><rect x="54" y="231" width="150" height="94.0" rx="12" fill="#4b9bff" />
+<text x="129" y="350" fill="#5b6070" font-size="21" font-weight="600" text-anchor="middle">Your folder</text>
+<g class="a1 c"><svg x="290" y="180" width="86" height="78" viewBox="0 0 60 60" preserveAspectRatio="xMidYMid slice"><rect width="60" height="60" fill="#8fd0ff"/><circle cx="43" cy="17" r="7" fill="#fff3b0"/><path d="M0 48L18 26L32 42L42 32L60 50V60H0Z" fill="#3e8e5a"/></svg></g>
+<g class="a2 c"><svg x="386" y="180" width="86" height="78" viewBox="0 0 60 60" preserveAspectRatio="xMidYMid slice"><rect width="60" height="60" fill="#ffb08a"/><circle cx="43" cy="17" r="7" fill="#fff0c9"/><path d="M0 48L18 26L32 42L42 32L60 50V60H0Z" fill="#7a4f8f"/></svg></g>
+<g class="a3 c"><svg x="482" y="180" width="86" height="78" viewBox="0 0 60 60" preserveAspectRatio="xMidYMid slice"><rect width="60" height="60" fill="#28356b"/><circle cx="43" cy="17" r="7" fill="#f4f1d8"/><path d="M0 48L18 26L32 42L42 32L60 50V60H0Z" fill="#151c3d"/></svg></g>
+<g class="a4 c"><svg x="578" y="180" width="86" height="78" viewBox="0 0 60 60" preserveAspectRatio="xMidYMid slice"><rect width="60" height="60" fill="#a7e3c2"/><circle cx="43" cy="17" r="7" fill="#fff"/><path d="M0 48L18 26L32 42L42 32L60 50V60H0Z" fill="#2f7a5f"/></svg></g>
+<g class="a5 c"><svg x="290" y="298" width="86" height="78" viewBox="0 0 60 60" preserveAspectRatio="xMidYMid slice"><rect width="60" height="60" fill="#ffd98a"/><circle cx="43" cy="17" r="7" fill="#fff"/><path d="M0 48L18 26L32 42L42 32L60 50V60H0Z" fill="#d8743f"/></svg></g>
+<g class="a6 c"><svg x="386" y="298" width="86" height="78" viewBox="0 0 60 60" preserveAspectRatio="xMidYMid slice"><rect width="60" height="60" fill="#c3b4ff"/><circle cx="43" cy="17" r="7" fill="#ffe3f1"/><path d="M0 48L18 26L32 42L42 32L60 50V60H0Z" fill="#5a4aa8"/></svg></g>
+<g class="a7 c"><svg x="482" y="298" width="86" height="78" viewBox="0 0 60 60" preserveAspectRatio="xMidYMid slice"><rect width="60" height="60" fill="#8fd0ff"/><circle cx="43" cy="17" r="7" fill="#fff3b0"/><path d="M0 48L18 26L32 42L42 32L60 50V60H0Z" fill="#3e8e5a"/></svg></g>
+<g class="a8 c"><svg x="578" y="298" width="86" height="78" viewBox="0 0 60 60" preserveAspectRatio="xMidYMid slice"><rect width="60" height="60" fill="#ffb08a"/><circle cx="43" cy="17" r="7" fill="#fff0c9"/><path d="M0 48L18 26L32 42L42 32L60 50V60H0Z" fill="#7a4f8f"/></svg></g>
+<g class="a9 c"><rect x="345.0" y="384" width="260.0" height="44" rx="22" fill="#1e8e3e" /><text x="475" y="413" fill="#fff" font-size="20" font-weight="700" text-anchor="middle">Still on your device</text></g>
+</svg>
